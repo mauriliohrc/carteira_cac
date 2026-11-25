@@ -1,5 +1,6 @@
 import {
   downloadMediaMessage,
+  jidNormalizedUser,
   type WASocket,
   type WAMessage,
   type WAMessageContent,
@@ -117,7 +118,8 @@ async function upsertConversa(
   jid: string,
   dados: { nome?: string | null; preview: string; timestamp: Date; incNaoLidas: boolean }
 ): Promise<ConversaWhats> {
-  const celular = jid.split('@')[0].replace(/\D/g, '');
+  const base = jid.split('@')[0].replace(/\D/g, '');
+  const celular = jid.endsWith('@s.whatsapp.net') ? celularCanonicoBR(base) : base;
   return prisma.conversaWhats.upsert({
     where: { jid },
     create: {
@@ -227,16 +229,26 @@ export function mensagemDTO(m: MensagemWhats) {
  * real vem em `remoteJidAlt` (inbound) ou pelo mapeamento LID→PN do Baileys
  * (ecos fromMe). Retorna null para grupos/newsletter/broadcast ou se não resolve.
  */
+/** Normaliza celular BR para DDI+DDD+9: "55" + DDD + "9" + 8 dígitos. */
+export function celularCanonicoBR(raw: string): string {
+  const d = raw.replace(/\D/g, '');
+  if (!d) return d;
+  let nac = d.startsWith('55') ? d.slice(2) : d;
+  if (nac.length === 10) nac = `${nac.slice(0, 2)}9${nac.slice(2)}`; // insere o 9
+  return `55${nac}`;
+}
+
 async function jidCanonico(sock: WASocket, msg: WAMessage): Promise<string | null> {
   const jid = msg.key?.remoteJid;
   if (!jid) return null;
-  if (jid.endsWith('@s.whatsapp.net')) return jid;
+  // jidNormalizedUser remove o sufixo de device (":0") — senão duplica conversa.
+  if (jid.endsWith('@s.whatsapp.net')) return jidNormalizedUser(jid);
   if (jid.endsWith('@lid')) {
     const alt = (msg.key as { remoteJidAlt?: string }).remoteJidAlt;
-    if (alt && alt.endsWith('@s.whatsapp.net')) return alt;
+    if (alt && alt.endsWith('@s.whatsapp.net')) return jidNormalizedUser(alt);
     try {
       const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid);
-      if (pn) return pn.endsWith('@s.whatsapp.net') ? pn : `${pn.replace(/@.*/, '')}@s.whatsapp.net`;
+      if (pn) return jidNormalizedUser(pn.endsWith('@s.whatsapp.net') ? pn : `${pn.replace(/@.*/, '')}@s.whatsapp.net`);
     } catch {
       /* mapping indisponível */
     }
@@ -278,7 +290,7 @@ async function processarMensagem(
           where: { jid },
           create: {
             jid,
-            celular: jid.split('@')[0].replace(/\D/g, ''),
+            celular: jid.endsWith('@s.whatsapp.net') ? celularCanonicoBR(jid.split('@')[0]) : jid.split('@')[0].replace(/\D/g, ''),
             nome,
             ultimaPreview: previewDe(conteudo),
             ultimaMensagemEm: ts,
@@ -326,7 +338,16 @@ export function conectarListenersChat(sock: WASocket): void {
 
   // Importação de histórico: on-connect sync (syncFullHistory) e on-demand
   // (fetchMessageHistory) chegam aqui. Persiste como histórico (sem flood/unread).
-  sock.ev.on('messaging-history.set', async ({ messages }) => {
+  sock.ev.on('messaging-history.set', async (ev) => {
+    const { messages, lidPnMappings } = ev as { messages?: WAMessage[]; lidPnMappings?: unknown[] };
+    if (lidPnMappings?.length) {
+      try {
+        await (sock.signalRepository as { lidMapping?: { storeLIDPNMappings?: (p: unknown[]) => Promise<void> } })
+          ?.lidMapping?.storeLIDPNMappings?.(lidPnMappings);
+      } catch {
+        /* ignore */
+      }
+    }
     if (!messages?.length) return;
     console.log(`[chat] histórico recebido: ${messages.length} mensagem(ns)`);
     for (const msg of messages) await processarMensagem(sock, msg, { historico: true });

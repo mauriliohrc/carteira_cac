@@ -126,6 +126,9 @@ function Atendimento() {
   const [carregandoAntigas, setCarregandoAntigas] = useState(false);
   const [temMais, setTemMais] = useState(false);
   const [arrastando, setArrastando] = useState(false);
+  const [paginaConv, setPaginaConv] = useState(1);
+  const [temMaisConv, setTemMaisConv] = useState(false);
+  const [carregandoConv, setCarregandoConv] = useState(false);
 
   const selRef = useRef<Conversa | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
@@ -167,10 +170,23 @@ function Atendimento() {
     [rolarFim]
   );
 
-  const carregarConversas = useCallback(async (b: string) => {
-    const r = await api<{ conversas: Conversa[]; conectado: boolean }>(`/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}`);
-    setConversas(r.conversas);
-    setConectado(r.conectado);
+  const carregarConversas = useCallback(async (b: string, pagina = 1, append = false) => {
+    setCarregandoConv(true);
+    try {
+      const r = await api<{ conversas: Conversa[]; conectado: boolean; pagina: number; totalPaginas: number }>(
+        `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}&pagina=${pagina}&limite=40`
+      );
+      setConectado(r.conectado);
+      setPaginaConv(r.pagina);
+      setTemMaisConv(r.pagina < r.totalPaginas);
+      setConversas((prev) => {
+        if (!append) return r.conversas;
+        const ids = new Set(prev.map((c) => c.id));
+        return [...prev, ...r.conversas.filter((c) => !ids.has(c.id))];
+      });
+    } finally {
+      setCarregandoConv(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -416,7 +432,15 @@ function Atendimento() {
             </span>
             {!conectado && <span className="at-off">WhatsApp desconectado</span>}
           </div>
-          <div className="at-conversas">
+          <div
+            className="at-conversas"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 140 && temMaisConv && !carregandoConv) {
+                carregarConversas(busca, paginaConv + 1, true);
+              }
+            }}
+          >
             {conversas.length === 0 ? (
               <div className="at-vazio-lista">Nenhuma conversa ainda.</div>
             ) : (
