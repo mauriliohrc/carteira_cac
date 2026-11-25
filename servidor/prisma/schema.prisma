@@ -1037,6 +1037,8 @@ model ConversaWhats {
   celular          String?
   /// Nome do contato (pushName ou agenda), quando conhecido.
   nome             String?
+  /// URL da foto de perfil do WhatsApp (buscada sob demanda; pode expirar).
+  fotoUrl          String?   @db.Text
   /// Prévia da última mensagem (para a lista de conversas).
   ultimaPreview    String?   @db.Text
   ultimaMensagemEm DateTime?

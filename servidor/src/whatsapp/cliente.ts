@@ -12,7 +12,7 @@ import QRCode from 'qrcode';
 import { ambiente } from '../config/ambiente.js';
 import { CHAVE_SALVAR_CONTATO, lerBool } from '../config/configStore.js';
 import { primeiroNome } from './mensagens.js';
-import { conectarListenersChat } from './chat.js';
+import { conectarListenersChat, registrarMensagemEnviada } from './chat.js';
 
 /**
  * Gerenciador da conexão de WhatsApp (Baileys) — singleton isolado do resto do
@@ -53,6 +53,11 @@ export function status(): { estado: EstadoWhatsapp; qr: string | null; numero: s
 
 export function estaConectado(): boolean {
   return estado === 'CONECTADO';
+}
+
+/** Socket ativo (ou null). Usado pelo chat para buscar foto de perfil. */
+export function obterSock(): WASocket | null {
+  return sock;
 }
 
 /** Sobe o socket. Reusa a sessão salva; só pede QR se não houver credenciais. */
@@ -220,7 +225,13 @@ export async function enviarTexto(celular: string, texto: string, nome?: string)
     // Pequena pausa após gravar o contato, antes de mandar a mensagem.
     if (gravou) await delay(2000 + Math.floor(Math.random() * 2000));
   }
-  await sock.sendMessage(jid, { text: texto });
+  const enviada = await sock.sendMessage(jid, { text: texto });
+  // Espelha no histórico do Atendimento (campanhas e automações também aparecem).
+  try {
+    await registrarMensagemEnviada(jid, texto, enviada?.key?.id ?? null, nome);
+  } catch {
+    /* histórico é best-effort; não quebra o envio */
+  }
 }
 
 /**

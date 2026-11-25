@@ -8,6 +8,7 @@ import pino from 'pino';
 import { prisma } from '../db/cliente.js';
 import type { ConversaWhats, MensagemWhats } from '@prisma/client';
 import { emitirEventoChat } from './barramento.js';
+import { obterSock } from './cliente.js';
 
 /**
  * Espelhamento das conversas de WhatsApp para o backoffice (o "WhatsApp Web" do
@@ -143,11 +144,34 @@ export function conversaDTO(c: ConversaWhats) {
     jid: c.jid,
     celular: c.celular,
     nome: c.nome,
+    fotoUrl: c.fotoUrl,
     ultimaPreview: c.ultimaPreview,
     ultimaMensagemEm: c.ultimaMensagemEm,
     naoLidas: c.naoLidas,
     usuarioId: c.usuarioId,
   };
+}
+
+// Foto de perfil: busca sob demanda e guarda a URL. Throttle por processo para
+// não repetir a busca de quem oculta a foto. Best-effort, nunca lança.
+const fotoTentada = new Set<string>();
+async function talvezAtualizarFoto(conversa: ConversaWhats): Promise<void> {
+  if (conversa.fotoUrl || fotoTentada.has(conversa.jid)) return;
+  fotoTentada.add(conversa.jid);
+  const sock = obterSock();
+  if (!sock) return;
+  try {
+    const url = await sock.profilePictureUrl(conversa.jid, 'image');
+    if (url) {
+      const atual = await prisma.conversaWhats.update({
+        where: { id: conversa.id },
+        data: { fotoUrl: url },
+      });
+      emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(atual) });
+    }
+  } catch {
+    /* contato pode ocultar a foto de perfil */
+  }
 }
 
 export function mensagemDTO(m: MensagemWhats) {
@@ -215,6 +239,7 @@ async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> 
 
     emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
     emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+    void talvezAtualizarFoto(conversa);
   } catch (e) {
     // Nunca derrubar o socket por causa do espelhamento de chat.
     console.error('[chat] erro ao processar mensagem recebida', e);
@@ -230,10 +255,23 @@ export function conectarListenersChat(sock: WASocket): void {
 }
 
 // ------------------------------------------------- envio pelo backoffice
-/** Persiste e emite uma mensagem de TEXTO enviada pelo backoffice. */
-export async function registrarMensagemEnviada(jid: string, texto: string, waId: string | null) {
+/**
+ * Persiste e emite uma mensagem de TEXTO enviada pelo backoffice OU por
+ * campanha/automação. `nome` (quando conhecido) nomeia a conversa.
+ */
+export async function registrarMensagemEnviada(
+  jid: string,
+  texto: string,
+  waId: string | null,
+  nome?: string | null
+) {
   const ts = new Date();
-  const conversa = await upsertConversa(jid, { preview: texto.slice(0, 120), timestamp: ts, incNaoLidas: false });
+  const conversa = await upsertConversa(jid, {
+    nome: nome ?? undefined,
+    preview: texto.slice(0, 120),
+    timestamp: ts,
+    incNaoLidas: false,
+  });
   const criada = await prisma.mensagemWhats.create({
     data: {
       conversaId: conversa.id,
@@ -247,5 +285,6 @@ export async function registrarMensagemEnviada(jid: string, texto: string, waId:
   });
   emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
   emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+  void talvezAtualizarFoto(conversa);
   return { conversa: conversaDTO(conversa), mensagem: mensagemDTO(criada) };
 }
