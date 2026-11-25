@@ -85,8 +85,9 @@ export async function iniciar(): Promise<void> {
       browser: Browsers.appropriate('Chrome'),
       // Não marca o número como "online" (evita parecer uso ativo o tempo todo).
       markOnlineOnConnect: false,
-      // Não baixa histórico de conversas: só queremos enviar.
-      syncFullHistory: false,
+      // Sincroniza o histórico que o WhatsApp empurra na conexão (importado
+      // pelo listener messaging-history.set). Mais antigas via fetchMessageHistory.
+      syncFullHistory: true,
     });
 
     sock.ev.on('creds.update', saveCreds);
@@ -270,6 +271,22 @@ export async function enviarMidiaJid(
   else conteudo = { document: m.buffer, mimetype: m.mime || 'application/octet-stream', fileName: m.nome || 'arquivo', caption: m.caption };
   const enviada = await sock.sendMessage(jid, conteudo);
   return enviada?.key?.id ?? null;
+}
+
+/**
+ * Pede ao WhatsApp mensagens MAIS ANTIGAS de uma conversa (on-demand). O
+ * resultado chega pelo evento messaging-history.set e é importado. `oldestTs`
+ * em segundos; a key é a mensagem mais antiga que já temos (âncora).
+ */
+export async function pedirHistorico(
+  remoteJid: string,
+  msgId: string,
+  fromMe: boolean,
+  oldestTs: number,
+  count = 50
+): Promise<void> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  await sock.fetchMessageHistory(count, { remoteJid, id: msgId, fromMe }, oldestTs);
 }
 
 /** Número e foto de perfil do próprio Carteira CAC (para exibir no chat). */

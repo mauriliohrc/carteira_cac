@@ -245,7 +245,11 @@ async function jidCanonico(sock: WASocket, msg: WAMessage): Promise<string | nul
   return null; // @g.us, @newsletter, @broadcast, status@broadcast…
 }
 
-async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> {
+async function processarMensagem(
+  sock: WASocket,
+  msg: WAMessage,
+  opts: { historico?: boolean } = {}
+): Promise<void> {
   try {
     const jid = await jidCanonico(sock, msg);
     if (!jid) return;
@@ -265,14 +269,23 @@ async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> 
     const nome = !fromMe ? msg.pushName ?? null : null;
 
     let midia: { buffer: Buffer; mime: string } | null = null;
-    if (TEM_MIDIA.has(conteudo.tipo)) midia = await baixarMidia(sock, msg, conteudo);
+    if (TEM_MIDIA.has(conteudo.tipo) && !opts.historico) midia = await baixarMidia(sock, msg, conteudo);
 
-    const conversa = await upsertConversa(jid, {
-      nome,
-      preview: previewDe(conteudo),
-      timestamp: ts,
-      incNaoLidas: !fromMe,
-    });
+    // Histórico (mensagens antigas): não mexe no resumo "última mensagem" (para
+    // não regredir) nem marca não-lida; mensagens ao vivo usam o upsert normal.
+    const conversa = opts.historico
+      ? await prisma.conversaWhats.upsert({
+          where: { jid },
+          create: {
+            jid,
+            celular: jid.split('@')[0].replace(/\D/g, ''),
+            nome,
+            ultimaPreview: previewDe(conteudo),
+            ultimaMensagemEm: ts,
+          },
+          update: {},
+        })
+      : await upsertConversa(jid, { nome, preview: previewDe(conteudo), timestamp: ts, incNaoLidas: !fromMe });
 
     const criada = await prisma.mensagemWhats.create({
       data: {
@@ -290,8 +303,12 @@ async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> 
       },
     });
 
-    emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
-    emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+    // No histórico não emite nada ao vivo (uma importação grande emitiria
+    // milhares de eventos). As conversas aparecem ao recarregar a lista.
+    if (!opts.historico) {
+      emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
+      emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+    }
     void talvezAtualizarFoto(conversa);
     void talvezVincularUsuario(conversa);
   } catch (e) {
@@ -305,6 +322,14 @@ export function conectarListenersChat(sock: WASocket): void {
   sock.ev.on('messages.upsert', async (ev) => {
     if (ev.type !== 'notify' && ev.type !== 'append') return;
     for (const msg of ev.messages) await processarMensagem(sock, msg);
+  });
+
+  // Importação de histórico: on-connect sync (syncFullHistory) e on-demand
+  // (fetchMessageHistory) chegam aqui. Persiste como histórico (sem flood/unread).
+  sock.ev.on('messaging-history.set', async ({ messages }) => {
+    if (!messages?.length) return;
+    console.log(`[chat] histórico recebido: ${messages.length} mensagem(ns)`);
+    for (const msg of messages) await processarMensagem(sock, msg, { historico: true });
   });
 }
 

@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { naoEncontrado, conflito } from '../http/erros.js';
-import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil } from '../whatsapp/cliente.js';
+import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil, pedirHistorico } from '../whatsapp/cliente.js';
 import { conversaDTO, registrarMensagemEnviada, registrarMidiaEnviada, abrirConversa } from '../whatsapp/chat.js';
 
 const TETO_ENVIO = 16 * 1024 * 1024;
@@ -238,6 +238,23 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
   app.get('/api/admin/whatsapp/nao-lidas', async () => {
     const r = await prisma.conversaWhats.aggregate({ _sum: { naoLidas: true } });
     return { total: r._sum.naoLidas ?? 0 };
+  });
+
+  // Pede ao WhatsApp mensagens mais antigas (on-demand). Chegam pelo
+  // messaging-history.set e são importadas; o front recarrega depois.
+  app.post('/api/admin/whatsapp/conversas/:id/historico', async (req) => {
+    const { id } = req.params as { id: string };
+    const conversa = await prisma.conversaWhats.findUnique({ where: { id } });
+    if (!conversa) throw naoEncontrado('Conversa não encontrada');
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const oldest = await prisma.mensagemWhats.findFirst({
+      where: { conversaId: id, waId: { not: null } },
+      orderBy: { timestamp: 'asc' },
+      select: { waId: true, direcao: true, timestamp: true },
+    });
+    if (!oldest?.waId) throw conflito('Sem mensagem para ancorar o histórico');
+    await pedirHistorico(conversa.jid, oldest.waId, oldest.direcao === 'SAIDA', Math.floor(oldest.timestamp.getTime() / 1000), 50);
+    return { ok: true };
   });
 
   // Marca a conversa como lida (zera o contador de não-lidas).

@@ -123,9 +123,13 @@ function Atendimento() {
   const [meuFoto, setMeuFoto] = useState<string | null>(null);
   const [emojiAberto, setEmojiAberto] = useState(false);
   const [gravando, setGravando] = useState(false);
+  const [carregandoAntigas, setCarregandoAntigas] = useState(false);
+  const [temMais, setTemMais] = useState(false);
+  const [arrastando, setArrastando] = useState(false);
 
   const selRef = useRef<Conversa | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
+  const listaRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -226,8 +230,9 @@ function Atendimento() {
       selRef.current = c;
       setMensagens([]);
       try {
-        const r = await api<{ mensagens: Mensagem[] }>(`/api/admin/whatsapp/conversas/${c.id}/mensagens`);
+        const r = await api<{ mensagens: Mensagem[]; temMais: boolean }>(`/api/admin/whatsapp/conversas/${c.id}/mensagens`);
         setMensagens(r.mensagens);
+        setTemMais(r.temMais);
         rolarFim(false);
       } catch {
         /* ignore */
@@ -311,6 +316,53 @@ function Atendimento() {
     const f = e.target.files?.[0];
     if (f) enviarMidia(f);
     e.target.value = '';
+  }
+
+  async function aoSoltar(e: React.DragEvent) {
+    e.preventDefault();
+    setArrastando(false);
+    if (!sel) return;
+    const arquivos = Array.from(e.dataTransfer.files || []);
+    for (const f of arquivos) await enviarMidia(f);
+  }
+
+  // Scroll infinito: ao chegar no topo, carrega mais antigas do banco e, quando
+  // o banco esgota, pede ao WhatsApp (importação automática — sem usar o celular).
+  async function carregarMaisAntigas() {
+    if (!sel || carregandoAntigas || mensagens.length === 0) return;
+    setCarregandoAntigas(true);
+    const el = listaRef.current;
+    const alturaAntes = el?.scrollHeight ?? 0;
+    const antesDe = mensagens[0].timestamp;
+    const buscar = () =>
+      api<{ mensagens: Mensagem[]; temMais: boolean }>(
+        `/api/admin/whatsapp/conversas/${sel.id}/mensagens?antesDe=${encodeURIComponent(antesDe)}&limite=40`
+      );
+    try {
+      let r = await buscar();
+      if (r.mensagens.length === 0) {
+        // Banco esgotou: importa do WhatsApp e tenta de novo.
+        await api(`/api/admin/whatsapp/conversas/${sel.id}/historico`, { metodo: 'POST' }).catch(() => {});
+        await new Promise((res) => setTimeout(res, 1800));
+        r = await buscar();
+      }
+      if (r.mensagens.length) {
+        setMensagens((prev) => {
+          const ids = new Set(prev.map((m) => m.id));
+          return [...r.mensagens.filter((m) => !ids.has(m.id)), ...prev];
+        });
+        setTemMais(r.temMais);
+        // Preserva a posição de rolagem ao inserir no topo.
+        requestAnimationFrame(() => {
+          const el2 = listaRef.current;
+          if (el2) el2.scrollTop += el2.scrollHeight - alturaAntes;
+        });
+      } else {
+        setTemMais(false);
+      }
+    } finally {
+      setCarregandoAntigas(false);
+    }
   }
 
   async function alternarGravacao() {
@@ -426,9 +478,29 @@ function Atendimento() {
                 </div>
               </header>
 
-              <div className="at-mensagens">
+              <div
+                className="at-mensagens"
+                ref={listaRef}
+                onScroll={(e) => {
+                  if (e.currentTarget.scrollTop < 60 && temMais && !carregandoAntigas) carregarMaisAntigas();
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!arrastando) setArrastando(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget === e.target) setArrastando(false);
+                }}
+                onDrop={aoSoltar}
+              >
+                {carregandoAntigas && <div className="at-antigas">carregando histórico…</div>}
                 <Thread mensagens={mensagens} contato={sel} meuFoto={meuFoto} />
                 <div ref={fimRef} />
+                {arrastando && (
+                  <div className="at-drop">
+                    <div>📎 Solte aqui para enviar</div>
+                  </div>
+                )}
               </div>
 
               {emojiAberto && (
@@ -641,8 +713,12 @@ const CSS = `
 .at-thread-cel{font-size:12.5px;color:var(--texto-suave)}
 .at-voltar{display:none;background:none;border:none;color:var(--texto);font-size:24px;cursor:pointer;line-height:1;padding:0 4px}
 
-.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:2px;background:#0b141a}
+.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:2px;background:#0b141a;position:relative}
 :root[data-theme='light'] .at-mensagens{background:#efeae2}
+.at-antigas{align-self:center;margin-bottom:10px;border:1px solid var(--borda);background:var(--superficie-2);color:var(--texto);border-radius:999px;padding:5px 14px;font-size:12.5px;cursor:pointer}
+.at-antigas:hover{background:var(--superficie)}
+.at-antigas:disabled{opacity:.6;cursor:default}
+.at-drop{position:absolute;inset:10px;background:rgba(0,0,0,.5);border:3px dashed rgba(255,255,255,.65);border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:600;pointer-events:none;z-index:5}
 .at-sep{display:flex;justify-content:center;margin:14px 0 10px}
 .at-sep span{font-size:11.5px;color:#e9edef;background:rgba(0,0,0,.35);padding:3px 12px;border-radius:999px}
 :root[data-theme='light'] .at-sep span{color:#54656f;background:rgba(255,255,255,.85)}

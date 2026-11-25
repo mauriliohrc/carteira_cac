@@ -10,9 +10,7 @@ import { api } from '@/lib/api';
 const NAV = [
   { href: '/dashboard', rotulo: 'Dashboard' },
   { href: '/atendimento', rotulo: 'Atendimento' },
-  { href: '/noticias', rotulo: 'Notícias' },
   { href: '/usuarios', rotulo: 'Usuários' },
-  { href: '/filiacoes', rotulo: 'Liga' },
 ];
 
 type ItemMenu = { href: string; rotulo: string } | { sep: true };
@@ -44,7 +42,9 @@ const OUTROS: ItemMenu[] = [
   { href: '/churn', rotulo: 'Churn' },
   { href: '/contatos', rotulo: 'Contatos' },
   { href: '/logs-email', rotulo: 'Envios de e-mail' },
+  { href: '/filiacoes', rotulo: 'Liga' },
   { href: '/marketplace', rotulo: 'Marketplace' },
+  { href: '/noticias', rotulo: 'Notícias' },
 ];
 
 /** Envolve páginas internas: redireciona para /login se não houver admin. */
@@ -147,7 +147,6 @@ export function Protegido({ children }: { children: React.ReactNode }) {
               }}
             />
           </form>
-          <span style={{ color: 'var(--texto-suave)', fontSize: 13 }}>{admin.email}</span>
           <TemaToggle />
           <button className="secundario pequeno" onClick={sair}>
             Sair
