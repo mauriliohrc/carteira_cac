@@ -8,6 +8,7 @@ import { useSessao } from '@/lib/sessao';
 // Itens de primeiro nível do menu. O restante vai para o submenu "Recursos".
 const NAV = [
   { href: '/dashboard', rotulo: 'Dashboard' },
+  { href: '/atendimento', rotulo: 'Atendimento' },
   { href: '/noticias', rotulo: 'Notícias' },
   { href: '/usuarios', rotulo: 'Usuários' },
   { href: '/filiacoes', rotulo: 'Liga' },

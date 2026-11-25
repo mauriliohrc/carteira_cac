@@ -276,6 +276,7 @@ model UsuarioApp {
   resultadosComp  ResultadoCompeticao[]
   logsNotificacao LogNotificacao[]
   logsEmail       LogEmail[]
+  conversasWhats  ConversaWhats[]
   leiturasNoticia LeituraNoticia[]
   processos       ProcessoDespachante[]
   filiacoes       FiliacaoLiga[]
@@ -1023,6 +1024,66 @@ model LogEmail {
   @@index([usuarioId, criadoEm])
   @@index([tipo, criadoEm])
   @@map("logs_email")
+}
+
+/// Conversa de WhatsApp (1:1) espelhada no backoffice — "WhatsApp Web" do
+/// Carteira CAC. Uma linha por JID. O histórico é guardado daqui pra frente
+/// (o Baileys não baixa o histórico antigo do celular).
+model ConversaWhats {
+  id               String    @id @default(cuid())
+  /// JID do contato no WhatsApp (ex.: 5511999999999@s.whatsapp.net). Único.
+  jid              String    @unique
+  /// Celular só com dígitos (derivado do JID), para busca e vínculo.
+  celular          String?
+  /// Nome do contato (pushName ou agenda), quando conhecido.
+  nome             String?
+  /// Prévia da última mensagem (para a lista de conversas).
+  ultimaPreview    String?   @db.Text
+  ultimaMensagemEm DateTime?
+  /// Mensagens recebidas ainda não lidas no backoffice.
+  naoLidas         Int       @default(0)
+  /// Vínculo opcional ao usuário do app (casado pelo celular).
+  usuarioId        String?
+  criadoEm         DateTime  @default(now())
+  atualizadoEm     DateTime  @updatedAt
+
+  mensagens MensagemWhats[]
+  usuario   UsuarioApp?     @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([ultimaMensagemEm])
+  @@index([usuarioId])
+  @@map("conversas_whats")
+}
+
+/// Mensagem de uma conversa de WhatsApp (entrada ou saída). A mídia recebida é
+/// guardada em base64 (LONGBLOB) no próprio banco e servida por endpoint admin.
+model MensagemWhats {
+  id         String   @id @default(cuid())
+  conversaId String
+  /// Id da mensagem no WhatsApp (key.id), para dedupe do eco e receipts.
+  waId       String?
+  /// ENTRADA | SAIDA
+  direcao    String
+  /// TEXTO | IMAGEM | AUDIO | VIDEO | DOCUMENTO | STICKER | OUTRO
+  tipo       String
+  texto      String?  @db.Text
+  /// Bytes da mídia (quando houver). Nulo para texto.
+  midiaDados Bytes?
+  midiaMime  String?
+  midiaNome  String?
+  /// Para saída: ENVIADA | FALHOU. Nulo na entrada.
+  status     String?
+  /// pushName do remetente (entrada), quando disponível.
+  remetente  String?
+  /// Horário da mensagem (do WhatsApp).
+  timestamp  DateTime
+  criadoEm   DateTime @default(now())
+
+  conversa ConversaWhats @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  @@index([conversaId, timestamp])
+  @@index([waId])
+  @@map("mensagens_whats")
 }
 
 /// Usuário administrativo de UMA entidade. Acessa o backoffice no escopo

@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import websocket from '@fastify/websocket';
 import { ZodError } from 'zod';
 import { ambiente } from './config/ambiente.js';
 import { ErroHttp } from './http/erros.js';
@@ -18,6 +19,8 @@ import { rotasNoticias } from './rotas/noticias.js';
 import { rotasPushAdmin } from './rotas/pushAdmin.js';
 import { rotasLogsAdmin } from './rotas/logsAdmin.js';
 import { rotasLogsEmailAdmin } from './rotas/logsEmailAdmin.js';
+import { rotasWhatsChatAdmin } from './rotas/whatsChatAdmin.js';
+import { rotasWhatsStream } from './rotas/whatsStream.js';
 import { rotasWhatsAdmin } from './rotas/whatsAdmin.js';
 import { rotasAcervoAdmin } from './rotas/acervoAdmin.js';
 import { rotasCuponsAdmin } from './rotas/cuponsAdmin.js';
@@ -71,6 +74,9 @@ export function construirApp() {
     credentials: true,
   });
 
+  // WebSocket (stream do chat de WhatsApp no backoffice). bodyLimit não se aplica.
+  app.register(websocket);
+
   // Tratamento central de erros: Zod -> 400 com detalhes; ErroHttp -> status.
   app.setErrorHandler((erro, _req, reply) => {
     if (erro instanceof ZodError) {
@@ -107,6 +113,8 @@ export function construirApp() {
   app.register(rotasLogsAdmin);
   app.register(rotasLogsEmailAdmin);
   app.register(rotasWhatsAdmin);
+  app.register(rotasWhatsChatAdmin);
+  app.register(rotasWhatsStream);
   app.register(rotasDashboardAdmin);
   app.register(rotasAcervoAdmin);
   app.register(rotasCuponsAdmin);

@@ -51,7 +51,9 @@ function classeStatus(status: StatusFiliacao): string {
 function ListaFiliados() {
   const sp = useSearchParams();
   const [dados, setDados] = useState<ListaFiliacoes | null>(null);
-  const [filtro, setFiltro] = useState(sp.get('filtro') ?? '');
+  // Por padrão mostra só filiados ATIVOS (financeiro em dia). As demais
+  // situações (aguardando pagamento, vencida, cancelada) ficam nas abas.
+  const [filtro, setFiltro] = useState(sp.get('filtro') ?? 'ativa');
   const [busca, setBusca] = useState('');
   const [carregando, setCarregando] = useState(true);
 

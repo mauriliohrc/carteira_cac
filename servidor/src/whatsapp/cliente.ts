@@ -12,6 +12,7 @@ import QRCode from 'qrcode';
 import { ambiente } from '../config/ambiente.js';
 import { CHAVE_SALVAR_CONTATO, lerBool } from '../config/configStore.js';
 import { primeiroNome } from './mensagens.js';
+import { conectarListenersChat } from './chat.js';
 
 /**
  * Gerenciador da conexão de WhatsApp (Baileys) — singleton isolado do resto do
@@ -90,6 +91,9 @@ export async function iniciar(): Promise<void> {
     sock.ev.on('contacts.upsert', (cs) => registrarIds(cs));
     sock.ev.on('contacts.update', (cs) => registrarIds(cs));
     sock.ev.on('messaging-history.set', ({ contacts }) => registrarIds(contacts));
+
+    // Espelha as conversas no backoffice (recebimento + envio). Daqui pra frente.
+    conectarListenersChat(sock);
 
     sock.ev.on('connection.update', async (u) => {
       const { connection, lastDisconnect, qr } = u;
@@ -217,4 +221,21 @@ export async function enviarTexto(celular: string, texto: string, nome?: string)
     if (gravou) await delay(2000 + Math.floor(Math.random() * 2000));
   }
   await sock.sendMessage(jid, { text: texto });
+}
+
+/**
+ * Envia um texto para um JID já resolvido (usado pelo chat do backoffice).
+ * Retorna o id da mensagem no WhatsApp (para dedupe do eco). Lança se off-line.
+ */
+export async function enviarTextoJid(jid: string, texto: string): Promise<string | null> {
+  if (!sock || estado !== 'CONECTADO') {
+    throw new Error('WhatsApp não conectado');
+  }
+  const enviada = await sock.sendMessage(jid, { text: texto });
+  return enviada?.key?.id ?? null;
+}
+
+/** Resolve um celular para JID do WhatsApp (ou null). Exposto para o chat. */
+export async function numeroParaJid(celular: string): Promise<string | null> {
+  return resolverJid(celular);
 }

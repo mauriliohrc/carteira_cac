@@ -22,6 +22,23 @@ export function limparToken() {
   localStorage.removeItem(CHAVE_TIPO);
 }
 
+/** URL absoluta de um caminho da API (para <img>/<audio> etc.). */
+export function urlApi(caminho: string): string {
+  return `${BASE}${caminho}`;
+}
+
+/** URL de WebSocket (ws/wss) para um caminho da API, já com o token na query. */
+export function urlWs(caminho: string): string {
+  const base = BASE.startsWith('http')
+    ? BASE
+    : `${typeof window !== 'undefined' ? window.location.origin : ''}${BASE}`;
+  const u = new URL(`${base}${caminho}`);
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+  const t = lerToken();
+  if (t) u.searchParams.set('token', t);
+  return u.toString();
+}
+
 export class ErroApi extends Error {
   constructor(
     public status: number,
