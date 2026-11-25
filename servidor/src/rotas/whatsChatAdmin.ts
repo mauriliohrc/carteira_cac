@@ -95,14 +95,14 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
 
   // Lista de conversas (ordenadas pela última mensagem).
   app.get('/api/admin/whatsapp/conversas', async (req) => {
-    const q = req.query as { busca?: string; pagina?: string; limite?: string };
+    const q = req.query as { busca?: string; pagina?: string; limite?: string; naoLidas?: string };
     const pagina = Math.max(1, Number(q.pagina) || 1);
     const limite = Math.min(100, Math.max(1, Number(q.limite) || 40));
     const busca = (q.busca ?? '').trim();
 
-    const where: Prisma.ConversaWhatsWhereInput = busca
-      ? { OR: [{ nome: { contains: busca } }, { celular: { contains: busca.replace(/\D/g, '') || busca } }] }
-      : {};
+    const where: Prisma.ConversaWhatsWhereInput = {};
+    if (busca) where.OR = [{ nome: { contains: busca } }, { celular: { contains: busca.replace(/\D/g, '') || busca } }];
+    if (q.naoLidas === '1') where.naoLidas = { gt: 0 };
 
     const [total, conversas] = await Promise.all([
       prisma.conversaWhats.count({ where }),

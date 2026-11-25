@@ -129,6 +129,7 @@ function Atendimento() {
   const [paginaConv, setPaginaConv] = useState(1);
   const [temMaisConv, setTemMaisConv] = useState(false);
   const [carregandoConv, setCarregandoConv] = useState(false);
+  const [soNaoLidas, setSoNaoLidas] = useState(false);
 
   const selRef = useRef<Conversa | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
@@ -170,11 +171,11 @@ function Atendimento() {
     [rolarFim]
   );
 
-  const carregarConversas = useCallback(async (b: string, pagina = 1, append = false) => {
+  const carregarConversas = useCallback(async (b: string, pagina = 1, append = false, naoLidas = false) => {
     setCarregandoConv(true);
     try {
       const r = await api<{ conversas: Conversa[]; conectado: boolean; pagina: number; totalPaginas: number }>(
-        `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}&pagina=${pagina}&limite=40`
+        `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}&pagina=${pagina}&limite=40${naoLidas ? '&naoLidas=1' : ''}`
       );
       setConectado(r.conectado);
       setPaginaConv(r.pagina);
@@ -194,9 +195,9 @@ function Atendimento() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => carregarConversas(busca).catch(() => {}), 250);
+    const t = setTimeout(() => carregarConversas(busca, 1, false, soNaoLidas).catch(() => {}), 250);
     return () => clearTimeout(t);
-  }, [busca, carregarConversas]);
+  }, [busca, soNaoLidas, carregarConversas]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -427,17 +428,24 @@ function Atendimento() {
             </button>
           </div>
           <div className="at-status">
+            <button
+              className={`at-filtro${soNaoLidas ? ' on' : ''}`}
+              onClick={() => setSoNaoLidas((v) => !v)}
+              title="Mostrar só conversas com mensagens não lidas"
+            >
+              Não lidas
+            </button>
             <span className="at-pill" data-on={aoVivo}>
               <span className="at-dot" /> {aoVivo ? 'ao vivo' : 'reconectando…'}
             </span>
-            {!conectado && <span className="at-off">WhatsApp desconectado</span>}
+            {!conectado && <span className="at-off">off</span>}
           </div>
           <div
             className="at-conversas"
             onScroll={(e) => {
               const el = e.currentTarget;
               if (el.scrollHeight - el.scrollTop - el.clientHeight < 140 && temMaisConv && !carregandoConv) {
-                carregarConversas(busca, paginaConv + 1, true);
+                carregarConversas(busca, paginaConv + 1, true, soNaoLidas);
               }
             }}
           >
@@ -719,6 +727,9 @@ const CSS = `
 .at-pill[data-on="true"]{color:#16a34a;border-color:rgba(22,163,74,.35)}
 .at-pill[data-on="true"] .at-dot{background:#16a34a}
 .at-off{color:var(--perigo);font-size:12px}
+.at-filtro{border:1px solid var(--borda);background:transparent;color:var(--texto-suave);border-radius:999px;padding:2px 11px;font-size:12px;cursor:pointer;font:inherit;font-size:12px}
+.at-filtro:hover{background:var(--superficie-2)}
+.at-filtro.on{background:var(--acento);color:#10220a;border-color:var(--acento);font-weight:600}
 .at-conversas{overflow-y:auto;flex:1;min-height:0}
 .at-vazio-lista{padding:28px 16px;text-align:center;color:var(--texto-suave);font-size:13px}
 .at-item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:none;border-bottom:1px solid var(--borda);background:transparent;cursor:pointer;color:inherit;font:inherit}
