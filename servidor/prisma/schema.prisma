@@ -275,6 +275,7 @@ model UsuarioApp {
   usosCupom       UsoCupom[]
   resultadosComp  ResultadoCompeticao[]
   logsNotificacao LogNotificacao[]
+  logsEmail       LogEmail[]
   leiturasNoticia LeituraNoticia[]
   processos       ProcessoDespachante[]
   filiacoes       FiliacaoLiga[]
@@ -995,6 +996,33 @@ model TokenEmail {
 
   @@index([usuarioId])
   @@map("tokens_email")
+}
+
+/// Auditoria de envios de e-mail (código de confirmação e reset de senha).
+/// Guarda o código em texto claro de propósito: é o que o suporte lê para
+/// informar ao usuário quando o e-mail não chega. Acesso só pelo backoffice.
+model LogEmail {
+  id        String   @id @default(cuid())
+  usuarioId String?
+  /// VERIFICACAO | RESET
+  tipo      String
+  /// E-mail de destino.
+  destino   String
+  assunto   String?  @db.Text
+  /// Código de 6 dígitos enviado (texto claro — para o suporte).
+  codigo    String?
+  /// Até quando o código é válido (quando aplicável).
+  expiraEm  DateTime?
+  /// OK | FALHOU | PULADO
+  status    String
+  erro      String?  @db.Text
+  criadoEm  DateTime @default(now())
+
+  usuario UsuarioApp? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, criadoEm])
+  @@index([tipo, criadoEm])
+  @@map("logs_email")
 }
 
 /// Usuário administrativo de UMA entidade. Acessa o backoffice no escopo

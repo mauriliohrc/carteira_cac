@@ -26,6 +26,7 @@ import {
 } from '../../integracoes/email.js';
 import { dispararBoasVindas } from '../../whatsapp/automacoes.js';
 import { registrarEventoUsuario } from '../../dominio/eventoUsuario.js';
+import { registrarLogEmail } from '../../log/auditoriaEmail.js';
 
 const VALIDADE_RESET_MS = 60 * 60 * 1000; // 1 hora
 const VALIDADE_EMAIL_MS = 15 * 60 * 1000; // 15 minutos
@@ -172,6 +173,7 @@ export async function rotasAppV1(app: FastifyInstance) {
     }
 
     const codigo = gerarCodigo();
+    const expiraEm = new Date(Date.now() + VALIDADE_EMAIL_MS);
     await prisma.$transaction([
       prisma.tokenEmail.updateMany({
         where: { usuarioId: usuario.id, usadoEm: null },
@@ -181,12 +183,41 @@ export async function rotasAppV1(app: FastifyInstance) {
         data: {
           usuarioId: usuario.id,
           codigoHash: hashCodigo(codigo),
-          expiraEm: new Date(Date.now() + VALIDADE_EMAIL_MS),
+          expiraEm,
         },
       }),
     ]);
 
-    const enviado = await enviarEmail({ para: usuario.email, ...emailCodigoVerificacao(codigo) });
+    const conteudo = emailCodigoVerificacao(codigo);
+    let enviado = false;
+    try {
+      enviado = await enviarEmail({ para: usuario.email, ...conteudo });
+    } catch (err) {
+      // Auditoria do envio (best-effort) + preserva o comportamento atual: um
+      // erro de SMTP continua subindo como 500 para o app saber que falhou.
+      await registrarLogEmail({
+        usuarioId: usuario.id,
+        tipo: 'VERIFICACAO',
+        destino: usuario.email,
+        assunto: conteudo.assunto,
+        codigo,
+        expiraEm,
+        status: 'FALHOU',
+        erro: err instanceof Error ? err.message : String(err),
+      });
+      req.log.error({ email: usuario.email, err }, 'Falha ao enviar código de verificação');
+      throw err;
+    }
+    await registrarLogEmail({
+      usuarioId: usuario.id,
+      tipo: 'VERIFICACAO',
+      destino: usuario.email,
+      assunto: conteudo.assunto,
+      codigo,
+      expiraEm,
+      // enviado=false = SMTP desligado (não é falha de entrega).
+      status: enviado ? 'OK' : 'PULADO',
+    });
     req.log.info({ email: usuario.email, enviado }, 'Código de verificação de e-mail gerado');
     // Fora de produção, devolve o código para testar sem caixa de e-mail.
     const resposta: { ok: true; enviado: boolean; codigo?: string } = { ok: true, enviado };
@@ -251,6 +282,7 @@ export async function rotasAppV1(app: FastifyInstance) {
 
     if (usuario && usuario.ativo) {
       const codigo = gerarCodigo();
+      const expiraEm = new Date(Date.now() + VALIDADE_RESET_MS);
       await prisma.$transaction([
         prisma.tokenSenha.updateMany({
           where: { usuarioId: usuario.id, usadoEm: null },
@@ -260,11 +292,37 @@ export async function rotasAppV1(app: FastifyInstance) {
           data: {
             usuarioId: usuario.id,
             tokenHash: hashCodigo(codigo),
-            expiraEm: new Date(Date.now() + VALIDADE_RESET_MS),
+            expiraEm,
           },
         }),
       ]);
-      const enviado = await enviarEmail({ para: usuario.email, ...emailResetSenha(codigo) });
+      const conteudo = emailResetSenha(codigo);
+      let enviado = false;
+      try {
+        enviado = await enviarEmail({ para: usuario.email, ...conteudo });
+      } catch (err) {
+        await registrarLogEmail({
+          usuarioId: usuario.id,
+          tipo: 'RESET',
+          destino: usuario.email,
+          assunto: conteudo.assunto,
+          codigo,
+          expiraEm,
+          status: 'FALHOU',
+          erro: err instanceof Error ? err.message : String(err),
+        });
+        req.log.error({ email, err }, 'Falha ao enviar código de reset de senha');
+        throw err;
+      }
+      await registrarLogEmail({
+        usuarioId: usuario.id,
+        tipo: 'RESET',
+        destino: usuario.email,
+        assunto: conteudo.assunto,
+        codigo,
+        expiraEm,
+        status: enviado ? 'OK' : 'PULADO',
+      });
       req.log.info({ email, enviado }, 'Código de reset de senha gerado');
       if (!ambiente.producao) resposta.codigo = codigo;
     }

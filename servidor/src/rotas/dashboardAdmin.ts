@@ -145,6 +145,7 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       totalFiliados,
       filiadosPendenteDoc,
       filiacoesVencidas,
+      filiacoesAguardandoPagamento,
     ] = await Promise.all([
       prisma.usuarioApp.count(),
       prisma.usuarioApp.count({ where: { ativo: true } }),
@@ -166,6 +167,7 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       prisma.filiacaoLiga.count({ where: { status: 'ativa' } }),
       prisma.filiacaoLiga.count({ where: { status: 'ativa', documentacaoCompleta: false } }),
       prisma.filiacaoLiga.count({ where: { status: 'vencida' } }),
+      prisma.filiacaoLiga.count({ where: { status: 'pendente_pagamento' } }),
     ]);
 
     // Processos aguardando documentação (status dinâmicos com papel AGUARDANDO_DOC).
@@ -221,6 +223,7 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
         totalFiliados,
         filiadosPendenteDoc,
         filiacoesVencidas,
+        filiacoesAguardandoPagamento,
         // Churn de assinatura.
         churnCancelouRenovacao,
         churnPerdidos30,

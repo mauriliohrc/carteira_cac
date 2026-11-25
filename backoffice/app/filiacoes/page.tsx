@@ -36,6 +36,12 @@ function reais(centavos: number) {
 function data(iso: string) {
   return new Date(iso).toLocaleDateString('pt-BR');
 }
+function telefoneBR(cel: string) {
+  const d = cel.replace(/\D/g, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return cel;
+}
 function classeStatus(status: StatusFiliacao): string {
   if (status === 'ativa') return 'publicada';
   if (status === 'cancelada' || status === 'vencida') return 'inativo';
@@ -118,6 +124,7 @@ function ListaFiliados() {
                 <th>Nº</th>
                 <th>Filiado</th>
                 <th>CPF</th>
+                <th>Contato</th>
                 <th>Origem</th>
                 <th>Documento</th>
                 <th>Válido até</th>
@@ -134,6 +141,24 @@ function ListaFiliados() {
                     <Link href={`/usuarios/${f.usuario.id}?aba=filiacao`}>{f.nomeCompleto}</Link>
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>{f.cpf}</td>
+                  <td style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                    {f.usuario.celular ? (
+                      <a
+                        href={`https://wa.me/55${f.usuario.celular.replace(/\D/g, '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Abrir no WhatsApp"
+                      >
+                        {telefoneBR(f.usuario.celular)}
+                      </a>
+                    ) : (
+                      <span style={{ color: 'var(--texto-suave)' }}>sem celular</span>
+                    )}
+                    <br />
+                    <a href={`mailto:${f.usuario.email}`} style={{ color: 'var(--texto-suave)' }}>
+                      {f.usuario.email}
+                    </a>
+                  </td>
                   <td>{f.origem === 'CORTESIA_MIGRACAO' ? 'Cortesia' : 'Asaas'}</td>
                   <td>
                     {f.documentacaoCompleta ? (

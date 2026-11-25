@@ -204,6 +204,14 @@ export interface PerfilUsuarioApp {
     premium: boolean;
     premiumTipo?: string | null;
     emailVerificado: boolean;
+    /** Código de confirmação atual (quando não validada e com token vivo). */
+    codigoVerificacaoAtual?: {
+      codigo: string;
+      expiraEm: string;
+      criadoEm: string;
+      tentativas: number;
+      statusEnvio: string;
+    } | null;
     entidades: VinculoEntidade[];
     ultimoAcessoEm: string | null;
     criadoEm: string;

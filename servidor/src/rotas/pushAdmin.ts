@@ -487,6 +487,18 @@ export async function rotasPushAdmin(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // Valida ou invalida MANUALMENTE o e-mail do usuário (suporte), p/ quando o
+  // código de confirmação não chega. Mexe só na flag emailVerificado.
+  app.patch('/api/admin/usuarios-app/:id/email-verificado', async (req) => {
+    const { id } = req.params as { id: string };
+    const { verificado } = (req.body ?? {}) as { verificado?: boolean };
+    if (typeof verificado !== 'boolean') throw conflito('Campo "verificado" deve ser booleano');
+    const usuario = await prisma.usuarioApp.findUnique({ where: { id }, select: { id: true } });
+    if (!usuario) throw naoEncontrado('Usuário não encontrado');
+    await prisma.usuarioApp.update({ where: { id }, data: { emailVerificado: verificado } });
+    return { ok: true, emailVerificado: verificado };
+  });
+
   // Vincula o usuário a uma entidade (manual, pelo backoffice).
   app.post('/api/admin/usuarios-app/:id/vinculos', async (req, reply) => {
     const { id } = req.params as { id: string };

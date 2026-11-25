@@ -104,6 +104,41 @@ export async function rotasAcervoAdmin(app: FastifyInstance) {
       criadoEm: p.criadoEm.toISOString(),
     }));
 
+    // Código de confirmação de e-mail atual (quando a conta NÃO está validada):
+    // é o que o suporte lê para informar o usuário quando o e-mail não chega.
+    // Mostra só se ainda há um token vivo (não usado e não expirado) e casa a
+    // validade do token com o código em texto claro do log de envio.
+    let codigoVerificacaoAtual: {
+      codigo: string;
+      expiraEm: string;
+      criadoEm: string;
+      tentativas: number;
+      statusEnvio: string;
+    } | null = null;
+    if (!u.emailVerificado) {
+      const tokenVivo = await prisma.tokenEmail.findFirst({
+        where: { usuarioId: id, usadoEm: null, expiraEm: { gt: new Date() } },
+        orderBy: { criadoEm: 'desc' },
+        select: { expiraEm: true, tentativas: true },
+      });
+      if (tokenVivo) {
+        const log = await prisma.logEmail.findFirst({
+          where: { usuarioId: id, tipo: 'VERIFICACAO', codigo: { not: null } },
+          orderBy: { criadoEm: 'desc' },
+          select: { codigo: true, criadoEm: true, status: true },
+        });
+        if (log?.codigo) {
+          codigoVerificacaoAtual = {
+            codigo: log.codigo,
+            expiraEm: tokenVivo.expiraEm.toISOString(),
+            criadoEm: log.criadoEm.toISOString(),
+            tentativas: tokenVivo.tentativas,
+            statusEnvio: log.status,
+          };
+        }
+      }
+    }
+
     // Versão do app (a mais nova entre os aparelhos ativos) + plataformas.
     const dispositivos = await prisma.dispositivoPush.findMany({
       where: { usuarioId: id, ativo: true },
@@ -134,6 +169,7 @@ export async function rotasAcervoAdmin(app: FastifyInstance) {
         premium: u.premium,
         premiumTipo: u.premiumTipo,
         emailVerificado: u.emailVerificado,
+        codigoVerificacaoAtual,
         entidades: vinculos.map((v) => ({ id: v.entidade.id, nome: v.entidade.nome, origem: v.origem })),
         ultimoAcessoEm: u.ultimoAcessoEm,
         criadoEm: u.criadoEm,

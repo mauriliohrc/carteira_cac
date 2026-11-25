@@ -64,6 +64,7 @@ function Perfil({ id }: { id: string }) {
   const [novaHab, setNovaHab] = useState(false);
   const [editando, setEditando] = useState(false);
   const [salvandoPlano, setSalvandoPlano] = useState(false);
+  const [salvandoEmail, setSalvandoEmail] = useState(false);
   const [entidadesDisp, setEntidadesDisp] = useState<Entidade[]>([]);
   // Aba ativa do conteúdo (o cabeçalho com conta + entidades fica sempre visível).
   // Histórico de Ações é a primeira aba.
@@ -104,6 +105,26 @@ function Perfil({ id }: { id: string }) {
       alert(e instanceof ErroApi ? e.message : 'Falha ao mudar o plano');
     } finally {
       setSalvandoPlano(false);
+    }
+  }
+
+  // Valida/invalida o e-mail manualmente (quando o código não chega ao usuário).
+  async function mudarEmailVerificado(verificado: boolean) {
+    const msg = verificado
+      ? 'Marcar o e-mail como VALIDADO manualmente?'
+      : 'Invalidar o e-mail? O usuário terá que confirmar de novo pelo código.';
+    if (!confirm(msg)) return;
+    setSalvandoEmail(true);
+    try {
+      await api(`/api/admin/usuarios-app/${id}/email-verificado`, {
+        metodo: 'PATCH',
+        corpo: { verificado },
+      });
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao atualizar a validação do e-mail');
+    } finally {
+      setSalvandoEmail(false);
     }
   }
 
@@ -234,7 +255,42 @@ function Perfil({ id }: { id: string }) {
           <div className="grade cols-2">
             <Campo rotulo="Conta criada em" valor={dataHora(u.criadoEm)} />
             <Campo rotulo="Último acesso" valor={online ? 'online agora' : tempoRelativo(u.ultimoAcessoEm)} />
-            <Campo rotulo="E-mail verificado" valor={u.emailVerificado ? 'Sim' : 'Não'} />
+            <div>
+              <div style={{ color: 'var(--texto-suave)', fontSize: 12 }}>E-mail verificado</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 600, color: u.emailVerificado ? 'var(--ok, #16a34a)' : 'var(--perigo)' }}>
+                  {u.emailVerificado ? 'Sim' : 'Não'}
+                </span>
+                <button
+                  className="secundario pequeno"
+                  disabled={salvandoEmail}
+                  onClick={() => mudarEmailVerificado(!u.emailVerificado)}
+                  title={u.emailVerificado ? 'Invalidar o e-mail' : 'Validar o e-mail manualmente'}
+                >
+                  {u.emailVerificado ? 'Invalidar' : 'Validar manualmente'}
+                </button>
+              </div>
+              {!u.emailVerificado && (
+                <div style={{ marginTop: 6, fontSize: 12.5 }}>
+                  {u.codigoVerificacaoAtual ? (
+                    <div style={{ color: 'var(--texto-suave)' }}>
+                      Código atual:{' '}
+                      <strong style={{ fontSize: 15, letterSpacing: 2, color: 'var(--texto)' }}>
+                        {u.codigoVerificacaoAtual.codigo}
+                      </strong>{' '}
+                      · válido até {dataHora(u.codigoVerificacaoAtual.expiraEm)}
+                      {u.codigoVerificacaoAtual.statusEnvio !== 'OK' && (
+                        <span style={{ color: 'var(--perigo)' }}> · envio: {u.codigoVerificacaoAtual.statusEnvio}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <span style={{ color: 'var(--texto-suave)' }}>
+                      Sem código válido no momento (expirou ou nenhum foi gerado).
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
             <div>
               <div style={{ color: 'var(--texto-suave)', fontSize: 12 }}>Plano (ajuste manual)</div>
               <select

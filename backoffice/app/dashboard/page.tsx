@@ -38,6 +38,7 @@ interface Dashboard {
     totalFiliados: number;
     filiadosPendenteDoc: number;
     filiacoesVencidas: number;
+    filiacoesAguardandoPagamento: number;
     // compat
     total: number;
     ativos: number;
@@ -122,6 +123,7 @@ function Conteudo() {
       titulo: 'Liga',
       cards: [
         { titulo: 'Total de filiados', valor: d.cards.totalFiliados, dica: 'Filiações ativas na liga', href: '/filiacoes' },
+        { titulo: 'Aguardando pagamento', valor: d.cards.filiacoesAguardandoPagamento, dica: 'Filiação criada, pagamento não confirmado', href: '/filiacoes?filtro=pendente_pagamento' },
         { titulo: 'Filiações pendentes', valor: d.cards.filiadosPendenteDoc, dica: 'Ativas sem documento enviado', href: '/filiacoes?filtro=pendente_doc' },
         { titulo: 'Filiações vencidas', valor: d.cards.filiacoesVencidas, dica: 'Vínculo expirado', href: '/filiacoes?filtro=vencida' },
       ],
