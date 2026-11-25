@@ -119,7 +119,7 @@ function Atendimento() {
   const [aoVivo, setAoVivo] = useState(false);
   const [modoNovo, setModoNovo] = useState(false);
   const [novoCel, setNovoCel] = useState('');
-  const [novoMsg, setNovoMsg] = useState('');
+  const [abrindo, setAbrindo] = useState(false);
   const [meuFoto, setMeuFoto] = useState<string | null>(null);
   const [emojiAberto, setEmojiAberto] = useState(false);
   const [gravando, setGravando] = useState(false);
@@ -240,13 +240,32 @@ function Atendimento() {
     [rolarFim]
   );
 
-  // Abertura via /atendimento?cel=...&nome=... (a partir da tela do usuário).
+  // Abre (ou cria) a conversa por número SEM enviar e já mostra o chat normal.
+  const abrirPorCelular = useCallback(
+    async (cel: string) => {
+      setAbrindo(true);
+      try {
+        const r = await api<{ conversa: Conversa }>('/api/admin/whatsapp/conversas/abrir', {
+          metodo: 'POST',
+          corpo: { celular: cel },
+        });
+        upsertConversa(r.conversa);
+        await selecionar(r.conversa);
+        setModoNovo(false);
+      } catch (e) {
+        alert(e instanceof ErroApi ? e.message : 'Falha ao abrir conversa');
+      } finally {
+        setAbrindo(false);
+      }
+    },
+    [upsertConversa, selecionar]
+  );
+
+  // Abertura direta a partir da tela do usuário: /atendimento?cel=...
   useEffect(() => {
     const cel = sp.get('cel');
-    if (cel) {
-      setModoNovo(true);
-      setNovoCel(cel);
-    }
+    if (cel) abrirPorCelular(cel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sp]);
 
   async function enviar() {
@@ -323,23 +342,6 @@ function Atendimento() {
     selRef.current = null;
     setModoNovo(true);
     setNovoCel('');
-    setNovoMsg('');
-  }
-
-  async function iniciarConversa() {
-    const cel = novoCel.replace(/\D/g, '');
-    const msg = novoMsg.trim();
-    if (cel.length < 10 || !msg) return;
-    try {
-      const r = await api<{ conversa: Conversa; mensagem: Mensagem }>('/api/admin/whatsapp/conversas/iniciar', {
-        metodo: 'POST',
-        corpo: { celular: cel, texto: msg },
-      });
-      upsertConversa(r.conversa);
-      await selecionar(r.conversa);
-    } catch (e) {
-      alert(e instanceof ErroApi ? e.message : 'Falha ao iniciar conversa');
-    }
   }
 
   const aberto = !!sel || modoNovo;
@@ -388,14 +390,13 @@ function Atendimento() {
         {/* THREAD / NOVO / VAZIO */}
         <section className="at-thread">
           {modoNovo ? (
-            <NovoContato
+            <NovoNumero
               cel={novoCel}
-              msg={novoMsg}
               onCel={setNovoCel}
-              onMsg={setNovoMsg}
               onCancelar={() => setModoNovo(false)}
-              onEnviar={iniciarConversa}
+              onAbrir={() => abrirPorCelular(novoCel)}
               conectado={conectado}
+              abrindo={abrindo}
             />
           ) : !sel ? (
             <div className="at-empty">
@@ -554,24 +555,22 @@ function Conteudo({ m }: { m: Mensagem }) {
   );
 }
 
-function NovoContato({
+function NovoNumero({
   cel,
-  msg,
   onCel,
-  onMsg,
   onCancelar,
-  onEnviar,
+  onAbrir,
   conectado,
+  abrindo,
 }: {
   cel: string;
-  msg: string;
   onCel: (v: string) => void;
-  onMsg: (v: string) => void;
   onCancelar: () => void;
-  onEnviar: () => void;
+  onAbrir: () => void;
   conectado: boolean;
+  abrindo: boolean;
 }) {
-  const valido = cel.replace(/\D/g, '').length >= 10 && msg.trim().length > 0;
+  const valido = cel.replace(/\D/g, '').length >= 10;
   return (
     <div className="at-novo-wrap">
       <header className="at-thread-topo">
@@ -582,17 +581,22 @@ function NovoContato({
       </header>
       <div className="at-novo-form">
         <label>
-          Número (com DDD)
-          <input placeholder="11999998888" value={cel} onChange={(e) => onCel(e.target.value)} inputMode="numeric" />
+          Número do contato (com DDD)
+          <input
+            placeholder="11999998888"
+            value={cel}
+            autoFocus
+            onChange={(e) => onCel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && valido && conectado) onAbrir();
+            }}
+            inputMode="numeric"
+          />
         </label>
-        <label>
-          Mensagem
-          <textarea placeholder="Escreva a primeira mensagem…" value={msg} rows={4} onChange={(e) => onMsg(e.target.value)} />
-        </label>
-        {!conectado && <p className="at-off">WhatsApp desconectado — conecte antes de enviar.</p>}
+        {!conectado && <p className="at-off">WhatsApp desconectado — conecte antes de abrir.</p>}
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={onEnviar} disabled={!valido || !conectado}>
-            Enviar e abrir conversa
+          <button onClick={onAbrir} disabled={!valido || !conectado || abrindo}>
+            {abrindo ? 'Abrindo…' : 'Abrir conversa'}
           </button>
           <button className="secundario" onClick={onCancelar}>
             Cancelar

@@ -9,7 +9,7 @@ import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { naoEncontrado, conflito } from '../http/erros.js';
 import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil } from '../whatsapp/cliente.js';
-import { conversaDTO, registrarMensagemEnviada, registrarMidiaEnviada } from '../whatsapp/chat.js';
+import { conversaDTO, registrarMensagemEnviada, registrarMidiaEnviada, abrirConversa } from '../whatsapp/chat.js';
 
 const TETO_ENVIO = 16 * 1024 * 1024;
 function tipoMidia(mime: string): 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' {
@@ -164,7 +164,20 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
 
-  // Inicia uma conversa nova por número (resolve o JID e envia).
+  // Abre (ou cria) uma conversa por número SEM enviar — a tela de chat normal
+  // abre já na conversa, pronta para digitar.
+  app.post('/api/admin/whatsapp/conversas/abrir', async (req) => {
+    const { celular } = (req.body ?? {}) as { celular?: string };
+    const num = (celular ?? '').replace(/\D/g, '');
+    if (num.length < 10) throw conflito('Celular inválido');
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const jid = await numeroParaJid(num);
+    if (!jid) throw conflito('Número sem WhatsApp');
+    const conversa = await abrirConversa(jid);
+    return { ok: true, conversa };
+  });
+
+  // (Legado) Inicia uma conversa nova por número enviando a 1ª mensagem.
   app.post('/api/admin/whatsapp/conversas/iniciar', async (req) => {
     const { celular, texto } = (req.body ?? {}) as { celular?: string; texto?: string };
     const num = (celular ?? '').replace(/\D/g, '');

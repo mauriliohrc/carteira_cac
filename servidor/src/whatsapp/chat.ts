@@ -344,6 +344,22 @@ export async function registrarMensagemEnviada(
   return { conversa: conversaDTO(conversa), mensagem: mensagemDTO(criada) };
 }
 
+/**
+ * Abre (ou recupera) uma conversa por JID sem enviar mensagem — para a tela de
+ * chat já iniciar normal, sem formulário. Dispara foto/vínculo best-effort.
+ */
+export async function abrirConversa(jid: string) {
+  const celular = jid.split('@')[0].replace(/\D/g, '');
+  const conversa = await prisma.conversaWhats.upsert({
+    where: { jid },
+    create: { jid, celular },
+    update: {},
+  });
+  void talvezAtualizarFoto(conversa);
+  void talvezVincularUsuario(conversa);
+  return conversaDTO(conversa);
+}
+
 /** Persiste e emite uma mídia enviada pelo backoffice (guarda os bytes). */
 export async function registrarMidiaEnviada(
   jid: string,
