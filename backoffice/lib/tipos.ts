@@ -200,6 +200,7 @@ export interface PerfilUsuarioApp {
     nome: string;
     email: string;
     cpf: string;
+    celular?: string | null;
     ativo: boolean;
     premium: boolean;
     premiumTipo?: string | null;

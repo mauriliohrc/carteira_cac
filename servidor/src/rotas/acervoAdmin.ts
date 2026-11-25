@@ -165,6 +165,7 @@ export async function rotasAcervoAdmin(app: FastifyInstance) {
         nome: u.nome,
         email: u.email,
         cpf: u.cpf,
+        celular: u.celular,
         ativo: u.ativo,
         premium: u.premium,
         premiumTipo: u.premiumTipo,

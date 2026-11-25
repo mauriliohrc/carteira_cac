@@ -1,7 +1,9 @@
 'use client';
 /* eslint-disable @next/next/no-img-element, jsx-a11y/media-has-caption */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { api, urlApi, urlWs, lerToken, ErroApi } from '@/lib/api';
 import { Protegido } from '../componentes/Protegido';
 
@@ -30,6 +32,8 @@ interface Mensagem {
   timestamp: string;
 }
 
+const EMOJIS = ['😀','😁','😂','🤣','😊','😍','😘','😎','🤩','🤔','😐','😅','😇','🙃','😉','🙏','👍','👎','👏','🙌','💪','🤝','👋','✌️','🔥','✅','❌','⚠️','❤️','🧡','💚','💙','💜','🎉','🎯','📌','📎','📄','📷','🎤','⏰','💰','🚀','😢','😭','😡','🤬','😱','🤷','💯'];
+
 function hora(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
@@ -50,69 +54,61 @@ function diaSeparador(iso: string) {
   if (d.toDateString() === ontem.toDateString()) return 'Ontem';
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
 }
-function titulo(c: Conversa) {
+function tituloConversa(c: Conversa) {
   return c.nome || (c.celular ? `+${c.celular}` : c.jid.split('@')[0]);
 }
-function iniciais(c: Conversa) {
-  const base = c.nome || c.celular || c.jid;
+function iniciaisDe(base: string) {
   const partes = base.trim().split(/\s+/).filter(Boolean);
   if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
   return base.replace(/\D/g, '').slice(-2) || base.slice(0, 2).toUpperCase();
 }
-const CORES_AVATAR = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#10b981', '#14b8a6', '#ef4444', '#6366f1'];
-function corAvatar(seed: string) {
+const CORES = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#10b981', '#14b8a6', '#ef4444', '#6366f1'];
+function corDe(seed: string) {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return CORES_AVATAR[h % CORES_AVATAR.length];
+  return CORES[h % CORES.length];
 }
 function midiaUrl(id: string) {
   return `${urlApi(`/api/admin/whatsapp/midia/${id}`)}?token=${encodeURIComponent(lerToken() ?? '')}`;
 }
-
-export default function PaginaAtendimento() {
-  return (
-    <Protegido>
-      <Atendimento />
-    </Protegido>
-  );
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] ?? '');
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
 }
 
-function Avatar({ c, tamanho = 44 }: { c: Conversa; tamanho?: number }) {
+function AvatarBase({ foto, seed, label, tamanho }: { foto: string | null; seed: string; label: string; tamanho: number }) {
   const [erro, setErro] = useState(false);
-  const mostrarFoto = c.fotoUrl && !erro;
+  useEffect(() => setErro(false), [foto]);
   return (
     <div
-      style={{
-        width: tamanho,
-        height: tamanho,
-        borderRadius: '50%',
-        flexShrink: 0,
-        overflow: 'hidden',
-        background: corAvatar(c.jid),
-        color: '#fff',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontWeight: 700,
-        fontSize: tamanho * 0.36,
-        userSelect: 'none',
-      }}
+      className="at-av"
+      style={{ width: tamanho, height: tamanho, background: corDe(seed), fontSize: tamanho * 0.38 }}
     >
-      {mostrarFoto ? (
-        <img
-          src={c.fotoUrl!}
-          alt=""
-          onError={() => setErro(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        />
+      {foto && !erro ? (
+        <img src={foto} alt="" onError={() => setErro(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
-        iniciais(c)
+        label
       )}
     </div>
   );
 }
 
+export default function PaginaAtendimento() {
+  return (
+    <Protegido>
+      <Suspense fallback={<div className="vazio">Carregando…</div>}>
+        <Atendimento />
+      </Suspense>
+    </Protegido>
+  );
+}
+
 function Atendimento() {
+  const sp = useSearchParams();
   const [conversas, setConversas] = useState<Conversa[]>([]);
   const [sel, setSel] = useState<Conversa | null>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
@@ -124,9 +120,15 @@ function Atendimento() {
   const [modoNovo, setModoNovo] = useState(false);
   const [novoCel, setNovoCel] = useState('');
   const [novoMsg, setNovoMsg] = useState('');
+  const [meuFoto, setMeuFoto] = useState<string | null>(null);
+  const [emojiAberto, setEmojiAberto] = useState(false);
+  const [gravando, setGravando] = useState(false);
 
   const selRef = useRef<Conversa | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   const rolarFim = useCallback((suave = true) => {
     setTimeout(() => fimRef.current?.scrollIntoView({ behavior: suave ? 'smooth' : 'auto' }), 40);
@@ -136,20 +138,18 @@ function Atendimento() {
     setConversas((prev) => {
       const anterior = prev.find((x) => x.id === c.id);
       const aberta = selRef.current?.id === c.id;
-      // Preserva nome/foto já conhecidos se o evento vier sem eles.
       const mesclada: Conversa = {
         ...c,
         nome: c.nome ?? anterior?.nome ?? null,
         fotoUrl: c.fotoUrl ?? anterior?.fotoUrl ?? null,
+        usuarioId: c.usuarioId ?? anterior?.usuarioId ?? null,
         naoLidas: aberta ? 0 : c.naoLidas,
       };
       const outras = prev.filter((x) => x.id !== c.id);
-      return [mesclada, ...outras].sort((a, b) =>
-        (b.ultimaMensagemEm ?? '').localeCompare(a.ultimaMensagemEm ?? '')
-      );
+      return [mesclada, ...outras].sort((a, b) => (b.ultimaMensagemEm ?? '').localeCompare(a.ultimaMensagemEm ?? ''));
     });
     if (selRef.current?.id === c.id) {
-      setSel((s) => (s ? { ...s, nome: c.nome ?? s.nome, fotoUrl: c.fotoUrl ?? s.fotoUrl } : s));
+      setSel((s) => (s ? { ...s, nome: c.nome ?? s.nome, fotoUrl: c.fotoUrl ?? s.fotoUrl, usuarioId: c.usuarioId ?? s.usuarioId } : s));
     }
   }, []);
 
@@ -164,11 +164,13 @@ function Atendimento() {
   );
 
   const carregarConversas = useCallback(async (b: string) => {
-    const r = await api<{ conversas: Conversa[]; conectado: boolean }>(
-      `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}`
-    );
+    const r = await api<{ conversas: Conversa[]; conectado: boolean }>(`/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}`);
     setConversas(r.conversas);
     setConectado(r.conectado);
+  }, []);
+
+  useEffect(() => {
+    api<{ fotoUrl: string | null }>('/api/admin/whatsapp/eu').then((r) => setMeuFoto(r.fotoUrl)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -176,7 +178,6 @@ function Atendimento() {
     return () => clearTimeout(t);
   }, [busca, carregarConversas]);
 
-  // Tempo real (WebSocket) com reconexão exponencial.
   useEffect(() => {
     let ws: WebSocket | null = null;
     let fechado = false;
@@ -220,6 +221,7 @@ function Atendimento() {
   const selecionar = useCallback(
     async (c: Conversa) => {
       setModoNovo(false);
+      setEmojiAberto(false);
       setSel(c);
       selRef.current = c;
       setMensagens([]);
@@ -238,22 +240,81 @@ function Atendimento() {
     [rolarFim]
   );
 
+  // Abertura via /atendimento?cel=...&nome=... (a partir da tela do usuário).
+  useEffect(() => {
+    const cel = sp.get('cel');
+    if (cel) {
+      setModoNovo(true);
+      setNovoCel(cel);
+    }
+  }, [sp]);
+
   async function enviar() {
     const corpo = texto.trim();
     if (!sel || !corpo || enviando) return;
     setEnviando(true);
     try {
-      const r = await api<{ mensagem: Mensagem; conversa: Conversa }>(
-        `/api/admin/whatsapp/conversas/${sel.id}/enviar`,
-        { metodo: 'POST', corpo: { texto: corpo } }
-      );
+      const r = await api<{ mensagem: Mensagem; conversa: Conversa }>(`/api/admin/whatsapp/conversas/${sel.id}/enviar`, {
+        metodo: 'POST',
+        corpo: { texto: corpo },
+      });
       setTexto('');
+      setEmojiAberto(false);
       adicionarMensagem(r.mensagem);
       upsertConversa(r.conversa);
     } catch (e) {
       alert(e instanceof ErroApi ? e.message : 'Falha ao enviar');
     } finally {
       setEnviando(false);
+    }
+  }
+
+  async function enviarMidia(file: File, ptt = false) {
+    if (!sel) return;
+    setEnviando(true);
+    try {
+      const b64 = await fileToBase64(file);
+      const r = await api<{ mensagem: Mensagem; conversa: Conversa }>(`/api/admin/whatsapp/conversas/${sel.id}/enviar-midia`, {
+        metodo: 'POST',
+        corpo: { dadosBase64: b64, mime: file.type || 'application/octet-stream', nome: file.name, caption: texto.trim() || undefined, ptt },
+      });
+      setTexto('');
+      adicionarMensagem(r.mensagem);
+      upsertConversa(r.conversa);
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao enviar o arquivo');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  function escolherArquivo(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (f) enviarMidia(f);
+    e.target.value = '';
+  }
+
+  async function alternarGravacao() {
+    if (gravando) {
+      recRef.current?.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: 'audio/ogg; codecs=opus' });
+        await enviarMidia(new File([blob], 'audio.ogg', { type: 'audio/ogg; codecs=opus' }), true);
+        setGravando(false);
+      };
+      mr.start();
+      recRef.current = mr;
+      setGravando(true);
+    } catch {
+      alert('Não foi possível acessar o microfone.');
     }
   }
 
@@ -270,10 +331,10 @@ function Atendimento() {
     const msg = novoMsg.trim();
     if (cel.length < 10 || !msg) return;
     try {
-      const r = await api<{ conversa: Conversa; mensagem: Mensagem }>(
-        '/api/admin/whatsapp/conversas/iniciar',
-        { metodo: 'POST', corpo: { celular: cel, texto: msg } }
-      );
+      const r = await api<{ conversa: Conversa; mensagem: Mensagem }>('/api/admin/whatsapp/conversas/iniciar', {
+        metodo: 'POST',
+        corpo: { celular: cel, texto: msg },
+      });
       upsertConversa(r.conversa);
       await selecionar(r.conversa);
     } catch (e) {
@@ -284,54 +345,33 @@ function Atendimento() {
   const aberto = !!sel || modoNovo;
 
   return (
-    <>
+    <div className="at-full">
       <style>{CSS}</style>
-      <div className="cabeca-secao" style={{ marginBottom: 12 }}>
-        <div>
-          <h1 style={{ marginBottom: 2 }}>Atendimento</h1>
-          <p className="subtitulo" style={{ margin: 0 }}>
-            WhatsApp do Carteira CAC. Histórico a partir de agora.{' '}
-            <span className="at-pill" data-on={aoVivo}>
-              <span className="at-dot" /> {aoVivo ? 'ao vivo' : 'reconectando…'}
-            </span>
-          </p>
-        </div>
-      </div>
-
-      {!conectado && (
-        <div className="cartao at-aviso">
-          WhatsApp desconectado. Conecte em <strong>Configurações › WhatsApp</strong> para enviar e receber.
-        </div>
-      )}
-
       <div className={`at-card${aberto ? ' at-aberto' : ''}`}>
         {/* LISTA */}
         <aside className="at-list">
           <div className="at-list-topo">
-            <input
-              className="at-busca"
-              placeholder="Buscar conversa…"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-            <button className="at-novo" title="Nova conversa" onClick={abrirNovo} aria-label="Nova conversa">
+            <input className="at-busca" placeholder="Buscar conversa…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <button className="at-icone" title="Nova conversa" onClick={abrirNovo} aria-label="Nova conversa">
               ✎
             </button>
+          </div>
+          <div className="at-status">
+            <span className="at-pill" data-on={aoVivo}>
+              <span className="at-dot" /> {aoVivo ? 'ao vivo' : 'reconectando…'}
+            </span>
+            {!conectado && <span className="at-off">WhatsApp desconectado</span>}
           </div>
           <div className="at-conversas">
             {conversas.length === 0 ? (
               <div className="at-vazio-lista">Nenhuma conversa ainda.</div>
             ) : (
               conversas.map((c) => (
-                <button
-                  key={c.id}
-                  className={`at-item${sel?.id === c.id ? ' sel' : ''}`}
-                  onClick={() => selecionar(c)}
-                >
-                  <Avatar c={c} />
+                <button key={c.id} className={`at-item${sel?.id === c.id ? ' sel' : ''}`} onClick={() => selecionar(c)}>
+                  <AvatarBase foto={c.fotoUrl} seed={c.jid} label={iniciaisDe(tituloConversa(c))} tamanho={46} />
                   <div className="at-item-corpo">
                     <div className="at-item-linha">
-                      <span className="at-item-nome">{titulo(c)}</span>
+                      <span className="at-item-nome">{tituloConversa(c)}</span>
                       <span className="at-item-hora">{dataLista(c.ultimaMensagemEm)}</span>
                     </div>
                     <div className="at-item-linha">
@@ -371,19 +411,44 @@ function Atendimento() {
                 <button className="at-voltar" onClick={() => setSel(null)} aria-label="Voltar">
                   ‹
                 </button>
-                <Avatar c={sel} tamanho={40} />
-                <div>
-                  <div className="at-thread-nome">{titulo(sel)}</div>
-                  {sel.celular && <div className="at-thread-cel">+{sel.celular}</div>}
+                <AvatarBase foto={sel.fotoUrl} seed={sel.jid} label={iniciaisDe(tituloConversa(sel))} tamanho={40} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="at-thread-nome">{tituloConversa(sel)}</div>
+                  <div className="at-thread-cel">
+                    {sel.celular ? `+${sel.celular}` : ''}
+                    {sel.usuarioId && (
+                      <>
+                        {sel.celular ? ' · ' : ''}
+                        <Link href={`/usuarios/${sel.usuarioId}`}>ver perfil no Carteira CAC ›</Link>
+                      </>
+                    )}
+                  </div>
                 </div>
               </header>
 
               <div className="at-mensagens">
-                <Thread mensagens={mensagens} />
+                <Thread mensagens={mensagens} contato={sel} meuFoto={meuFoto} />
                 <div ref={fimRef} />
               </div>
 
+              {emojiAberto && (
+                <div className="at-emojis">
+                  {EMOJIS.map((e) => (
+                    <button key={e} onClick={() => setTexto((t) => t + e)} className="at-emoji">
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="at-compor">
+                <button className="at-icone" onClick={() => setEmojiAberto((v) => !v)} aria-label="Emojis" title="Emojis">
+                  😀
+                </button>
+                <button className="at-icone" onClick={() => fileRef.current?.click()} aria-label="Anexar" title="Anexar arquivo/foto/documento">
+                  📎
+                </button>
+                <input ref={fileRef} type="file" hidden onChange={escolherArquivo} accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.txt" />
                 <textarea
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
@@ -396,19 +461,30 @@ function Atendimento() {
                   placeholder="Escreva uma mensagem"
                   rows={1}
                 />
-                <button className="at-enviar" onClick={enviar} disabled={enviando || !texto.trim()} aria-label="Enviar">
-                  ➤
-                </button>
+                {texto.trim() ? (
+                  <button className="at-enviar" onClick={enviar} disabled={enviando} aria-label="Enviar">
+                    ➤
+                  </button>
+                ) : (
+                  <button
+                    className={`at-enviar${gravando ? ' gravando' : ''}`}
+                    onClick={alternarGravacao}
+                    aria-label={gravando ? 'Parar gravação' : 'Gravar áudio'}
+                    title={gravando ? 'Parar e enviar' : 'Gravar áudio'}
+                  >
+                    {gravando ? '⏹' : '🎤'}
+                  </button>
+                )}
               </div>
             </>
           )}
         </section>
       </div>
-    </>
+    </div>
   );
 }
 
-function Thread({ mensagens }: { mensagens: Mensagem[] }) {
+function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contato: Conversa; meuFoto: string | null }) {
   const blocos = useMemo(() => {
     const out: { dia: string; itens: Mensagem[] }[] = [];
     for (const m of mensagens) {
@@ -428,7 +504,7 @@ function Thread({ mensagens }: { mensagens: Mensagem[] }) {
             <span>{b.dia}</span>
           </div>
           {b.itens.map((m) => (
-            <Balao key={m.id} m={m} />
+            <Balao key={m.id} m={m} contato={contato} meuFoto={meuFoto} />
           ))}
         </div>
       ))}
@@ -436,10 +512,11 @@ function Thread({ mensagens }: { mensagens: Mensagem[] }) {
   );
 }
 
-function Balao({ m }: { m: Mensagem }) {
+function Balao({ m, contato, meuFoto }: { m: Mensagem; contato: Conversa; meuFoto: string | null }) {
   const saida = m.direcao === 'SAIDA';
   return (
     <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}`}>
+      {!saida && <AvatarBase foto={contato.fotoUrl} seed={contato.jid} label={iniciaisDe(tituloConversa(contato))} tamanho={26} />}
       <div className={`at-balao ${saida ? 'saida' : 'entrada'}`}>
         <Conteudo m={m} />
         <span className="at-balao-meta">
@@ -447,6 +524,7 @@ function Balao({ m }: { m: Mensagem }) {
           {saida && (m.status === 'FALHOU' ? ' ⚠' : ' ✓')}
         </span>
       </div>
+      {saida && <AvatarBase foto={meuFoto} seed="cac" label="CAC" tamanho={26} />}
     </div>
   );
 }
@@ -504,18 +582,13 @@ function NovoContato({
       <div className="at-novo-form">
         <label>
           Número (com DDD)
-          <input
-            placeholder="11999998888"
-            value={cel}
-            onChange={(e) => onCel(e.target.value)}
-            inputMode="numeric"
-          />
+          <input placeholder="11999998888" value={cel} onChange={(e) => onCel(e.target.value)} inputMode="numeric" />
         </label>
         <label>
           Mensagem
           <textarea placeholder="Escreva a primeira mensagem…" value={msg} rows={4} onChange={(e) => onMsg(e.target.value)} />
         </label>
-        {!conectado && <p className="at-aviso-inline">WhatsApp desconectado — conecte antes de enviar.</p>}
+        {!conectado && <p className="at-off">WhatsApp desconectado — conecte antes de enviar.</p>}
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={onEnviar} disabled={!valido || !conectado}>
             Enviar e abrir conversa
@@ -530,26 +603,26 @@ function NovoContato({
 }
 
 const CSS = `
-.at-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:1px 9px;border-radius:999px;border:1px solid var(--borda);color:var(--texto-suave);vertical-align:middle}
-.at-pill .at-dot{width:7px;height:7px;border-radius:50%;background:var(--texto-suave)}
-.at-pill[data-on="true"]{color:#16a34a;border-color:rgba(22,163,74,.35)}
-.at-pill[data-on="true"] .at-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
-.at-aviso{margin-bottom:12px;border-color:var(--perigo)}
-.at-aviso-inline{color:var(--perigo);font-size:13px;margin:0}
+.at-full{width:100vw;margin-left:calc(50% - 50vw);margin-top:-28px;margin-bottom:-60px;height:calc(100vh - 60px);border-top:1px solid var(--borda)}
+.at-av{border-radius:50%;flex-shrink:0;overflow:hidden;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;user-select:none}
 
-.at-card{display:grid;grid-template-columns:340px 1fr;height:calc(100vh - 210px);min-height:460px;border:1px solid var(--borda);border-radius:14px;overflow:hidden;background:var(--superficie,#fff)}
-
+.at-card{display:grid;grid-template-columns:360px 1fr;height:100%;background:var(--superficie)}
 .at-list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--borda)}
 .at-list-topo{display:flex;gap:8px;padding:10px;border-bottom:1px solid var(--borda)}
-.at-busca{flex:1;border-radius:999px;padding:8px 14px;border:1px solid var(--borda);background:var(--fundo,transparent);color:var(--texto);font:inherit;font-size:13px}
-.at-novo{width:38px;flex-shrink:0;border-radius:999px;border:1px solid var(--borda);background:transparent;color:var(--texto);cursor:pointer;font-size:15px}
-.at-novo:hover{background:rgba(128,128,128,.12)}
+.at-busca{flex:1;border-radius:999px;padding:8px 14px;border:1px solid var(--borda);background:var(--fundo);color:var(--texto);font:inherit;font-size:13px}
+.at-icone{min-width:40px;height:40px;flex-shrink:0;border-radius:50%;border:1px solid var(--borda);background:transparent;color:var(--texto);cursor:pointer;font-size:17px;display:flex;align-items:center;justify-content:center}
+.at-icone:hover{background:var(--superficie-2)}
+.at-status{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--borda)}
+.at-pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:1px 9px;border-radius:999px;border:1px solid var(--borda);color:var(--texto-suave)}
+.at-pill .at-dot{width:7px;height:7px;border-radius:50%;background:var(--texto-suave)}
+.at-pill[data-on="true"]{color:#16a34a;border-color:rgba(22,163,74,.35)}
+.at-pill[data-on="true"] .at-dot{background:#16a34a}
+.at-off{color:var(--perigo);font-size:12px}
 .at-conversas{overflow-y:auto;flex:1;min-height:0}
 .at-vazio-lista{padding:28px 16px;text-align:center;color:var(--texto-suave);font-size:13px}
-
 .at-item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:none;border-bottom:1px solid var(--borda);background:transparent;cursor:pointer;color:inherit;font:inherit}
-.at-item:hover{background:rgba(128,128,128,.07)}
-.at-item.sel{background:rgba(128,128,128,.14)}
+.at-item:hover{background:var(--superficie-2)}
+.at-item.sel{background:var(--superficie-2)}
 .at-item-corpo{min-width:0;flex:1}
 .at-item-linha{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .at-item-nome{font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -559,21 +632,18 @@ const CSS = `
 
 .at-thread{display:flex;flex-direction:column;min-height:0}
 .at-thread-topo{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--borda)}
-.at-thread-nome{font-weight:700;font-size:15px}
+.at-thread-nome{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-thread-cel{font-size:12.5px;color:var(--texto-suave)}
 .at-voltar{display:none;background:none;border:none;color:var(--texto);font-size:24px;cursor:pointer;line-height:1;padding:0 4px}
 
-.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:18px 20px;display:flex;flex-direction:column;gap:3px;background:
-  radial-gradient(circle at 20% 15%, rgba(128,128,128,.06), transparent 60%),
-  radial-gradient(circle at 80% 85%, rgba(128,128,128,.06), transparent 60%)}
+.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:2px}
 .at-sep{display:flex;justify-content:center;margin:14px 0 10px}
-.at-sep span{font-size:11.5px;color:var(--texto-suave);background:rgba(128,128,128,.14);padding:3px 12px;border-radius:999px}
-
-.at-balao-linha{display:flex;margin-top:3px}
+.at-sep span{font-size:11.5px;color:var(--texto-suave);background:var(--superficie-2);padding:3px 12px;border-radius:999px}
+.at-balao-linha{display:flex;align-items:flex-end;gap:7px;margin-top:3px}
 .at-balao-linha.saida{justify-content:flex-end}
-.at-balao{max-width:68%;border-radius:12px;padding:7px 11px 5px;font-size:14px;line-height:1.42;position:relative;box-shadow:0 1px 1px rgba(0,0,0,.06)}
-.at-balao.entrada{background:var(--superficie-2,rgba(128,128,128,.14));border-top-left-radius:4px}
-.at-balao.saida{background:var(--acento,#2563eb);color:#fff;border-top-right-radius:4px}
+.at-balao{max-width:64%;border-radius:12px;padding:7px 11px 5px;font-size:14px;line-height:1.42;box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.at-balao.entrada{background:var(--superficie-2);border-bottom-left-radius:4px}
+.at-balao.saida{background:var(--acento);color:#10220a;border-bottom-right-radius:4px}
 .at-texto{white-space:pre-wrap;word-break:break-word}
 .at-balao-meta{display:block;text-align:right;font-size:10.5px;opacity:.7;margin-top:2px}
 .at-img{border-radius:8px;display:block}
@@ -582,21 +652,26 @@ const CSS = `
 .at-doc{color:inherit;text-decoration:underline;display:inline-block}
 .at-indisponivel{opacity:.8}
 
+.at-emojis{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;border-top:1px solid var(--borda);max-height:140px;overflow-y:auto}
+.at-emoji{border:none;background:transparent;cursor:pointer;font-size:20px;padding:4px;border-radius:6px}
+.at-emoji:hover{background:var(--superficie-2)}
 .at-compor{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;border-top:1px solid var(--borda)}
-.at-compor textarea{flex:1;resize:none;max-height:120px;min-height:40px;border-radius:20px;padding:9px 15px;border:1px solid var(--borda);background:var(--fundo,transparent);color:var(--texto);font:inherit;font-size:14px}
-.at-enviar{width:42px;height:42px;flex-shrink:0;border-radius:50%;border:none;background:var(--acento,#2563eb);color:#fff;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center}
-.at-enviar:disabled{opacity:.45;cursor:default}
+.at-compor textarea{flex:1;resize:none;max-height:120px;min-height:42px;border-radius:21px;padding:10px 15px;border:1px solid var(--borda);background:var(--fundo);color:var(--texto);font:inherit;font-size:14px}
+.at-enviar{width:44px;height:44px;flex-shrink:0;border-radius:50%;border:none;background:var(--acento);color:#10220a;cursor:pointer;font-size:17px;display:flex;align-items:center;justify-content:center}
+.at-enviar:disabled{opacity:.5;cursor:default}
+.at-enviar.gravando{background:var(--perigo);color:#fff;animation:atpulse 1s infinite}
+@keyframes atpulse{0%,100%{opacity:1}50%{opacity:.6}}
 
 .at-empty{margin:auto;text-align:center;color:var(--texto-suave);display:flex;flex-direction:column;align-items:center;gap:10px}
 .at-empty-icone{font-size:48px;opacity:.5}
-
 .at-novo-wrap{display:flex;flex-direction:column;min-height:0}
-.at-novo-form{padding:24px;max-width:440px;display:flex;flex-direction:column;gap:16px}
+.at-novo-form{padding:24px;max-width:460px;display:flex;flex-direction:column;gap:16px}
 .at-novo-form label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--texto-suave)}
-.at-novo-form input,.at-novo-form textarea{border-radius:10px;padding:10px 12px;border:1px solid var(--borda);background:var(--fundo,transparent);color:var(--texto);font:inherit;font-size:14px}
+.at-novo-form input,.at-novo-form textarea{border-radius:10px;padding:10px 12px;border:1px solid var(--borda);background:var(--fundo);color:var(--texto);font:inherit;font-size:14px}
 
 @media (max-width:760px){
-  .at-card{grid-template-columns:1fr;height:calc(100vh - 180px)}
+  .at-full{margin-top:-28px}
+  .at-card{grid-template-columns:1fr}
   .at-card .at-thread{display:none}
   .at-card.at-aberto .at-list{display:none}
   .at-card.at-aberto .at-thread{display:flex}

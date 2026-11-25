@@ -5,7 +5,9 @@ import {
   fetchLatestBaileysVersion,
   DisconnectReason,
   Browsers,
+  jidNormalizedUser,
   type WASocket,
+  type AnyMessageContent,
 } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
@@ -249,4 +251,35 @@ export async function enviarTextoJid(jid: string, texto: string): Promise<string
 /** Resolve um celular para JID do WhatsApp (ou null). Exposto para o chat. */
 export async function numeroParaJid(celular: string): Promise<string | null> {
   return resolverJid(celular);
+}
+
+export type TipoMidiaEnvio = 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' | 'STICKER';
+
+/** Envia mídia para um JID. Retorna o id da mensagem no WhatsApp. */
+export async function enviarMidiaJid(
+  jid: string,
+  m: { tipo: TipoMidiaEnvio; buffer: Buffer; mime: string; nome?: string; caption?: string; ptt?: boolean }
+): Promise<string | null> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  let conteudo: AnyMessageContent;
+  if (m.tipo === 'IMAGEM') conteudo = { image: m.buffer, caption: m.caption, mimetype: m.mime };
+  else if (m.tipo === 'VIDEO') conteudo = { video: m.buffer, caption: m.caption, mimetype: m.mime };
+  else if (m.tipo === 'AUDIO')
+    conteudo = { audio: m.buffer, mimetype: m.mime || 'audio/mp4', ptt: m.ptt ?? true };
+  else if (m.tipo === 'STICKER') conteudo = { sticker: m.buffer };
+  else conteudo = { document: m.buffer, mimetype: m.mime || 'application/octet-stream', fileName: m.nome || 'arquivo', caption: m.caption };
+  const enviada = await sock.sendMessage(jid, conteudo);
+  return enviada?.key?.id ?? null;
+}
+
+/** Número e foto de perfil do próprio Carteira CAC (para exibir no chat). */
+export async function meuPerfil(): Promise<{ numero: string | null; fotoUrl: string | null }> {
+  if (!sock || estado !== 'CONECTADO' || !sock.user?.id) return { numero, fotoUrl: null };
+  let fotoUrl: string | null = null;
+  try {
+    fotoUrl = (await sock.profilePictureUrl(jidNormalizedUser(sock.user.id), 'image')) ?? null;
+  } catch {
+    /* sem foto ou oculta */
+  }
+  return { numero, fotoUrl };
 }

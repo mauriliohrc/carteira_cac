@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSessao } from '@/lib/sessao';
+import { api } from '@/lib/api';
 
 // Itens de primeiro nível do menu. O restante vai para o submenu "Recursos".
 const NAV = [
@@ -52,6 +53,23 @@ export function Protegido({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [buscaUsuario, setBuscaUsuario] = useState('');
+  const [naoLidas, setNaoLidas] = useState(0);
+
+  // Badge de mensagens de WhatsApp não lidas no menu "Atendimento".
+  useEffect(() => {
+    if (!admin) return;
+    let vivo = true;
+    const buscar = () =>
+      api<{ total: number }>('/api/admin/whatsapp/nao-lidas')
+        .then((r) => vivo && setNaoLidas(r.total))
+        .catch(() => {});
+    buscar();
+    const t = setInterval(buscar, 20000);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
+  }, [admin, pathname]);
 
   // Busca global de usuários: leva para /usuarios já filtrado (nome/e-mail/CPF).
   function buscarUsuario(e: React.FormEvent) {
@@ -82,6 +100,24 @@ export function Protegido({ children }: { children: React.ReactNode }) {
             {NAV.map((item) => (
               <Link key={item.href} href={item.href} className={ehAtivo(item.href) ? 'nav-ativo' : ''}>
                 {item.rotulo}
+                {item.href === '/atendimento' && naoLidas > 0 && (
+                  <span
+                    style={{
+                      marginLeft: 6,
+                      background: '#16a34a',
+                      color: '#fff',
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '0 6px',
+                      lineHeight: '17px',
+                      display: 'inline-block',
+                      verticalAlign: 'middle',
+                    }}
+                  >
+                    {naoLidas}
+                  </span>
+                )}
               </Link>
             ))}
 

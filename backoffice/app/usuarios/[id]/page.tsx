@@ -234,9 +234,20 @@ function Perfil({ id }: { id: string }) {
           </p>
         </div>
         {!editando && (
-          <button className="secundario pequeno" onClick={() => setEditando(true)}>
-            Editar dados
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {u.celular && (
+              <Link
+                href={`/atendimento?cel=${encodeURIComponent(u.celular)}&nome=${encodeURIComponent(u.nome)}`}
+                className="secundario pequeno"
+                style={{ display: 'inline-flex', alignItems: 'center' }}
+              >
+                Conversar no WhatsApp
+              </Link>
+            )}
+            <button className="secundario pequeno" onClick={() => setEditando(true)}>
+              Editar dados
+            </button>
+          </div>
         )}
       </div>
 

@@ -3,8 +3,16 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { naoEncontrado, conflito } from '../http/erros.js';
-import { enviarTextoJid, numeroParaJid, estaConectado } from '../whatsapp/cliente.js';
-import { conversaDTO, registrarMensagemEnviada } from '../whatsapp/chat.js';
+import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil } from '../whatsapp/cliente.js';
+import { conversaDTO, registrarMensagemEnviada, registrarMidiaEnviada } from '../whatsapp/chat.js';
+
+const TETO_ENVIO = 16 * 1024 * 1024;
+function tipoMidia(mime: string): 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' {
+  if (mime.startsWith('image/')) return 'IMAGEM';
+  if (mime.startsWith('audio/')) return 'AUDIO';
+  if (mime.startsWith('video/')) return 'VIDEO';
+  return 'DOCUMENTO';
+}
 
 // Campos da mensagem para o backoffice (NUNCA traz os bytes da mídia aqui —
 // eles são servidos sob demanda por /midia/:id).
@@ -131,6 +139,40 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     const waId = await enviarTextoJid(jid, corpo);
     const r = await registrarMensagemEnviada(jid, corpo, waId);
     return { ok: true, conversa: r.conversa, mensagem: r.mensagem };
+  });
+
+  // Envia mídia (foto/áudio/vídeo/documento) para a conversa.
+  app.post('/api/admin/whatsapp/conversas/:id/enviar-midia', async (req) => {
+    const { id } = req.params as { id: string };
+    const { dadosBase64, mime, nome, caption, ptt } = (req.body ?? {}) as {
+      dadosBase64?: string;
+      mime?: string;
+      nome?: string;
+      caption?: string;
+      ptt?: boolean;
+    };
+    if (!dadosBase64 || !mime) throw conflito('Mídia inválida');
+    const conversa = await prisma.conversaWhats.findUnique({ where: { id } });
+    if (!conversa) throw naoEncontrado('Conversa não encontrada');
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const buffer = Buffer.from(dadosBase64, 'base64');
+    if (buffer.length === 0) throw conflito('Arquivo vazio');
+    if (buffer.length > TETO_ENVIO) throw conflito('Arquivo muito grande (máx. 16 MB)');
+    const tipo = tipoMidia(mime);
+    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime, nome, caption, ptt });
+    const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime, nome, caption }, waId);
+    return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
+  });
+
+  // Número e foto do próprio WhatsApp do Carteira CAC (para avatar nas bolhas).
+  app.get('/api/admin/whatsapp/eu', async () => {
+    return meuPerfil();
+  });
+
+  // Total de mensagens não lidas (badge no menu do backoffice).
+  app.get('/api/admin/whatsapp/nao-lidas', async () => {
+    const r = await prisma.conversaWhats.aggregate({ _sum: { naoLidas: true } });
+    return { total: r._sum.naoLidas ?? 0 };
   });
 
   // Marca a conversa como lida (zera o contador de não-lidas).

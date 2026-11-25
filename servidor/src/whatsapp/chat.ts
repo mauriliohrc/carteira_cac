@@ -152,6 +152,31 @@ export function conversaDTO(c: ConversaWhats) {
   };
 }
 
+// Vínculo ao usuário do Carteira CAC pelo celular (best-effort, throttle).
+const vinculoTentado = new Set<string>();
+async function talvezVincularUsuario(conversa: ConversaWhats): Promise<void> {
+  if (conversa.usuarioId || vinculoTentado.has(conversa.jid)) return;
+  vinculoTentado.add(conversa.jid);
+  const dig = (conversa.celular ?? conversa.jid.split('@')[0]).replace(/\D/g, '');
+  const sem55 = dig.startsWith('55') ? dig.slice(2) : dig;
+  const cands = Array.from(new Set([dig, sem55]));
+  try {
+    const user = await prisma.usuarioApp.findFirst({
+      where: { OR: cands.map((c) => ({ celular: c })) },
+      select: { id: true, nome: true },
+    });
+    if (user) {
+      const atual = await prisma.conversaWhats.update({
+        where: { id: conversa.id },
+        data: { usuarioId: user.id, ...(conversa.nome ? {} : { nome: user.nome }) },
+      });
+      emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(atual) });
+    }
+  } catch {
+    /* best-effort */
+  }
+}
+
 // Foto de perfil: busca sob demanda e guarda a URL. Throttle por processo para
 // não repetir a busca de quem oculta a foto. Best-effort, nunca lança.
 const fotoTentada = new Set<string>();
@@ -191,11 +216,34 @@ export function mensagemDTO(m: MensagemWhats) {
 }
 
 // ------------------------------------------------- recebimento (inbound)
+/**
+ * Resolve o JID canônico (sempre o número, @s.whatsapp.net) de uma mensagem 1:1.
+ * O WhatsApp novo endereça o remetente como @lid (id de privacidade); o número
+ * real vem em `remoteJidAlt` (inbound) ou pelo mapeamento LID→PN do Baileys
+ * (ecos fromMe). Retorna null para grupos/newsletter/broadcast ou se não resolve.
+ */
+async function jidCanonico(sock: WASocket, msg: WAMessage): Promise<string | null> {
+  const jid = msg.key?.remoteJid;
+  if (!jid) return null;
+  if (jid.endsWith('@s.whatsapp.net')) return jid;
+  if (jid.endsWith('@lid')) {
+    const alt = (msg.key as { remoteJidAlt?: string }).remoteJidAlt;
+    if (alt && alt.endsWith('@s.whatsapp.net')) return alt;
+    try {
+      const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid);
+      if (pn) return pn.endsWith('@s.whatsapp.net') ? pn : `${pn.replace(/@.*/, '')}@s.whatsapp.net`;
+    } catch {
+      /* mapping indisponível */
+    }
+    return jid; // fallback: mantém o lid (ainda assim exibe a mensagem)
+  }
+  return null; // @g.us, @newsletter, @broadcast, status@broadcast…
+}
+
 async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> {
   try {
-    const jid = msg.key?.remoteJid;
-    // Só conversas 1:1 (ignora grupos @g.us, status@broadcast, etc.).
-    if (!jid || !jid.endsWith('@s.whatsapp.net')) return;
+    const jid = await jidCanonico(sock, msg);
+    if (!jid) return;
     if (!msg.message) return;
 
     const waId = msg.key.id ?? null;
@@ -240,6 +288,7 @@ async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> 
     emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
     emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
     void talvezAtualizarFoto(conversa);
+    void talvezVincularUsuario(conversa);
   } catch (e) {
     // Nunca derrubar o socket por causa do espelhamento de chat.
     console.error('[chat] erro ao processar mensagem recebida', e);
@@ -249,7 +298,7 @@ async function processarMensagem(sock: WASocket, msg: WAMessage): Promise<void> 
 /** Liga o listener de mensagens recebidas ao socket (chamado em cada iniciar()). */
 export function conectarListenersChat(sock: WASocket): void {
   sock.ev.on('messages.upsert', async (ev) => {
-    if (ev.type !== 'notify') return;
+    if (ev.type !== 'notify' && ev.type !== 'append') return;
     for (const msg of ev.messages) await processarMensagem(sock, msg);
   });
 }
@@ -286,5 +335,37 @@ export async function registrarMensagemEnviada(
   emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
   emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
   void talvezAtualizarFoto(conversa);
+  void talvezVincularUsuario(conversa);
+  return { conversa: conversaDTO(conversa), mensagem: mensagemDTO(criada) };
+}
+
+/** Persiste e emite uma mídia enviada pelo backoffice (guarda os bytes). */
+export async function registrarMidiaEnviada(
+  jid: string,
+  m: { tipo: TipoMsg; buffer: Buffer; mime: string; nome?: string | null; caption?: string | null },
+  waId: string | null,
+  nome?: string | null
+) {
+  const ts = new Date();
+  const preview = previewDe({ tipo: m.tipo, texto: m.caption ?? null, nome: m.nome ?? null });
+  const conversa = await upsertConversa(jid, { nome: nome ?? undefined, preview, timestamp: ts, incNaoLidas: false });
+  const criada = await prisma.mensagemWhats.create({
+    data: {
+      conversaId: conversa.id,
+      waId,
+      direcao: 'SAIDA',
+      tipo: m.tipo,
+      texto: m.caption ?? null,
+      midiaDados: new Uint8Array(m.buffer),
+      midiaMime: m.mime,
+      midiaNome: m.nome ?? null,
+      status: 'ENVIADA',
+      timestamp: ts,
+    },
+  });
+  emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
+  emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+  void talvezAtualizarFoto(conversa);
+  void talvezVincularUsuario(conversa);
   return { conversa: conversaDTO(conversa), mensagem: mensagemDTO(criada) };
 }
