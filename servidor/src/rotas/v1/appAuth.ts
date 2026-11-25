@@ -29,7 +29,7 @@ import { registrarEventoUsuario } from '../../dominio/eventoUsuario.js';
 import { registrarLogEmail } from '../../log/auditoriaEmail.js';
 
 const VALIDADE_RESET_MS = 60 * 60 * 1000; // 1 hora
-const VALIDADE_EMAIL_MS = 15 * 60 * 1000; // 15 minutos
+const VALIDADE_EMAIL_MS = 24 * 60 * 60 * 1000; // 24 horas
 const MAX_TENTATIVAS = 5;
 
 function hashCodigo(codigo: string): string {

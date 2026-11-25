@@ -415,12 +415,11 @@ function Atendimento() {
                 <div style={{ minWidth: 0 }}>
                   <div className="at-thread-nome">{tituloConversa(sel)}</div>
                   <div className="at-thread-cel">
-                    {sel.celular ? `+${sel.celular}` : ''}
-                    {sel.usuarioId && (
-                      <>
-                        {sel.celular ? ' · ' : ''}
-                        <Link href={`/usuarios/${sel.usuarioId}`}>ver perfil no Carteira CAC ›</Link>
-                      </>
+                    {sel.celular ? `+${sel.celular} · ` : ''}
+                    {sel.usuarioId ? (
+                      <Link href={`/usuarios/${sel.usuarioId}`}>ver perfil ›</Link>
+                    ) : (
+                      <Link href={`/usuarios?busca=${encodeURIComponent(sel.celular ?? tituloConversa(sel))}`}>buscar no Carteira CAC ›</Link>
                     )}
                   </div>
                 </div>
@@ -442,32 +441,34 @@ function Atendimento() {
               )}
 
               <div className="at-compor">
-                <button className="at-icone" onClick={() => setEmojiAberto((v) => !v)} aria-label="Emojis" title="Emojis">
+                <button className="at-ico" onClick={() => setEmojiAberto((v) => !v)} aria-label="Emojis" title="Emojis">
                   😀
                 </button>
-                <button className="at-icone" onClick={() => fileRef.current?.click()} aria-label="Anexar" title="Anexar arquivo/foto/documento">
+                <button className="at-ico" onClick={() => fileRef.current?.click()} aria-label="Anexar" title="Anexar arquivo/foto/documento">
                   📎
                 </button>
                 <input ref={fileRef} type="file" hidden onChange={escolherArquivo} accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.txt" />
-                <textarea
-                  value={texto}
-                  onChange={(e) => setTexto(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      enviar();
-                    }
-                  }}
-                  placeholder="Escreva uma mensagem"
-                  rows={1}
-                />
+                <div className="at-campo">
+                  <textarea
+                    value={texto}
+                    onChange={(e) => setTexto(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        enviar();
+                      }
+                    }}
+                    placeholder="Escreva uma mensagem"
+                    rows={1}
+                  />
+                </div>
                 {texto.trim() ? (
-                  <button className="at-enviar" onClick={enviar} disabled={enviando} aria-label="Enviar">
+                  <button className="at-send ativo" onClick={enviar} disabled={enviando} aria-label="Enviar" title="Enviar">
                     ➤
                   </button>
                 ) : (
                   <button
-                    className={`at-enviar${gravando ? ' gravando' : ''}`}
+                    className={`at-send${gravando ? ' gravando' : ''}`}
                     onClick={alternarGravacao}
                     aria-label={gravando ? 'Parar gravação' : 'Gravar áudio'}
                     title={gravando ? 'Parar e enviar' : 'Gravar áudio'}
@@ -636,14 +637,19 @@ const CSS = `
 .at-thread-cel{font-size:12.5px;color:var(--texto-suave)}
 .at-voltar{display:none;background:none;border:none;color:var(--texto);font-size:24px;cursor:pointer;line-height:1;padding:0 4px}
 
-.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:2px}
+.at-mensagens{flex:1;overflow-y:auto;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:2px;background:#0b141a}
+:root[data-theme='light'] .at-mensagens{background:#efeae2}
 .at-sep{display:flex;justify-content:center;margin:14px 0 10px}
-.at-sep span{font-size:11.5px;color:var(--texto-suave);background:var(--superficie-2);padding:3px 12px;border-radius:999px}
+.at-sep span{font-size:11.5px;color:#e9edef;background:rgba(0,0,0,.35);padding:3px 12px;border-radius:999px}
+:root[data-theme='light'] .at-sep span{color:#54656f;background:rgba(255,255,255,.85)}
 .at-balao-linha{display:flex;align-items:flex-end;gap:7px;margin-top:3px}
 .at-balao-linha.saida{justify-content:flex-end}
-.at-balao{max-width:64%;border-radius:12px;padding:7px 11px 5px;font-size:14px;line-height:1.42;box-shadow:0 1px 1px rgba(0,0,0,.06)}
-.at-balao.entrada{background:var(--superficie-2);border-bottom-left-radius:4px}
-.at-balao.saida{background:var(--acento);color:#10220a;border-bottom-right-radius:4px}
+.at-balao{max-width:64%;border-radius:12px;padding:7px 11px 5px;font-size:14px;line-height:1.42;box-shadow:0 1px 1px rgba(0,0,0,.13)}
+.at-balao.entrada{background:#202c33;color:#e9edef;border-bottom-left-radius:4px}
+.at-balao.saida{background:#005c4b;color:#e9edef;border-bottom-right-radius:4px}
+:root[data-theme='light'] .at-balao.entrada{background:#ffffff;color:#111b21}
+:root[data-theme='light'] .at-balao.saida{background:#d9fdd3;color:#111b21}
+.at-balao a{color:inherit}
 .at-texto{white-space:pre-wrap;word-break:break-word}
 .at-balao-meta{display:block;text-align:right;font-size:10.5px;opacity:.7;margin-top:2px}
 .at-img{border-radius:8px;display:block}
@@ -652,14 +658,22 @@ const CSS = `
 .at-doc{color:inherit;text-decoration:underline;display:inline-block}
 .at-indisponivel{opacity:.8}
 
-.at-emojis{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;border-top:1px solid var(--borda);max-height:140px;overflow-y:auto}
-.at-emoji{border:none;background:transparent;cursor:pointer;font-size:20px;padding:4px;border-radius:6px}
-.at-emoji:hover{background:var(--superficie-2)}
-.at-compor{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;border-top:1px solid var(--borda)}
-.at-compor textarea{flex:1;resize:none;max-height:120px;min-height:42px;border-radius:21px;padding:10px 15px;border:1px solid var(--borda);background:var(--fundo);color:var(--texto);font:inherit;font-size:14px}
-.at-enviar{width:44px;height:44px;flex-shrink:0;border-radius:50%;border:none;background:var(--acento);color:#10220a;cursor:pointer;font-size:17px;display:flex;align-items:center;justify-content:center}
-.at-enviar:disabled{opacity:.5;cursor:default}
-.at-enviar.gravando{background:var(--perigo);color:#fff;animation:atpulse 1s infinite}
+.at-emojis{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;border-top:1px solid var(--borda);max-height:150px;overflow-y:auto;background:var(--superficie)}
+.at-emoji{border:none;background:transparent;cursor:pointer;font-size:22px;padding:5px;border-radius:8px;line-height:1}
+.at-emoji:hover{background:rgba(134,150,160,.18)}
+.at-compor{display:flex;gap:4px;align-items:center;padding:8px 12px;border-top:1px solid var(--borda);background:var(--superficie)}
+.at-ico{width:42px;height:42px;flex-shrink:0;border:none;background:transparent;color:#8696a0;cursor:pointer;font-size:21px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.at-ico:hover{background:rgba(134,150,160,.18)}
+:root[data-theme='light'] .at-ico{color:#54656f}
+.at-campo{flex:1;display:flex;align-items:flex-end;background:#2a3942;border-radius:10px;margin:0 4px}
+:root[data-theme='light'] .at-campo{background:#fff;border:1px solid var(--borda)}
+.at-campo textarea{flex:1;resize:none;max-height:120px;min-height:42px;border:none;background:transparent;color:var(--texto);font:inherit;font-size:14.5px;padding:11px 14px;outline:none}
+.at-send{width:44px;height:44px;flex-shrink:0;border:none;background:transparent;color:#8696a0;cursor:pointer;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.at-send:hover{background:rgba(134,150,160,.18)}
+.at-send.ativo{color:var(--acento)}
+.at-send.ativo:disabled{opacity:.5}
+.at-send.gravando{color:#fff;background:var(--perigo);animation:atpulse 1s infinite}
+:root[data-theme='light'] .at-send{color:#54656f}
 @keyframes atpulse{0%,100%{opacity:1}50%{opacity:.6}}
 
 .at-empty{margin:auto;text-align:center;color:var(--texto-suave);display:flex;flex-direction:column;align-items:center;gap:10px}

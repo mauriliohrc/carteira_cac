@@ -159,10 +159,15 @@ async function talvezVincularUsuario(conversa: ConversaWhats): Promise<void> {
   vinculoTentado.add(conversa.jid);
   const dig = (conversa.celular ?? conversa.jid.split('@')[0]).replace(/\D/g, '');
   const sem55 = dig.startsWith('55') ? dig.slice(2) : dig;
-  const cands = Array.from(new Set([dig, sem55]));
+  const cands = new Set<string>([dig, sem55]);
+  // Normalização BR do 9º dígito: WhatsApp às vezes entrega sem o 9 (DDD+8),
+  // mas o app guarda com o 9 (DDD+9+8), e vice-versa.
+  if (sem55.length === 10) cands.add(`${sem55.slice(0, 2)}9${sem55.slice(2)}`);
+  if (sem55.length === 11 && sem55[2] === '9') cands.add(sem55.slice(0, 2) + sem55.slice(3));
+  const ult8 = sem55.slice(-8);
   try {
     const user = await prisma.usuarioApp.findFirst({
-      where: { OR: cands.map((c) => ({ celular: c })) },
+      where: { OR: [...[...cands].map((c) => ({ celular: c })), { celular: { endsWith: ult8 } }] },
       select: { id: true, nome: true },
     });
     if (user) {

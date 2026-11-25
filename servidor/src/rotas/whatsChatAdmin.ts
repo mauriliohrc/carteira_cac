@@ -1,4 +1,9 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { spawn } from 'node:child_process';
+import ffmpegStaticImport from 'ffmpeg-static';
+
+// ffmpeg-static exporta o caminho do binário (CJS export=); normaliza o tipo.
+const ffmpegPath = ffmpegStaticImport as unknown as string | null;
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
@@ -12,6 +17,39 @@ function tipoMidia(mime: string): 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' {
   if (mime.startsWith('audio/')) return 'AUDIO';
   if (mime.startsWith('video/')) return 'VIDEO';
   return 'DOCUMENTO';
+}
+
+/** Nome do operador (admin logado), para assinar mensagens manuais. */
+async function nomeOperador(req: FastifyRequest): Promise<string | null> {
+  const id = req.usuario?.id;
+  if (!id) return null;
+  const a = await prisma.usuarioAdmin.findUnique({ where: { id }, select: { nome: true } });
+  return a?.nome ?? null;
+}
+
+/** Prefixa a mensagem manual com o nome do operador: "Nome:\n<texto>". */
+function assinar(nome: string | null, texto: string): string {
+  const n = nome?.trim();
+  return n ? `${n}:\n${texto}` : texto;
+}
+
+/** Converte áudio (ex.: webm/opus do navegador) para ogg/opus que o WhatsApp toca. */
+function converterOggOpus(input: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    if (!ffmpegPath) return reject(new Error('ffmpeg indisponível'));
+    const ff = spawn(ffmpegPath, ['-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '48k', '-ar', '48000', '-ac', '1', '-f', 'ogg', 'pipe:1']);
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    ff.stdout.on('data', (d) => out.push(d));
+    ff.stderr.on('data', (d) => err.push(d));
+    ff.on('error', reject);
+    ff.stdin.on('error', () => {});
+    ff.on('close', (code) =>
+      code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(`ffmpeg ${code}: ${Buffer.concat(err).toString().slice(-200)}`))
+    );
+    ff.stdin.write(input);
+    ff.stdin.end();
+  });
 }
 
 // Campos da mensagem para o backoffice (NUNCA traz os bytes da mídia aqui —
@@ -120,8 +158,9 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     if (!conversa) throw naoEncontrado('Conversa não encontrada');
     if (!estaConectado()) throw conflito('WhatsApp não conectado');
 
-    const waId = await enviarTextoJid(conversa.jid, corpo);
-    const r = await registrarMensagemEnviada(conversa.jid, corpo, waId);
+    const corpoAssinado = assinar(await nomeOperador(req), corpo);
+    const waId = await enviarTextoJid(conversa.jid, corpoAssinado);
+    const r = await registrarMensagemEnviada(conversa.jid, corpoAssinado, waId);
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
 
@@ -136,8 +175,9 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
 
     const jid = await numeroParaJid(num);
     if (!jid) throw conflito('Número sem WhatsApp');
-    const waId = await enviarTextoJid(jid, corpo);
-    const r = await registrarMensagemEnviada(jid, corpo, waId);
+    const corpoAssinado = assinar(await nomeOperador(req), corpo);
+    const waId = await enviarTextoJid(jid, corpoAssinado);
+    const r = await registrarMensagemEnviada(jid, corpoAssinado, waId);
     return { ok: true, conversa: r.conversa, mensagem: r.mensagem };
   });
 
@@ -155,12 +195,24 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     const conversa = await prisma.conversaWhats.findUnique({ where: { id } });
     if (!conversa) throw naoEncontrado('Conversa não encontrada');
     if (!estaConectado()) throw conflito('WhatsApp não conectado');
-    const buffer = Buffer.from(dadosBase64, 'base64');
+    let buffer: Buffer = Buffer.from(dadosBase64, 'base64');
     if (buffer.length === 0) throw conflito('Arquivo vazio');
     if (buffer.length > TETO_ENVIO) throw conflito('Arquivo muito grande (máx. 16 MB)');
     const tipo = tipoMidia(mime);
-    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime, nome, caption, ptt });
-    const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime, nome, caption }, waId);
+    let mimeFinal = mime;
+    // Áudio: converte para ogg/opus (o WhatsApp não toca webm do navegador).
+    if (tipo === 'AUDIO') {
+      try {
+        buffer = await converterOggOpus(buffer);
+        mimeFinal = 'audio/ogg; codecs=opus';
+      } catch (e) {
+        req.log.error({ e }, 'falha ao converter áudio');
+      }
+    }
+    // Legenda assinada com o nome do operador (mensagem manual).
+    const cap = caption?.trim() ? assinar(await nomeOperador(req), caption.trim()) : caption;
+    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap, ptt });
+    const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap }, waId);
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
 

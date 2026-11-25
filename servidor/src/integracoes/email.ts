@@ -128,13 +128,13 @@ export function emailCodigoVerificacao(codigo: string): Omit<Email, 'para'> {
     'Confirme seu e-mail',
     `<p style="font-size:14px;color:${COR.textoMedio};line-height:1.6;margin:0;">
        Use o código abaixo no app para confirmar sua conta e liberar a importação do seu acervo.
-       Ele expira em <strong style="color:${COR.texto};">15 minutos</strong>.</p>
+       Ele expira em <strong style="color:${COR.texto};">24 horas</strong>.</p>
      ${blocoCodigo(codigo)}`
   );
   return {
     assunto: `${codigo} é o seu código de confirmação — Carteira CAC`,
     html,
-    texto: `Carteira CAC\n\nSeu código de confirmação é ${codigo}. Ele expira em 15 minutos.\n\nSe você não solicitou, ignore este e-mail.`,
+    texto: `Carteira CAC\n\nSeu código de confirmação é ${codigo}. Ele expira em 24 horas.\n\nSe você não solicitou, ignore este e-mail.`,
   };
 }
 
