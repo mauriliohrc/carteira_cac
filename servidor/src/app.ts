@@ -27,6 +27,7 @@ import { rotasCuponsAdmin } from './rotas/cuponsAdmin.js';
 import { rotasDespachanteAdmin } from './rotas/despachanteAdmin.js';
 import { rotasFiliacoesAdmin } from './rotas/filiacoesAdmin.js';
 import { rotasChurnAdmin } from './rotas/churnAdmin.js';
+import { rotasLeadsAdmin } from './rotas/leadsAdmin.js';
 import { rotasMetricasAdmin } from './rotas/metricasAdmin.js';
 import { rotasAppV1 } from './rotas/v1/appAuth.js';
 import { rotasNoticiasAppV1 } from './rotas/v1/appNoticias.js';
@@ -121,6 +122,7 @@ export function construirApp() {
   app.register(rotasDespachanteAdmin);
   app.register(rotasFiliacoesAdmin);
   app.register(rotasChurnAdmin);
+  app.register(rotasLeadsAdmin);
   app.register(rotasMetricasAdmin);
   app.register(rotasMarketplaceAdmin);
   app.register(rotasPublicoMarketplace);

@@ -280,6 +280,7 @@ model UsuarioApp {
   leiturasNoticia LeituraNoticia[]
   processos       ProcessoDespachante[]
   filiacoes       FiliacaoLiga[]
+  leads           Lead[]
 
   // Marketplace
   lojas              Loja[]
@@ -700,6 +701,63 @@ model EventoApp {
   @@index([criadoEm])
   @@index([anonId])
   @@map("eventos_app")
+}
+
+/// Coluna do quadro (kanban) de leads no backoffice. Configurável pelo operador:
+/// pode criar colunas intermediárias e arrastar os leads até as colunas finais.
+/// `tipo` dá a semântica: ENTRADA recebe os leads recém-detectados; SUCESSO e
+/// PERDIDO são as colunas finais (ganho/perda). Só colunas NORMAL são editáveis
+/// livremente (criar/renomear/excluir); as especiais são protegidas.
+model LeadColuna {
+  id           String   @id @default(cuid())
+  titulo       String
+  /// ENTRADA | NORMAL | SUCESSO | PERDIDO
+  tipo         String   @default("NORMAL")
+  cor          String   @default("#5b8def")
+  ordem        Int      @default(0)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  cards Lead[]
+
+  @@map("leads_coluna")
+}
+
+/// Lead (oportunidade): um usuário que demonstrou intenção de compra mas não
+/// concluiu — processo do despachante parado no pagamento, filiação à liga
+/// pendente, ou tentativa de assinatura Premium sem conversão. Detectado
+/// automaticamente a partir desses sinais e semeado na coluna de ENTRADA; daí o
+/// operador move pelo quadro. `referenciaId` é o id do sinal de origem (processo,
+/// filiação ou usuário, no caso de Premium), e o par (usuário, origem,
+/// referência) é único para não duplicar nem ressuscitar um lead já movido.
+model Lead {
+  id            String   @id @default(cuid())
+  usuarioId     String
+  /// PROCESSO | LIGA | PREMIUM
+  origem        String
+  /// Id do sinal de origem (processoId / filiacaoId / usuarioId para Premium).
+  referenciaId  String
+  colunaId      String
+  /// Rótulo legível em snapshot (ex.: "Renovação de CRAF — Glock G17").
+  titulo        String
+  /// Valor da oportunidade, quando conhecido (centavos).
+  valorCentavos Int?
+  observacao    String?  @db.Text
+  ordem         Int      @default(0)
+  /// Data do sinal que originou o lead (para o filtro por período).
+  sinalEm       DateTime @default(now())
+  /// Quando o operador moveu o lead pela última vez (null = nunca movido).
+  movidoEm      DateTime?
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+
+  usuario UsuarioApp @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  coluna  LeadColuna @relation(fields: [colunaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, origem, referenciaId])
+  @@index([colunaId])
+  @@index([sinalEm])
+  @@map("leads")
 }
 
 /// Cupom promocional que libera o Premium. Gerenciado pelo backoffice.

@@ -42,6 +42,7 @@ const OUTROS: ItemMenu[] = [
   { href: '/churn', rotulo: 'Churn' },
   { href: '/contatos', rotulo: 'Contatos' },
   { href: '/logs-email', rotulo: 'Envios de e-mail' },
+  { href: '/leads', rotulo: 'Leads' },
   { href: '/filiacoes', rotulo: 'Liga' },
   { href: '/marketplace', rotulo: 'Marketplace' },
   { href: '/noticias', rotulo: 'Notícias' },
