@@ -432,19 +432,21 @@ export async function emailConfereNoSH(
 }
 
 /**
- * Início da janela de importação: a âncora da habitualidade, 27/12/2023 (IN
- * 311/2025, art. 22, §8º). Importamos desde a âncora para cobrir o bloco vigente
- * e o histórico; o cálculo oficial de progresso refiltra por bloco no núcleo.
+ * Início da janela de importação. A âncora legal da habitualidade é 27/12/2023
+ * (IN 311/2025, art. 22, §8º), mas importamos deliberadamente desde antes dela
+ * (01/01/2022) para trazer o histórico completo do atirador; o cálculo oficial
+ * de progresso refiltra por bloco no núcleo, então ampliar a janela de
+ * importação não afeta a contagem do bloco vigente.
  */
-const ANCORA_HABITUALIDADE = '2023-12-27';
+const INICIO_IMPORTACAO = '2022-01-01';
 function inicioImportacao(): string {
-  return ANCORA_HABITUALIDADE;
+  return INICIO_IMPORTACAO;
 }
 
 /**
- * Busca e normaliza as habitualidades de um CPF num parceiro, desde a âncora da
- * habitualidade (27/12/2023). A SH devolve um OBJETO (um atirador), não um array
- * — por isso embrulhamos. Pedimos também o intervalo por querystring.
+ * Busca e normaliza as habitualidades de um CPF num parceiro, desde o início da
+ * janela de importação (01/01/2022). A SH devolve um OBJETO (um atirador), não
+ * um array — por isso embrulhamos. Pedimos também o intervalo por querystring.
  */
 export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): Promise<ResultadoSH> {
   const base = (creds.baseUrl || BASE_PADRAO).replace(/\/$/, '');
