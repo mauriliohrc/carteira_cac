@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
@@ -63,6 +64,14 @@ export function AgendaVencimentos() {
                 </Text>
                 <Text style={g.descricaoFaixa}>{faixa.descricao}</Text>
               </View>
+              <Pressable
+                onPress={() => router.push('/(tabs)/despachante')}
+                hitSlop={8}
+                style={g.acaoRenovar}
+              >
+                <Ionicons name="refresh" size={13} color={c.primario} />
+                <Text style={g.acaoRenovarTexto}>Renovar</Text>
+              </Pressable>
             </View>
             {lista.map((doc) => (
               <CartaoDocumento
@@ -89,4 +98,6 @@ const folha = (c: Paleta) =>
     marcador: { width: 2, height: 28, borderRadius: raio.sm },
     tituloFaixa: { ...tipo.carimbo, color: c.texto },
     descricaoFaixa: { ...tipo.legenda, fontSize: 11, color: c.textoFraco, marginTop: 2 },
+    acaoRenovar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: espaco.sm },
+    acaoRenovarTexto: { ...tipo.etiqueta, color: c.primario, fontWeight: '700' },
   });

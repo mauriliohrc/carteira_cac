@@ -75,7 +75,7 @@ export function LinhaGrupo({
   const situacao = progresso.cumprido
     ? `Em dia até ${isoParaBR(progresso.perdeEm)}`
     : progresso.feitas === 0
-      ? 'Nenhuma sessão nos últimos 12 meses'
+      ? 'Nenhuma sessão no período em vigor'
       : `Faltam ${progresso.faltam}`;
 
   return (
@@ -145,10 +145,10 @@ export function ResumoHabitualidade({
         <Text style={h.resumoSub} numberOfLines={1}>
           {g
             ? g.cumprido
-              ? `${MINIMO_POR_GRUPO} sessões em dia nos últimos 12 meses`
+              ? `${MINIMO_POR_GRUPO} sessões em dia no período em vigor`
               : `Faltam ${g.faltam} de ${MINIMO_POR_GRUPO} sessões`
             : tudoEmDia
-              ? `${total} grupo${total > 1 ? 's' : ''} em dia nos últimos 12 meses`
+              ? `${total} grupo${total > 1 ? 's' : ''} em dia no período em vigor`
               : `${progresso.cumpridos}/${total} grupos em dia · faltam ${progresso.faltamTotal} sessões`}
         </Text>
         <View style={h.pontos}>

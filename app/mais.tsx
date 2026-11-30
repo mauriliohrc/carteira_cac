@@ -16,7 +16,6 @@ import {
   type PreferenciaTema,
 } from '@/tema';
 import { useApp } from '@/estado/AppContext';
-import { useTranca } from '@/seguranca/TrancaProvider';
 import { Cartao, Secao, Tela, TituloTela } from '@/ui/base';
 import { avisar } from '@/ui/dialogo';
 
@@ -41,7 +40,6 @@ export default function Mais() {
   const { preferencia, definirPreferencia, esquema } = useTema();
   const { armas, documentos, premium, definirPremium, gerenciarHabitualidade, definirGerenciarHabitualidade } =
     useApp();
-  const { temPin } = useTranca();
   const [restaurando, setRestaurando] = useState(false);
   const [statusAvisos, setStatusAvisos] = useState<{ ativo: boolean; agendadas: number } | null>(null);
 
@@ -186,15 +184,6 @@ export default function Mais() {
             aoTocar={() => router.push('/resgatar')}
           />
         )}
-      </Secao>
-
-      <Secao titulo="Segurança">
-        <ItemMenu
-          icone="lock-closed-outline"
-          titulo="Bloqueio do app"
-          subtitulo={temPin ? 'PIN ativo · toque para gerenciar' : 'Proteja o acervo com um PIN de 6 dígitos'}
-          aoTocar={() => router.push('/seguranca')}
-        />
       </Secao>
 
       <Secao titulo="Notificações">

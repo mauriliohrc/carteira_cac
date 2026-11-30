@@ -431,22 +431,24 @@ export async function emailConfereNoSH(
   return { confere, membro: v.membro, status: v.status };
 }
 
-/** Início da janela de 1 ano (contando o dia de hoje) em YYYY-MM-DD. */
-function inicioUmAno(): string {
-  const hoje = new Date();
-  const ini = new Date(hoje);
-  ini.setFullYear(ini.getFullYear() - 1);
-  return ini.toISOString().slice(0, 10);
+/**
+ * Início da janela de importação: a âncora da habitualidade, 27/12/2023 (IN
+ * 311/2025, art. 22, §8º). Importamos desde a âncora para cobrir o bloco vigente
+ * e o histórico; o cálculo oficial de progresso refiltra por bloco no núcleo.
+ */
+const ANCORA_HABITUALIDADE = '2023-12-27';
+function inicioImportacao(): string {
+  return ANCORA_HABITUALIDADE;
 }
 
 /**
- * Busca e normaliza as habitualidades de um CPF num parceiro, sempre da janela
- * de 1 ano contando o dia de hoje. A SH devolve um OBJETO (um atirador), não um
- * array — por isso embrulhamos. Pedimos também o intervalo por querystring.
+ * Busca e normaliza as habitualidades de um CPF num parceiro, desde a âncora da
+ * habitualidade (27/12/2023). A SH devolve um OBJETO (um atirador), não um array
+ * — por isso embrulhamos. Pedimos também o intervalo por querystring.
  */
 export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): Promise<ResultadoSH> {
   const base = (creds.baseUrl || BASE_PADRAO).replace(/\/$/, '');
-  const inicio = inicioUmAno();
+  const inicio = inicioImportacao();
   const fim = new Date().toISOString().slice(0, 10);
   const url = `${base}/registers/habitualities/${cpf}?startDate=${inicio}&endDate=${fim}`;
   // A senha do parceiro fica cifrada em repouso; decifrar é passthrough p/ legado.
@@ -476,7 +478,7 @@ export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): P
   try {
     const dados = await resp.json();
     const lista: AtiradorSH[] = Array.isArray(dados) ? dados : dados ? [dados] : [];
-    // Garante a janela de 1 ano mesmo que a SH ignore o intervalo na querystring.
+    // Garante o piso da janela mesmo que a SH ignore o intervalo na querystring.
     const sessoes = normalizar(lista).filter((s) => s.data >= inicio);
     return { status: 'OK', sessoes };
   } catch {

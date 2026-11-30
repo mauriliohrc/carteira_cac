@@ -3,7 +3,7 @@ import { Stack, router, usePathname, type ErrorBoundaryProps } from 'expo-router
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -15,8 +15,6 @@ import { ContaProvider, useConta } from '@/conta/ContaContext';
 import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
 import { Botao, Carregando, Tela, Vazio } from '@/ui/base';
 import { Onboarding } from '@/ui/Onboarding';
-import { TrancaProvider, useTranca } from '@/seguranca/TrancaProvider';
-import { TelaTranca } from '@/seguranca/TelaTranca';
 import { TemaProvider, useCores, useTema } from '@/tema';
 import { DialogoProvider } from '@/ui/DialogoProvider';
 
@@ -95,19 +93,18 @@ function Raiz() {
     premium,
   } = useApp();
   const { logado, usuario, carregando: contaCarregando } = useConta();
-  const { pronta: trancaPronta, bloqueado } = useTranca();
   const c = useCores();
   const pathname = usePathname();
 
   useEffect(() => {
-    if (pronto && trancaPronta) void SplashScreen.hideAsync();
-  }, [pronto, trancaPronta]);
+    if (pronto) void SplashScreen.hideAsync();
+  }, [pronto]);
 
   // Estas duas só podem navegar quando a Stack principal está REALMENTE na tela
   // (as mesmas condições do render do <Stack> abaixo). Navegar durante o
-  // onboarding/tranca/loading — quando o navegador ainda não está montado —
-  // trava o app num ciclo (tela piscando entre "Abrindo…" e o onboarding).
-  const stackMontada = pronto && trancaPronta && !bloqueado && !erroInicial && !precisaOnboarding;
+  // onboarding/loading — quando o navegador ainda não está montado — trava o app
+  // num ciclo (tela piscando entre "Abrindo…" e o onboarding).
+  const stackMontada = pronto && !erroInicial && !precisaOnboarding;
 
   // Fluxo guiado único (conta → validar e-mail → CR/Posse/Porte → CRAF →
   // premium). A própria tela deriva o passo do estado, então aqui só decidimos
@@ -238,13 +235,8 @@ function Raiz() {
     return () => sub.remove();
   }, []);
 
-  if (!pronto || !trancaPronta) return <Carregando texto="Abrindo sua carteira…" />;
+  if (!pronto) return <Carregando texto="Abrindo sua carteira…" />;
 
-  // O conteúdo do app. A tranca é desenhada POR CIMA dele (overlay), nunca no
-  // lugar dele: desmontar a árvore ao bloquear fazia a Stack remontar ao
-  // desbloquear, e a tela de confirmação de e-mail — ao remontar — reenviava o
-  // código, invalidando o que o usuário acabara de buscar no e-mail. Como ler o
-  // e-mail exige sair do app (o que bloqueia), cada retorno reenviava: loop.
   const conteudo = erroInicial ? (
     // Banco inacessível: melhor dizer isso do que abrir a carteira vazia e
     // deixar o usuário achar que perdeu o acervo.
@@ -301,7 +293,6 @@ function Raiz() {
           o "o que fazer com os dados deste aparelho"; o resgate de cupom não
           mostrava a confirmação; remover PIN travava no "confirmar"). */}
       <Stack.Screen name="backup" />
-      <Stack.Screen name="seguranca" />
       <Stack.Screen name="resgatar" />
       <Stack.Screen name="conta/entrar" />
       <Stack.Screen name="conta/cadastrar" />
@@ -329,17 +320,7 @@ function Raiz() {
     </Stack>
   );
 
-  return (
-    <View style={{ flex: 1 }}>
-      {conteudo}
-      {/* Tranca: cobre o app por inteiro, mas o mantém montado por baixo. */}
-      {bloqueado ? (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.fundo }]}>
-          <TelaTranca />
-        </View>
-      ) : null}
-    </View>
-  );
+  return conteudo;
 }
 
 /** A barra de status acompanha o tema em uso. */
@@ -354,13 +335,11 @@ function Casca() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.fundo }}>
       <BarraStatus />
       <DialogoProvider>
-        <TrancaProvider>
-          <ContaProvider>
-            <AppProvider>
-              <Raiz />
-            </AppProvider>
-          </ContaProvider>
-        </TrancaProvider>
+        <ContaProvider>
+          <AppProvider>
+            <Raiz />
+          </AppProvider>
+        </ContaProvider>
       </DialogoProvider>
     </GestureHandlerRootView>
   );

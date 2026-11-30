@@ -9,7 +9,7 @@
  * onde os dados são recalculados — hoje, dentro de `reagendarAlertas`.
  *
  * iOS × Android: no iOS montamos uma TIMELINE de alguns dias, porque a janela
- * dos 30 dias e a janela móvel da habitualidade viram com a DATA, não com uma
+ * dos 30 dias e a virada do bloco de habitualidade viram com a DATA, não com uma
  * ação do usuário — assim o widget fica certo mesmo sem abrir o app. No Android
  * o `expo-widgets` não tem timeline (`updateTimeline` é no-op); lá o widget
  * reflete o estado da última vez que o app rodou, atualizado via `updateSnapshot`.

@@ -1,21 +1,23 @@
 /**
- * O núcleo da habitualidade: quem é cobrado, o que conta e quando sai da conta.
+ * O núcleo da habitualidade: quem é cobrado, o que conta e quando o bloco vira.
  *
- * A janela é móvel, então a fronteira dos 12 meses é o ponto mais fácil de
- * errar — e o mais caro, porque um "em dia" errado é o app dizendo ao atirador
- * que ele pode ficar em casa. Por isso a fronteira é exercitada nos dois lados.
+ * A janela é um bloco fixo de 12 meses ancorado em 27/12/2023, então a fronteira
+ * (26/12 → 27/12) é o ponto mais fácil de errar — e o mais caro, porque um "em
+ * dia" errado é o app dizendo ao atirador que ele pode ficar em casa. Por isso a
+ * fronteira é exercitada nos dois lados.
  */
 import {
   avisoDeHabitualidade,
   calcularProgresso,
   conformidadeNivel,
+  fimJanela,
   gruposDaSessao,
   gruposExigidos,
+  historicoBlocos,
   inicioJanela,
   MINIMO_POR_GRUPO,
-  saiDaJanelaEm,
 } from '@/domain/habitualidade';
-import { isoParaBR, somarDias, somarMeses } from '@/lib/data';
+import { isoParaBR, somarDias } from '@/lib/data';
 import type { AmbitoCompeticao, Arma, Grupo, Habitualidade } from '@/domain/tipos';
 
 let falhas = 0;
@@ -112,22 +114,19 @@ console.log('\n1. Só o acervo de atirador é cobrado');
   );
 }
 
-console.log('\n2. A fronteira dos 12 meses');
+console.log('\n2. A fronteira do bloco fixo (26/12 → 27/12)');
 {
-  const limite = somarMeses(HOJE, -12); // 2025-09-27
-  conferir('início da janela é o dia seguinte aos 12 meses', inicioJanela(HOJE) === '2025-09-28');
+  // HOJE (2026-09-27) cai no bloco 2: 27/12/2025 → 26/12/2026.
+  conferir('início do bloco vigente é 27/12', inicioJanela(HOJE) === '2025-12-27');
+  conferir('fim do bloco vigente é 26/12', fimJanela(HOJE) === '2026-12-26');
 
   const armas = [arma('CC_RESTRITA')];
 
-  const noLimite = calcularProgresso(armas, [sessao(limite, ['CC_RESTRITA'])], HOJE);
-  conferir('sessão de exatos 12 meses atrás NÃO conta', noLimite.grupos[0].feitas === 0, limite);
+  const anterior = calcularProgresso(armas, [sessao('2025-12-26', ['CC_RESTRITA'])], HOJE);
+  conferir('sessão em 26/12 (bloco anterior) NÃO conta', anterior.grupos[0].feitas === 0);
 
-  const umDiaDentro = calcularProgresso(
-    armas,
-    [sessao(somarDias(limite, 1), ['CC_RESTRITA'])],
-    HOJE
-  );
-  conferir('um dia depois disso conta', umDiaDentro.grupos[0].feitas === 1);
+  const naAncora = calcularProgresso(armas, [sessao('2025-12-27', ['CC_RESTRITA'])], HOJE);
+  conferir('sessão em 27/12 (início do bloco) conta', naAncora.grupos[0].feitas === 1);
 
   const hoje = calcularProgresso(armas, [sessao(HOJE, ['CC_RESTRITA'])], HOJE);
   conferir('sessão de hoje conta', hoje.grupos[0].feitas === 1);
@@ -138,8 +137,6 @@ console.log('\n2. A fronteira dos 12 meses');
     HOJE
   );
   conferir('sessão com data futura não conta', futuro.grupos[0].feitas === 0);
-
-  conferir('saiDaJanelaEm soma 12 meses de calendário', saiDaJanelaEm('2026-02-29') === '2027-02-28');
 }
 
 console.log('\n3. Uma sessão credita cada grupo uma vez');
@@ -184,33 +181,21 @@ console.log('\n4. O mínimo de 8 por grupo');
   conferir('última sessão é a mais recente', curto.ultima === somarDias(HOJE, -10));
 }
 
-console.log('\n5. perdeEm avisa antes de cair abaixo do mínimo');
+console.log('\n5. perdeEm = fim do bloco quando cumprido');
 {
   const armas = [arma('CC_RESTRITA')];
-  // 8 sessões: a mais antiga (a 8ª mais recente) é a que define o prazo.
-  const sessoes = varias(MINIMO_POR_GRUPO, ['CC_RESTRITA']);
-  const oitava = sessoes[MINIMO_POR_GRUPO - 1].data;
-  const p = calcularProgresso(armas, sessoes, HOJE).grupos[0];
+  const p = calcularProgresso(armas, varias(MINIMO_POR_GRUPO, ['CC_RESTRITA']), HOJE).grupos[0];
 
-  conferir('perdeEm = 12 meses após a 8ª mais recente', p.perdeEm === saiDaJanelaEm(oitava), `${p.perdeEm}`);
+  conferir('cumprido → perdeEm é o fim do bloco', p.perdeEm === '2026-12-26', `${p.perdeEm}`);
   conferir('e está no futuro', !!p.perdeEm && p.perdeEm > HOJE);
 
-  // Só a 8ª MAIS RECENTE define o prazo: uma sessão nova empurra a fronteira
-  // para frente, uma sessão antiga a mais não muda nada.
-  const comNova = calcularProgresso(
+  const comExtra = calcularProgresso(
     armas,
-    [sessao(somarDias(HOJE, -2), ['CC_RESTRITA']), ...sessoes],
+    varias(MINIMO_POR_GRUPO + 1, ['CC_RESTRITA']),
     HOJE
   ).grupos[0];
-  conferir('sessão nova empurra o prazo para frente', comNova.perdeEm! > p.perdeEm!);
-  conferir('excedente não estraga a contagem', comNova.feitas === MINIMO_POR_GRUPO + 1);
-
-  const comVelha = calcularProgresso(
-    armas,
-    [...sessoes, sessao(somarDias(HOJE, -300), ['CC_RESTRITA'])],
-    HOJE
-  ).grupos[0];
-  conferir('sessão antiga a mais não muda o prazo', comVelha.perdeEm === p.perdeEm);
+  conferir('excedente não estraga a contagem', comExtra.feitas === MINIMO_POR_GRUPO + 1);
+  conferir('nem muda o prazo (é sempre o fim do bloco)', comExtra.perdeEm === p.perdeEm);
 
   const incompleto = calcularProgresso(armas, varias(7, ['CC_RESTRITA']), HOJE).grupos[0];
   conferir('grupo incompleto não tem perdeEm', incompleto.perdeEm === null);
@@ -236,7 +221,10 @@ console.log('\n7. Não atirador: acervo vazio não inventa cobrança');
     'nenhum grupo, nenhum genérico, nenhuma pendência',
     p.grupos.length === 0 && p.generico === null && p.faltamTotal === 0
   );
-  conferir('janela ainda é informada', p.inicio === '2025-09-28' && p.hoje === HOJE);
+  conferir(
+    'janela ainda é informada',
+    p.inicio === '2025-12-27' && p.fim === '2026-12-26' && p.hoje === HOJE
+  );
 }
 
 console.log('\n8. O aviso: só fala quando há o que cobrar');
@@ -271,44 +259,32 @@ console.log('\n9. Grupo atrasado: falta em aberto, sem data');
   conferir('itens = grupos cobrados, para o badge', aviso.itens === 2);
 }
 
-console.log('\n10. Grupo a caminho de cair: aí sim tem data');
+console.log('\n10. Perto da virada, o incompleto vira prazo');
 {
   const armas = [arma('CC_RESTRITA')];
-  // 8 sessões em que a 8ª mais recente cai dentro de 30 dias.
-  const oitavaCaiEm = somarDias(HOJE, 10);
-  const oitava = somarMeses(oitavaCaiEm, -12);
-  const sessoes = [
-    ...Array.from({ length: MINIMO_POR_GRUPO - 1 }, (_, i) =>
-      sessao(somarDias(HOJE, -(1 + i)), ['CC_RESTRITA'])
-    ),
-    sessao(oitava, ['CC_RESTRITA']),
-  ];
-  const p = calcularProgresso(armas, sessoes, HOJE);
-  conferir('o grupo está cumprido', p.grupos[0].cumprido, `${p.grupos[0].feitas}/8`);
-  conferir('perdeEm cai dentro da janela', p.grupos[0].perdeEm === oitavaCaiEm, `${p.grupos[0].perdeEm}`);
+  // 5/8 e o bloco vigente (fim 26/12/2026) vira em 20 dias.
+  const refPerto = '2026-12-06';
+  const p = calcularProgresso(armas, varias(5, ['CC_RESTRITA']), refPerto);
+  conferir('o grupo está incompleto', !p.grupos[0].cumprido, `${p.grupos[0].feitas}/8`);
 
   const aviso = avisoDeHabitualidade(p)!;
-  conferir('gera aviso mesmo estando em dia hoje', !!aviso);
+  conferir('gera aviso', !!aviso);
   conferir('título diz a vencer', aviso.titulo.includes('a vencer'), aviso.titulo);
-  conferir('corpo traz a data absoluta, não contagem', aviso.corpo.includes(isoParaBR(oitavaCaiEm)), aviso.corpo);
-  conferir('corpo diz para quanto cai', aviso.corpo.includes('cai para 7'), aviso.corpo);
-  conferir('urgência = dias até cair', aviso.pior === 10);
-  conferir('a 10 dias não fura o Foco', aviso.urgente === false);
+  conferir('corpo traz a data da virada', aviso.corpo.includes(isoParaBR('2026-12-26')), aviso.corpo);
+  conferir('corpo fala do período que vira', aviso.corpo.includes('vira em'), aviso.corpo);
+  conferir('urgência = dias até a virada', aviso.pior === 20, `${aviso.pior}`);
+  conferir('a 20 dias não fura o Foco', aviso.urgente === false);
 }
 
-console.log('\n11. Perda iminente (≤7 dias) fura o Foco');
+console.log('\n11. Virada iminente (≤7 dias) fura o Foco');
 {
   const armas = [arma('CC_RESTRITA')];
-  const caiEm = somarDias(HOJE, 5);
-  const sessoes = [
-    ...Array.from({ length: MINIMO_POR_GRUPO - 1 }, (_, i) =>
-      sessao(somarDias(HOJE, -(1 + i)), ['CC_RESTRITA'])
-    ),
-    sessao(somarMeses(caiEm, -12), ['CC_RESTRITA']),
-  ];
-  const aviso = avisoDeHabitualidade(calcularProgresso(armas, sessoes, HOJE))!;
-  conferir('a 5 dias da perda, é time sensitive', aviso.urgente === true);
-  conferir('urgência reflete os 5 dias', aviso.pior === 5);
+  // Incompleto, bloco vira em 4 dias.
+  const aviso = avisoDeHabitualidade(
+    calcularProgresso(armas, varias(5, ['CC_RESTRITA']), '2026-12-22')
+  )!;
+  conferir('a 4 dias da virada, é time sensitive', aviso.urgente === true);
+  conferir('urgência reflete os 4 dias', aviso.pior === 4, `${aviso.pior}`);
 }
 
 console.log('\n12. Grupo em dia e longe de cair não entra no aviso');
@@ -351,12 +327,11 @@ console.log('\n13. Atirador sem arma de atirador: 8 genéricas de qualquer grupo
   );
   conferir('sessão com dois grupos conta como uma genérica', doisGrupos.generico!.feitas === 1);
 
-  // 8 sessões cumprem, e o prazo nasce da 8ª mais recente.
+  // 8 sessões cumprem, e o "em dia" vale até o fim do bloco.
   const cheio = calcularProgresso([], varias(MINIMO_POR_GRUPO, ['CC_PERMITIDA']), HOJE);
-  const oitava = somarDias(HOJE, -(10 + (MINIMO_POR_GRUPO - 1) * 20));
   conferir('8 genéricas cumprem', cheio.generico!.cumprido && cheio.generico!.faltam === 0);
   conferir('cumpridos conta o genérico em dia', cheio.cumpridos === 1);
-  conferir('perdeEm = 12 meses após a 8ª mais recente', cheio.generico!.perdeEm === saiDaJanelaEm(oitava), `${cheio.generico!.perdeEm}`);
+  conferir('perdeEm = fim do bloco', cheio.generico!.perdeEm === '2026-12-26', `${cheio.generico!.perdeEm}`);
 }
 
 console.log('\n14. Aviso do genérico');
@@ -366,19 +341,14 @@ console.log('\n14. Aviso do genérico');
   conferir('título diz incompleta', atrasado.titulo.includes('incompleta'), atrasado.titulo);
   conferir('subtítulo fala em sessões, não grupos', atrasado.subtitulo.includes('5 de 8') || atrasado.subtitulo.includes('sessões'), atrasado.subtitulo);
   conferir('corpo mostra 3/8', atrasado.corpo.includes('3/8'), atrasado.corpo);
-  conferir('já irregular hoje', atrasado.pior === -1);
+  conferir('já irregular hoje (longe da virada)', atrasado.pior === -1);
 
-  // Genérico cumprido, com a 8ª mais recente caindo em 10 dias.
-  const caiEm = somarDias(HOJE, 10);
-  const sessoes = [
-    ...Array.from({ length: MINIMO_POR_GRUPO - 1 }, (_, i) =>
-      sessao(somarDias(HOJE, -(1 + i)), ['CC_PERMITIDA'])
-    ),
-    sessao(somarMeses(caiEm, -12), ['CC_PERMITIDA']),
-  ];
-  const aCair = avisoDeHabitualidade(calcularProgresso([], sessoes, HOJE))!;
+  // Genérico incompleto perto da virada: vira prazo com a data do fim do bloco.
+  const aCair = avisoDeHabitualidade(
+    calcularProgresso([], varias(5, ['CC_PERMITIDA']), '2026-12-06')
+  )!;
   conferir('genérico a vencer gera aviso', !!aCair && aCair.titulo.includes('a vencer'), aCair?.titulo);
-  conferir('traz a data da perda', aCair.corpo.includes(isoParaBR(caiEm)), aCair.corpo);
+  conferir('traz a data da virada', aCair.corpo.includes(isoParaBR('2026-12-26')), aCair.corpo);
 }
 
 console.log('\n15. Não atirador tem prioridade sobre o acervo');
@@ -479,6 +449,36 @@ console.log('\n13. Conformidade por nível do atirador (IN 311/2025)');
   // Alto Rendimento: mesmo piso do Nível 3, sinalizado por ranking.
   const ar = conformidadeNivel([], 'ALTO_RENDIMENTO', HOJE);
   conferir('AR: porRanking verdadeiro e piso = N3', ar.porRanking && ar.treinos.minimo === 20);
+}
+
+console.log('\n18. Histórico de blocos desde a âncora');
+{
+  const armas = [arma('CC_RESTRITA')];
+  // Uma sessão no bloco 1 (27/12/2024 → 26/12/2025) e cinco no bloco vigente.
+  const sessoes = [
+    sessao('2025-06-01', ['CC_RESTRITA']),
+    ...varias(5, ['CC_RESTRITA']),
+  ];
+  const hist = historicoBlocos(armas, sessoes, HOJE);
+
+  conferir('tem 3 blocos (índices 0..2) desde a âncora', hist.length === 3, `${hist.length}`);
+  conferir(
+    'o primeiro é o vigente (mais recente)',
+    hist[0].vigente && hist[0].bloco.indice === 2
+  );
+  conferir(
+    'vigente vai de 27/12/2025 a 26/12/2026',
+    hist[0].bloco.inicio === '2025-12-27' && hist[0].bloco.fim === '2026-12-26'
+  );
+  conferir(
+    'só o bloco 0 é por calibre apostilado',
+    hist[2].porCalibre === true && hist[1].porCalibre === false && hist[0].porCalibre === false
+  );
+
+  const bloco1 = hist.find((b) => b.bloco.indice === 1)!;
+  conferir('o bloco 1 contou a sessão de 2025-06', bloco1.progresso.grupos[0].feitas === 1);
+  conferir('o bloco vigente contou as 5 recentes', hist[0].progresso.grupos[0].feitas === 5);
+  conferir('bloco fechado é contado até o seu fim', bloco1.progresso.hoje === bloco1.bloco.fim);
 }
 
 console.log(falhas ? `\n${falhas} verificação(ões) falharam\n` : '\nTodas as verificações passaram\n');

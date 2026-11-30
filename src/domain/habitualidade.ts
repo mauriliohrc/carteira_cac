@@ -1,8 +1,8 @@
 /**
  * Habitualidade: a regra e a contagem.
  *
- * O atirador desportivo precisa comprovar no mínimo 8 sessões de tiro nos
- * últimos 12 meses. A obrigação é **da pessoa**, não da arma — por isso todo
+ * O atirador desportivo precisa comprovar no mínimo 8 sessões de tiro por
+ * período de 12 meses. A obrigação é **da pessoa**, não da arma — por isso todo
  * atirador a tem, mesmo sem arma. A arma só define *quais grupos* e *quantos*:
  *
  * 1. **Com arma de atirador: 8 por grupo.** Cada grupo balístico com ao menos
@@ -15,10 +15,13 @@
  *    configurações (`gerenciar` falso) nada é cobrado nem exibido. Acervo **só
  *    de defesa pessoal** também não deve nada: é SINARM/PF, o sinal mais claro
  *    de que a pessoa não é atiradora.
- * 3. **A janela é móvel.** Não há "ano-calendário": a contagem é sempre dos
- *    últimos 12 meses contados de hoje, então uma sessão sai da conta sozinha
- *    ao completar 12 meses. É por isso que existe `perdeEm`: dá para avisar o
- *    dia em que o grupo deixa de estar em dia, antes de acontecer.
+ * 3. **A janela é fixa, não móvel.** A IN DG/PF nº 311/2025 (art. 22, §8º) conta
+ *    "a cada doze meses" a partir de uma data-âncora fixa — 27/12/2023, a
+ *    publicação da Portaria 166-COLOG/CEx no DOU. A janela em vigor é o bloco de
+ *    12 meses ancorado nessa data que contém a data de referência (ex.: 27/12/2025
+ *    → 26/12/2026). Não há "ano-calendário" nem janela que anda dia a dia: todo
+ *    27/12 o contador ZERA e exige 8 de novo para o bloco seguinte. Ver
+ *    `blocoVigente`/`ANCORA_HABITUALIDADE`.
  * 4. **Uma sessão credita cada grupo uma vez.** Levar três pistolas do mesmo
  *    grupo num treino é uma habitualidade, não três. Levar uma pistola e uma
  *    espingarda é uma em cada grupo.
@@ -30,26 +33,64 @@ import { GRUPO_POR_VALOR, GRUPOS } from '@/domain/catalogos';
 import { JANELA_ALERTA_DIAS } from '@/domain/vencimento';
 import type { AmbitoCompeticao, Arma, Grupo, Habitualidade, NivelAtirador } from './tipos';
 
-/** Sessões exigidas por grupo dentro da janela. */
+/** Sessões exigidas por grupo dentro do bloco. */
 export const MINIMO_POR_GRUPO = 8;
 
-/** Tamanho da janela móvel, em meses. */
+/** Tamanho do bloco de habitualidade, em meses. */
 export const MESES_JANELA = 12;
 
 /**
- * Primeira data que ainda conta hoje.
- *
- * Uma sessão feita exatamente 12 meses atrás já completou o prazo e sai da
- * conta — daí o `+1 dia`. Preferimos errar para o lado conservador: melhor o
- * app cobrar uma sessão a mais do que dizer "em dia" para quem não está.
+ * Data-âncora da contagem de habitualidade: a publicação da Portaria
+ * 166-COLOG/CEx no DOU (27/12/2023). A IN DG/PF nº 311/2025 (art. 22, §8º) conta
+ * "a cada doze meses" a partir daqui, para os atiradores já registrados. Os
+ * blocos são fixos e iguais para todos; só esta constante define o calendário.
+ * Se uma norma futura re-ancorar a contagem, muda-se só esta linha.
  */
-export function inicioJanela(hoje: DataISO = hojeISO()): DataISO {
-  return somarDias(somarMeses(hoje, -MESES_JANELA), 1);
+export const ANCORA_HABITUALIDADE: DataISO = '2023-12-27';
+
+/** Um bloco fixo de 12 meses: 27/12 → 26/12 do ano seguinte. */
+export interface Bloco {
+  /** Primeiro dia que conta (27/12 de algum ano). */
+  inicio: DataISO;
+  /** Último dia que ainda conta (26/12 do ano seguinte). */
+  fim: DataISO;
+  /** 0 = primeiro bloco (27/12/2023 → 26/12/2024). */
+  indice: number;
 }
 
-/** O dia em que uma sessão feita em `data` deixa de contar. */
-export function saiDaJanelaEm(data: DataISO): DataISO {
-  return somarMeses(data, MESES_JANELA);
+/**
+ * Índice do bloco que contém `hoje`. Os blocos viram sempre no dia/mês da âncora
+ * (27/12), então basta comparar a data com essa fronteira anual. Datas anteriores
+ * à âncora caem no bloco 0 (o regime fixo não existia antes dela).
+ */
+function indiceDoBloco(hoje: DataISO): number {
+  const [ay, am, ad] = ANCORA_HABITUALIDADE.split('-').map(Number);
+  const [y, m, d] = hoje.split('-').map(Number);
+  let indice = y - ay;
+  if (m < am || (m === am && d < ad)) indice -= 1;
+  return indice < 0 ? 0 : indice;
+}
+
+/** O bloco de um índice dado — derivado da âncora, sem tabela de anos. */
+export function blocoNoIndice(indice: number): Bloco {
+  const inicio = somarMeses(ANCORA_HABITUALIDADE, MESES_JANELA * indice);
+  const fim = somarDias(somarMeses(ANCORA_HABITUALIDADE, MESES_JANELA * (indice + 1)), -1);
+  return { inicio, fim, indice };
+}
+
+/** O bloco de 12 meses em vigor na data de referência. */
+export function blocoVigente(hoje: DataISO = hojeISO()): Bloco {
+  return blocoNoIndice(indiceDoBloco(hoje));
+}
+
+/** Primeiro dia que conta na data de referência (início do bloco vigente). */
+export function inicioJanela(hoje: DataISO = hojeISO()): DataISO {
+  return blocoVigente(hoje).inicio;
+}
+
+/** Último dia que ainda conta na data de referência (fim do bloco vigente). */
+export function fimJanela(hoje: DataISO = hojeISO()): DataISO {
+  return blocoVigente(hoje).fim;
 }
 
 /**
@@ -78,8 +119,9 @@ export interface ProgressoGrupo {
   /** Data da sessão mais recente na janela. */
   ultima: DataISO | null;
   /**
-   * Dia em que o grupo deixa de estar em dia, porque a 8ª sessão mais recente
-   * completa 12 meses e sai da janela. Null quando o grupo ainda não cumpriu.
+   * Até quando o "em dia" vale: o fim do bloco vigente. No dia seguinte (27/12)
+   * o contador zera e o grupo volta a exigir 8. Null quando o grupo ainda não
+   * cumpriu.
    */
   perdeEm: DataISO | null;
 }
@@ -112,8 +154,11 @@ export interface ProgressoHabitualidade {
   faltamTotal: number;
   /** Sessões registradas dentro da janela, independentemente do grupo. */
   sessoesNaJanela: number;
-  /** Extremos da janela em vigor, para exibir na tela. */
+  /** Início do bloco em vigor (27/12), para exibir na tela. */
   inicio: DataISO;
+  /** Fim do bloco em vigor (26/12): a janela vai de `inicio` a `fim`. */
+  fim: DataISO;
+  /** Data de referência do cálculo (hoje; ou o fim, em blocos já fechados). */
   hoje: DataISO;
 }
 
@@ -130,9 +175,25 @@ export function calcularProgresso(
   hoje: DataISO = hojeISO(),
   gerenciar = true
 ): ProgressoHabitualidade {
-  const inicio = inicioJanela(hoje);
-  const naJanela = sessoes.filter((s) => s.data >= inicio && s.data <= hoje);
-  const base = { inicio, hoje, sessoesNaJanela: naJanela.length };
+  return progressoNoBloco(armas, sessoes, blocoVigente(hoje), hoje, gerenciar);
+}
+
+/**
+ * O andamento dentro de um bloco específico, contando as sessões de
+ * `[bloco.inicio, ate]`. `ate` é hoje no bloco vigente e `bloco.fim` nos blocos
+ * já fechados (usado pelo histórico). Base de `calcularProgresso` e
+ * `historicoBlocos`.
+ */
+function progressoNoBloco(
+  armas: Arma[],
+  sessoes: Habitualidade[],
+  bloco: Bloco,
+  ate: DataISO,
+  gerenciar: boolean
+): ProgressoHabitualidade {
+  const inicio = bloco.inicio;
+  const naJanela = sessoes.filter((s) => s.data >= inicio && s.data <= ate);
+  const base = { inicio, fim: bloco.fim, hoje: ate, sessoesNaJanela: naJanela.length };
 
   // Acompanhamento desligado nas configurações: nada é cobrado nem exibido.
   if (!gerenciar) {
@@ -167,8 +228,8 @@ export function calcularProgresso(
       cumprido,
       armas: armasPorGrupo.get(grupo) ?? 0,
       ultima: datas[0] ?? null,
-      // A contagem cai no dia em que a 8ª mais recente completa 12 meses.
-      perdeEm: cumprido ? saiDaJanelaEm(datas[MINIMO_POR_GRUPO - 1]) : null,
+      // Em dia até o fim do bloco; em 27/12 o contador zera e exige 8 de novo.
+      perdeEm: cumprido ? bloco.fim : null,
     };
   });
 
@@ -192,7 +253,7 @@ export function calcularProgresso(
       faltam: Math.max(0, MINIMO_POR_GRUPO - feitas),
       cumprido,
       ultima: datas[0] ?? null,
-      perdeEm: cumprido ? saiDaJanelaEm(datas[MINIMO_POR_GRUPO - 1]) : null,
+      perdeEm: cumprido ? bloco.fim : null,
     };
     return {
       exigido: true,
@@ -214,22 +275,67 @@ export function calcularProgresso(
   };
 }
 
+/** Um bloco fechado (ou o vigente) com o progresso daquele período. */
+export interface BlocoProgresso {
+  bloco: Bloco;
+  /** É o bloco que contém hoje (ainda em andamento). */
+  vigente: boolean;
+  /**
+   * O bloco 0 (27/12/2023 → 26/12/2024) foi contado por **calibre apostilado**;
+   * do bloco 1 em diante, por **tipo de arma** (Decreto 12.345/24). O app agrupa
+   * sempre por grupo balístico, então para o bloco 0 este sinal serve para a tela
+   * avisar que a granularidade da época era outra.
+   */
+  porCalibre: boolean;
+  progresso: ProgressoHabitualidade;
+}
+
+/**
+ * O bloco vigente e todos os anteriores desde a âncora, do mais recente para o
+ * mais antigo. Cada bloco fechado é contado até o seu próprio fim; o vigente, até
+ * hoje. É o que a tela usa para mostrar "cumprido/faltou" período a período —
+ * incluindo a renovação do CR, que cobra blocos já fechados.
+ */
+export function historicoBlocos(
+  armas: Arma[],
+  sessoes: Habitualidade[],
+  hoje: DataISO = hojeISO(),
+  gerenciar = true
+): BlocoProgresso[] {
+  const atual = indiceDoBloco(hoje);
+  const blocos: BlocoProgresso[] = [];
+  for (let i = atual; i >= 0; i--) {
+    const bloco = blocoNoIndice(i);
+    const vigente = i === atual;
+    const ate = vigente ? hoje : bloco.fim;
+    blocos.push({
+      bloco,
+      vigente,
+      porCalibre: i === 0,
+      progresso: progressoNoBloco(armas, sessoes, bloco, ate, gerenciar),
+    });
+  }
+  return blocos;
+}
+
 // ------------------------------------------------------------------- avisos
 
 /**
  * A habitualidade como uma frente do plano de notificações.
  *
- * Duas coisas merecem aviso, e são diferentes:
+ * Com a janela fixa, o gatilho é um só — **grupo (ou a exigência genérica)
+ * abaixo do mínimo no bloco vigente** — com duas intensidades:
  *
- * - **Grupo abaixo do mínimo** — já está irregular HOJE. Como a janela é móvel,
- *   não existe "data de vencimento" a informar: existe uma falta em aberto, que
- *   segue sendo cobrada todo dia até o atirador ir ao clube.
- * - **Grupo completo com a 8ª mais recente perto dos 12 meses** — este sim tem
- *   data, o `perdeEm`, e entra na mesma janela de 30 dias dos documentos.
+ * - **Longe da virada** — falta em aberto, cobrada com calma: o atirador tem o
+ *   bloco inteiro pela frente para completar as 8. Não fura o Foco.
+ * - **Perto da virada (≤30 dias do fim do bloco)** — a falta vira prazo: em
+ *   27/12 o contador zera e o que faltou neste bloco se perde. Aí o aviso ganha a
+ *   data da virada e, a ≤7 dias, fura o Foco.
  *
- * A redação usa **data absoluta**, nunca contagem regressiva. É de propósito: o
- * mesmo aviso vale em qualquer dia em que for disparado, então o planejador
- * pode compor a frente uma única vez em vez de recalcular texto por dia.
+ * Grupo já cumprido não gera aviso: o reset de 27/12 é esperado e ele terá o
+ * próximo bloco inteiro para refazer as 8. A redação usa **data absoluta** (o
+ * fim do bloco), nunca contagem regressiva, para o planejador compor a frente
+ * uma vez só.
  */
 export interface FrenteHabitualidade {
   titulo: string;
@@ -251,8 +357,7 @@ export function avisoDeHabitualidade(
   const curto = (g: Grupo) => GRUPO_POR_VALOR[g]?.curto ?? g;
   const plural = (n: number) => (n > 1 ? 's' : '');
 
-  // Grupos e exigência genérica viram uma lista só de itens — o aviso trata os
-  // dois do mesmo jeito: cada item tem rótulo, contagem e, se cumprido, prazo.
+  // Grupos e exigência genérica viram uma lista só de itens, tratados igual.
   const itens = progresso.generico
     ? [
         {
@@ -260,7 +365,6 @@ export function avisoDeHabitualidade(
           feitas: progresso.generico.feitas,
           faltam: progresso.generico.faltam,
           cumprido: progresso.generico.cumprido,
-          perdeEm: progresso.generico.perdeEm,
         },
       ]
     : progresso.grupos.map((g) => ({
@@ -268,52 +372,47 @@ export function avisoDeHabitualidade(
         feitas: g.feitas,
         faltam: g.faltam,
         cumprido: g.cumprido,
-        perdeEm: g.perdeEm,
       }));
   const ehGenerico = !!progresso.generico;
 
+  // Só o que está abaixo do mínimo entra. Grupo cumprido não: o reset de 27/12 é
+  // esperado e ele terá o próximo bloco inteiro para refazer as 8.
   const atrasados = itens.filter((g) => !g.cumprido);
-  const aCair = itens
-    .filter(
-      (g) =>
-        g.cumprido && g.perdeEm && diffDias(progresso.hoje, g.perdeEm) <= JANELA_ALERTA_DIAS
-    )
-    .sort((a, b) => a.perdeEm!.localeCompare(b.perdeEm!));
+  if (!atrasados.length) return null;
 
-  if (!atrasados.length && !aCair.length) return null;
+  // Perto do fim do bloco, a falta vira prazo: em 27/12 zera e o que faltou neste
+  // bloco se perde.
+  const diasAteVirada = diffDias(progresso.hoje, progresso.fim);
+  const viradaProxima = diasAteVirada <= JANELA_ALERTA_DIAS;
 
-  const linhas = [
-    ...atrasados.map(
-      (g) =>
-        `• ${g.rotulo} — ${g.feitas}/${MINIMO_POR_GRUPO}, faltam ${g.faltam}`
-    ),
-    ...aCair.map(
-      (g) =>
-        `• ${g.rotulo} — cai para ${MINIMO_POR_GRUPO - 1} em ${isoParaBR(g.perdeEm)}`
-    ),
-  ];
+  const linhas = atrasados.map(
+    (g) => `• ${g.rotulo} — ${g.feitas}/${MINIMO_POR_GRUPO}, faltam ${g.faltam}`
+  );
+  if (viradaProxima) {
+    linhas.push(
+      `• O período vira em ${isoParaBR(progresso.fim)} — zera e exige ${MINIMO_POR_GRUPO} de novo`
+    );
+  }
   const mostradas = linhas.slice(0, 4);
   const resto = linhas.length > 4 ? `\n+ ${linhas.length - 4} outro(s)` : '';
 
-  const diasParaCair = aCair.length ? diffDias(progresso.hoje, aCair[0].perdeEm!) : Infinity;
-
-  const subtituloAtrasado = ehGenerico
-    ? `Faltam ${atrasados[0]?.faltam ?? 0} de ${MINIMO_POR_GRUPO} sessões`
-    : `${atrasados.length} grupo${plural(atrasados.length)} abaixo de ${MINIMO_POR_GRUPO}`;
-  const subtituloACair = ehGenerico
-    ? `As ${MINIMO_POR_GRUPO} sessões caem em até ${JANELA_ALERTA_DIAS} dias`
-    : `${aCair.length} grupo${plural(aCair.length)} perde${aCair.length > 1 ? 'm' : ''} as ${MINIMO_POR_GRUPO} em até ${JANELA_ALERTA_DIAS} dias`;
+  const subtitulo = viradaProxima
+    ? ehGenerico
+      ? `Faltam ${atrasados[0].faltam} de ${MINIMO_POR_GRUPO} até ${isoParaBR(progresso.fim)}`
+      : `${atrasados.length} grupo${plural(atrasados.length)} a cumprir até ${isoParaBR(progresso.fim)}`
+    : ehGenerico
+      ? `Faltam ${atrasados[0].faltam} de ${MINIMO_POR_GRUPO} sessões`
+      : `${atrasados.length} grupo${plural(atrasados.length)} abaixo de ${MINIMO_POR_GRUPO}`;
 
   return {
-    titulo: atrasados.length ? '🎯 Habitualidade incompleta' : '🎯 Habitualidade a vencer',
-    subtitulo: atrasados.length ? subtituloAtrasado : subtituloACair,
+    titulo: viradaProxima ? '🎯 Habitualidade a vencer' : '🎯 Habitualidade incompleta',
+    subtitulo,
     corpo: `${mostradas.join('\n')}${resto}`,
-    // O grupo atrasado não fura o Foco: ele não tem data e seria cobrado todo
-    // dia, o que transformaria "time sensitive" em ruído. Só a perda iminente
-    // de um grupo que HOJE está em dia merece esse tratamento.
-    urgente: diasParaCair <= 7,
-    pior: atrasados.length ? -1 : diasParaCair,
-    itens: atrasados.length + aCair.length,
+    // Longe da virada, a falta é crônica e seria cobrada todo dia: não fura o
+    // Foco. Só a virada iminente (≤7 dias), em que o bloco de fato fecha, merece.
+    urgente: viradaProxima && diasAteVirada <= 7,
+    pior: viradaProxima ? diasAteVirada : -1,
+    itens: atrasados.length,
   };
 }
 
@@ -328,8 +427,8 @@ export function ordenarSessoes(sessoes: Habitualidade[]): Habitualidade[] {
 
 /**
  * Exigência de habitualidade por NÍVEL do atirador desportivo — IN DG/PF
- * nº 311/2025, art. 71, por período de 12 meses (a mesma janela móvel do resto
- * do módulo). É uma exigência DA PESSOA (não por grupo balístico), à parte da
+ * nº 311/2025, art. 71, por bloco de 12 meses (o mesmo bloco fixo do resto do
+ * módulo). É uma exigência DA PESSOA (não por grupo balístico), à parte da
  * cobertura por grupo acima.
  *
  *  - Nível 1: 8 treinamentos OU competições, em eventos distintos.
@@ -413,21 +512,23 @@ export interface ConformidadeNivel {
   /** Alto Rendimento: a comprovação oficial é por ranking/convocação. */
   porRanking: boolean;
   inicio: DataISO;
+  /** Fim do bloco em vigor (26/12): a janela vai de `inicio` a `fim`. */
+  fim: DataISO;
   hoje: DataISO;
 }
 
 /**
- * Conformidade da pessoa com a exigência do nível escolhido, na janela de 12
- * meses. Treinos e competições são contados por SESSÃO (cada evento distinto),
- * não por grupo. Módulo puro — exercitado pelos testes.
+ * Conformidade da pessoa com a exigência do nível escolhido, no bloco de 12
+ * meses em vigor. Treinos e competições são contados por SESSÃO (cada evento
+ * distinto), não por grupo. Módulo puro — exercitado pelos testes.
  */
 export function conformidadeNivel(
   sessoes: Habitualidade[],
   nivel: NivelAtirador,
   hoje: DataISO = hojeISO()
 ): ConformidadeNivel {
-  const inicio = inicioJanela(hoje);
-  const naJanela = sessoes.filter((s) => s.data >= inicio && s.data <= hoje);
+  const bloco = blocoVigente(hoje);
+  const naJanela = sessoes.filter((s) => s.data >= bloco.inicio && s.data <= hoje);
   const regra = REGRAS_NIVEL[nivel];
 
   const treinoCount = naJanela.filter((s) => s.tipo === 'TREINO').length;
@@ -455,5 +556,15 @@ export function conformidadeNivel(
     (!competicoes || competicoes.cumprido) &&
     (!qualificadas || qualificadas.cumprido);
 
-  return { nivel, treinos, competicoes, qualificadas, cumprido, porRanking: regra.porRanking, inicio, hoje };
+  return {
+    nivel,
+    treinos,
+    competicoes,
+    qualificadas,
+    cumprido,
+    porRanking: regra.porRanking,
+    inicio: bloco.inicio,
+    fim: bloco.fim,
+    hoje,
+  };
 }

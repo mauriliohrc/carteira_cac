@@ -31,6 +31,9 @@ interface Dashboard {
     premiumGratis: number;
     churnCancelouRenovacao: number;
     churnPerdidos30: number;
+    leadsProcesso: number;
+    leadsLiga: number;
+    leadsPremium: number;
     processosTotal: number;
     processosAguardando: number;
     processosPagos: number;
@@ -107,7 +110,7 @@ function Conteudo() {
       ]
     : [];
 
-  const grupos: { titulo: string; cards: Card[] }[] = [
+  const grupos: { titulo: string; cards: Card[]; linha2?: Card[] }[] = [
     {
       titulo: 'Usuários',
       cards: [
@@ -146,6 +149,12 @@ function Conteudo() {
           dica: 'Expiraram/reembolsaram em 30 dias',
           href: '/churn?grupo=perdidos',
         },
+      ],
+      // Segunda linha: leads (oportunidades não convertidas) por origem.
+      linha2: [
+        { titulo: 'Leads Premium', valor: d.cards.leadsPremium, dica: 'Tentaram assinar e não concluíram', href: '/leads' },
+        { titulo: 'Leads Liga', valor: d.cards.leadsLiga, dica: 'Filiação pendente de pagamento', href: '/leads' },
+        { titulo: 'Leads Processo', valor: d.cards.leadsProcesso, dica: 'Processo parado no pagamento', href: '/leads' },
       ],
     },
     {
@@ -212,27 +221,12 @@ function Conteudo() {
             >
               {g.titulo}
             </h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
-              {g.cards.map((c) => {
-                const corpo = (
-                  <div className="cartao" style={{ cursor: c.href ? 'pointer' : 'default', height: '100%' }}>
-                    <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{c.valor}</div>
-                    <div style={{ fontWeight: 600, marginTop: 6 }}>{c.titulo}</div>
-                    <div style={{ color: 'var(--texto-suave)', fontSize: 12.5, marginTop: 2 }}>
-                      {c.dica}
-                      {c.href ? ' ›' : ''}
-                    </div>
-                  </div>
-                );
-                return c.href ? (
-                  <Link key={c.titulo} href={c.href} style={{ textDecoration: 'none' }}>
-                    {corpo}
-                  </Link>
-                ) : (
-                  <div key={c.titulo}>{corpo}</div>
-                );
-              })}
-            </div>
+            <GradeCartoes cards={g.cards} />
+            {g.linha2 && g.linha2.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <GradeCartoes cards={g.linha2} />
+              </div>
+            )}
           </section>
         )
       )}
@@ -293,6 +287,33 @@ function Conteudo() {
 
       {aba === 'jornadas' && <SecaoJornadas />}
     </>
+  );
+}
+
+// ------------------------------------------------- grade de cartões (KPIs)
+function GradeCartoes({ cards }: { cards: { titulo: string; valor: number; dica: string; href?: string }[] }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
+      {cards.map((c) => {
+        const corpo = (
+          <div className="cartao" style={{ cursor: c.href ? 'pointer' : 'default', height: '100%' }}>
+            <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{c.valor}</div>
+            <div style={{ fontWeight: 600, marginTop: 6 }}>{c.titulo}</div>
+            <div style={{ color: 'var(--texto-suave)', fontSize: 12.5, marginTop: 2 }}>
+              {c.dica}
+              {c.href ? ' ›' : ''}
+            </div>
+          </div>
+        );
+        return c.href ? (
+          <Link key={c.titulo} href={c.href} style={{ textDecoration: 'none' }}>
+            {corpo}
+          </Link>
+        ) : (
+          <div key={c.titulo}>{corpo}</div>
+        );
+      })}
+    </div>
   );
 }
 

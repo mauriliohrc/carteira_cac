@@ -169,6 +169,17 @@ async function detectarCandidatos(desde: Date | null): Promise<Candidato[]> {
   return candidatos;
 }
 
+/**
+ * Conta os leads (candidatos não convertidos) por origem — usado pelo dashboard.
+ * Somente leitura: não semeia nada no quadro. Mesma contagem do resumo de /leads.
+ */
+export async function contarLeadsPorOrigem(desde: Date | null): Promise<Record<Origem, number>> {
+  const candidatos = await detectarCandidatos(desde);
+  const resumo: Record<Origem, number> = { PROCESSO: 0, LIGA: 0, PREMIUM: 0 };
+  for (const c of candidatos) resumo[c.origem]++;
+  return resumo;
+}
+
 /** Cria no quadro (coluna de ENTRADA) os candidatos que ainda não têm card. */
 async function semearNovos(candidatos: Candidato[]) {
   if (candidatos.length === 0) return;

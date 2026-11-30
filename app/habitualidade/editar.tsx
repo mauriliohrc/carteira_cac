@@ -16,7 +16,7 @@ import {
   GRUPO_POR_VALOR,
   TIPOS_SESSAO,
 } from '@/domain/catalogos';
-import { inicioJanela, MESES_JANELA } from '@/domain/habitualidade';
+import { inicioJanela } from '@/domain/habitualidade';
 import { nomeArma } from '@/domain/rotulos';
 import {
   atualizarHabitualidade,
@@ -222,7 +222,7 @@ export default function EditorHabitualidade() {
           erro={erros.data}
           dica={
             foraDaJanela
-              ? `Fora da janela: sessões com mais de ${MESES_JANELA} meses ficam no histórico, mas não contam hoje.`
+              ? `Fora do período em vigor (desde ${isoParaBR(inicioJanela())}): a sessão fica no histórico e conta para um período já fechado, não para o atual.`
               : 'Como consta no comprovante emitido pelo clube.'
           }
         />
@@ -326,7 +326,7 @@ export default function EditorHabitualidade() {
           )}
           <Text style={s.creditoNota}>
             {modoGenerico
-              ? 'Cada sessão vale uma habitualidade das 8 exigidas nos últimos 12 meses.'
+              ? 'Cada sessão vale uma habitualidade das 8 exigidas por período de 12 meses.'
               : 'Uma habitualidade por grupo, por sessão. Duas armas do mesmo grupo não valem duas.'}
           </Text>
         </Cartao>

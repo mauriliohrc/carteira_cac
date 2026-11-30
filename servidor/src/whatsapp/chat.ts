@@ -283,10 +283,16 @@ async function processarMensagem(
     let midia: { buffer: Buffer; mime: string } | null = null;
     if (TEM_MIDIA.has(conteudo.tipo) && !opts.historico) midia = await baixarMidia(sock, msg, conteudo);
 
-    // Histórico (mensagens antigas): não mexe no resumo "última mensagem" (para
-    // não regredir) nem marca não-lida; mensagens ao vivo usam o upsert normal.
-    const conversa = opts.historico
-      ? await prisma.conversaWhats.upsert({
+    // Mensagens de sistema do WhatsApp (ex.: "este usuário usa um número seguro",
+    // mudança de chave de segurança, etc.) chegam como OUTRO. Elas são exibidas
+    // na conversa, mas NÃO atualizam o resumo/ordenação da lista nem marcam
+    // não-lida — senão a conversa "sobe" sozinha sem ninguém ter falado nada.
+    // O histórico (mensagens antigas) também não mexe no resumo, para não regredir.
+    const bumpResumo = !opts.historico && conteudo.tipo !== 'OUTRO';
+
+    const conversa = bumpResumo
+      ? await upsertConversa(jid, { nome, preview: previewDe(conteudo), timestamp: ts, incNaoLidas: !fromMe })
+      : await prisma.conversaWhats.upsert({
           where: { jid },
           create: {
             jid,
@@ -296,8 +302,7 @@ async function processarMensagem(
             ultimaMensagemEm: ts,
           },
           update: {},
-        })
-      : await upsertConversa(jid, { nome, preview: previewDe(conteudo), timestamp: ts, incNaoLidas: !fromMe });
+        });
 
     const criada = await prisma.mensagemWhats.create({
       data: {
@@ -317,9 +322,12 @@ async function processarMensagem(
 
     // No histórico não emite nada ao vivo (uma importação grande emitiria
     // milhares de eventos). As conversas aparecem ao recarregar a lista.
+    // A mensagem é sempre emitida (aparece na conversa aberta na hora); o evento
+    // "conversa" (que reordena a lista) só sai quando o resumo muda — mensagens
+    // de sistema (OUTRO) aparecem sem reordenar a lista.
     if (!opts.historico) {
       emitirEventoChat({ tipo: 'mensagem', conversaId: conversa.id, mensagem: mensagemDTO(criada) });
-      emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
+      if (bumpResumo) emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
     }
     void talvezAtualizarFoto(conversa);
     void talvezVincularUsuario(conversa);

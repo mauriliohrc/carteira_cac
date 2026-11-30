@@ -75,8 +75,7 @@ export function ContaProvider({ children }: { children: React.ReactNode }) {
       // Instalação nova: no iOS o SecureStore (keychain) SOBREVIVE à
       // desinstalação, mas o SQLite não. Se o onboarding ainda não foi visto,
       // é um reinstall — a sessão guardada é órfã da instalação anterior e faria
-      // o app "logar sozinho". Descarta antes de restaurar. (Espelha a limpeza
-      // da tranca em limparTrancaSeInstalacaoNova.)
+      // o app "logar sozinho". Descarta antes de restaurar.
       const jaViu = (await lerConfig(CHAVES.onboardingVisto).catch(() => null)) === '1';
       if (!jaViu) await limparSessao().catch(() => {});
 

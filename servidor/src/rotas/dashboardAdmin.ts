@@ -5,6 +5,7 @@ import { exigirAdmin } from '../http/guardas.js';
 import { buscarArmas } from '../integracoes/shootinghouse.js';
 import { INCLUDE_USUARIO_LISTA, mapUsuarioLista } from '../dominio/usuarioLista.js';
 import { listarStatus } from '../dominio/despachanteCatalogo.js';
+import { contarLeadsPorOrigem } from './leadsAdmin.js';
 
 const DIAS_ATIVO = 30;
 const MIN_ONLINE = 5;
@@ -189,6 +190,10 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       }),
     ]);
 
+    // Leads (oportunidades não convertidas) por origem — janela de 60 dias,
+    // igual ao padrão do quadro de /leads.
+    const leads = await contarLeadsPorOrigem(new Date(Date.now() - 60 * 86_400_000));
+
     // Distribuição de plataformas (aparelhos ativos).
     const porPlataforma = await prisma.dispositivoPush.groupBy({
       by: ['plataforma'],
@@ -227,6 +232,10 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
         // Churn de assinatura.
         churnCancelouRenovacao,
         churnPerdidos30,
+        // Leads por origem (oportunidades não convertidas nos últimos 60 dias).
+        leadsProcesso: leads.PROCESSO,
+        leadsLiga: leads.LIGA,
+        leadsPremium: leads.PREMIUM,
         // Mantidos para compatibilidade com telas/drilldowns existentes.
         total,
         ativos,

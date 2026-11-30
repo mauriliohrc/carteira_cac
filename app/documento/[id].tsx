@@ -228,6 +228,15 @@ export function DetalheDocumento({ id, embutido }: { id: string; embutido?: bool
         ) : null}
       </Cartao>
 
+      {info.emAlerta ? (
+        <Botao
+          titulo="Renovar"
+          icone="refresh"
+          aoTocar={() => router.push('/(tabs)/despachante')}
+          estilo={{ marginTop: espaco.lg }}
+        />
+      ) : null}
+
       <Secao
         titulo={`Anexos · ${doc.arquivos.length}`}
         acao={

@@ -2,9 +2,9 @@
  * Progresso de habitualidade calculado NO SERVIDOR, a partir do JSON de
  * sincronização (registros_sync). É uma porta enxuta da regra de cobertura do
  * app (`src/domain/habitualidade.ts` → `calcularProgresso`): a obrigação é da
- * pessoa, 8 sessões por grupo balístico de acervo ATIRADOR dentro de uma janela
- * móvel de 12 meses; sem arma de atirador, 8 genéricas; acervo só de defesa
- * pessoal não é atirador e não deve nada.
+ * pessoa, 8 sessões por grupo balístico de acervo ATIRADOR dentro do bloco fixo
+ * de 12 meses (ancorado em 27/12/2023); sem arma de atirador, 8 genéricas; acervo
+ * só de defesa pessoal não é atirador e não deve nada.
  *
  * Usado pelo disparo de push de lembrete — para dizer a cada usuário quantas
  * habitualidades faltam. O número bate com o que o app mostra na tela.
@@ -39,10 +39,16 @@ export interface ProgressoHabitualidade {
   cumprido: boolean;
 }
 
-/** Sessões exigidas por grupo dentro da janela (piso legal / Nível 1). */
+/** Sessões exigidas por grupo dentro do bloco (piso legal / Nível 1). */
 const MINIMO_POR_GRUPO = 8;
-/** Tamanho da janela móvel, em meses. */
+/** Tamanho do bloco de habitualidade, em meses. */
 const MESES_JANELA = 12;
+
+/**
+ * Data-âncora da contagem (publicação da Portaria 166-COLOG/CEx no DOU).
+ * IN 311/2025, art. 22, §8º. Igual ao app (`src/domain/habitualidade.ts`).
+ */
+const ANCORA_HABITUALIDADE = '2023-12-27';
 
 /** Hoje em horário de Brasília (UTC-3), como 'YYYY-MM-DD'. */
 export function hojeBRT(agora: number = Date.now()): string {
@@ -50,14 +56,16 @@ export function hojeBRT(agora: number = Date.now()): string {
 }
 
 /**
- * Primeira data que ainda conta hoje: 12 meses atrás + 1 dia. Uma sessão feita
- * exatamente 12 meses atrás já completou o prazo e sai da conta (igual ao app).
+ * Início do bloco fixo de 12 meses que contém `hoje`. A contagem é ancorada em
+ * 27/12/2023 e vira todo 27/12 — não é janela móvel. Igual ao app.
  */
 export function inicioJanela(hoje: string): string {
+  const [ay, am, ad] = ANCORA_HABITUALIDADE.split('-').map(Number);
   const [y, m, d] = hoje.split('-').map(Number);
-  const base = new Date(Date.UTC(y, m - 1, d));
-  base.setUTCMonth(base.getUTCMonth() - MESES_JANELA);
-  base.setUTCDate(base.getUTCDate() + 1);
+  let indice = y - ay;
+  if (m < am || (m === am && d < ad)) indice -= 1;
+  if (indice < 0) indice = 0;
+  const base = new Date(Date.UTC(ay, am - 1 + MESES_JANELA * indice, ad));
   return base.toISOString().slice(0, 10);
 }
 

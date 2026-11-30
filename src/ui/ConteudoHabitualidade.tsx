@@ -9,7 +9,11 @@ import { Botao, Cartao, Secao } from '@/ui/base';
 import { SeletorChips } from '@/ui/formulario';
 import { CartaoSessao, LinhaGrupo } from '@/ui/habitualidade';
 import { isoParaBR } from '@/lib/data';
-import { MESES_JANELA, MINIMO_POR_GRUPO, type RequisitoNivel } from '@/domain/habitualidade';
+import {
+  MINIMO_POR_GRUPO,
+  type BlocoProgresso,
+  type RequisitoNivel,
+} from '@/domain/habitualidade';
 import { NIVEIS_ATIRADOR, NIVEL_POR_VALOR } from '@/domain/catalogos';
 import type { NivelAtirador } from '@/domain/tipos';
 
@@ -26,8 +30,14 @@ const NO_HISTORICO = 8;
 export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void }) {
   const c = useCores();
   const s = useEstilos(folha);
-  const { habitualidades, progressoHabitualidade: p, conformidadeNivel: cn, nivelAtirador, definirNivelAtirador } =
-    useApp();
+  const {
+    habitualidades,
+    progressoHabitualidade: p,
+    historicoHabitualidade: historico,
+    conformidadeNivel: cn,
+    nivelAtirador,
+    definirNivelAtirador,
+  } = useApp();
 
   const g = p.generico;
   const tudoEmDia = p.exigido && (g ? g.cumprido : p.cumpridos === p.grupos.length);
@@ -54,7 +64,7 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
     ? 'Acervo só de defesa pessoal não exige habitualidade. Cadastre uma arma de atirador para acompanhar a habitualidade por grupo.'
     : g
       ? g.cumprido
-        ? `Suas ${MINIMO_POR_GRUPO} sessões dos últimos 12 meses estão em dia.`
+        ? `Suas ${MINIMO_POR_GRUPO} sessões do período em vigor estão em dia.`
         : `Você ainda não tem arma de atirador: faça ${MINIMO_POR_GRUPO} sessões de qualquer grupo, treinando com arma do clube. ${g.feitas}/${MINIMO_POR_GRUPO} feitas.`
       : tudoEmDia
         ? `Os ${p.grupos.length} grupos do seu acervo de atirador têm as ${MINIMO_POR_GRUPO} sessões.`
@@ -100,7 +110,7 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
         ) : null}
 
         <Text style={s.janela}>
-          JANELA EM VIGOR · {isoParaBR(p.inicio)} A {isoParaBR(p.hoje)}
+          PERÍODO EM VIGOR · {isoParaBR(p.inicio)} A {isoParaBR(p.fim)}
         </Text>
       </Cartao>
 
@@ -176,6 +186,18 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
         )
       ) : null}
 
+      {p.exigido ? (
+        <Secao titulo="Histórico por período">
+          {historico.map((b) => (
+            <HistoricoBloco key={b.bloco.indice} bloco={b} />
+          ))}
+          <Text style={s.nota}>
+            A contagem é ancorada em 27/12/2023 (IN 311/2025) e vira todo 27/12, quando o contador
+            zera e exige {MINIMO_POR_GRUPO} de novo. Períodos fechados valem para a renovação do CR.
+          </Text>
+        </Secao>
+      ) : null}
+
       <Secao
         titulo="Registros"
         acao={
@@ -222,10 +244,63 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
 
       <Text style={s.rodape}>
         {g
-          ? `Mínimo de ${MINIMO_POR_GRUPO} sessões nos últimos ${MESES_JANELA} meses.`
-          : `Mínimo de ${MINIMO_POR_GRUPO} sessões por grupo nos últimos ${MESES_JANELA} meses.`}
+          ? `Mínimo de ${MINIMO_POR_GRUPO} sessões por período de 12 meses (vira em ${isoParaBR(p.fim)}).`
+          : `Mínimo de ${MINIMO_POR_GRUPO} sessões por grupo por período de 12 meses (vira em ${isoParaBR(p.fim)}).`}
       </Text>
     </>
+  );
+}
+
+/** Uma linha do histórico: um bloco de 12 meses com seu status. */
+function HistoricoBloco({ bloco }: { bloco: BlocoProgresso }) {
+  const c = useCores();
+  const s = useEstilos(folha);
+  const p = bloco.progresso;
+  const g = p.generico;
+  const emDia = !p.exigido || (g ? g.cumprido : p.cumpridos === p.grupos.length);
+  const cor = !p.exigido
+    ? c.textoFraco
+    : emDia
+      ? c.primario
+      : bloco.vigente
+        ? c.aviso
+        : c.perigo;
+
+  const status = !p.exigido
+    ? 'Não exigido'
+    : g
+      ? g.cumprido
+        ? 'Em dia'
+        : `${g.feitas}/${MINIMO_POR_GRUPO}`
+      : emDia
+        ? 'Em dia'
+        : `${p.cumpridos}/${p.grupos.length} grupos`;
+
+  const icone = !p.exigido
+    ? 'remove-circle-outline'
+    : emDia
+      ? 'checkmark-circle'
+      : bloco.vigente
+        ? 'time-outline'
+        : 'close-circle';
+
+  const faltam = g ? g.faltam : p.faltamTotal;
+
+  return (
+    <View style={s.histLinha}>
+      <Ionicons name={icone} size={16} color={cor} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.histPeriodo}>
+          {isoParaBR(bloco.bloco.inicio)} – {isoParaBR(bloco.bloco.fim)}
+          {bloco.vigente ? ' · em andamento' : ''}
+        </Text>
+        <Text style={s.histNota}>
+          {bloco.porCalibre ? 'Por calibre apostilado' : 'Por tipo de arma'}
+          {p.exigido && !emDia && faltam ? ` · faltam ${faltam}` : ''}
+        </Text>
+      </View>
+      <Text style={[s.histStatus, { color: cor }]}>{status}</Text>
+    </View>
   );
 }
 
@@ -299,6 +374,16 @@ const folha = (c: Paleta) =>
     reqRotulo: { flex: 1, ...tipo.corpoPequeno, color: c.textoMedio },
     reqValor: { ...tipo.numero, fontSize: 15 },
     nivelNota: { ...tipo.legenda, color: c.textoFraco, marginTop: espaco.md, lineHeight: 16 },
+
+    histLinha: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
+      paddingVertical: espaco.sm,
+    },
+    histPeriodo: { ...tipo.corpoPequeno, color: c.texto },
+    histNota: { ...tipo.legenda, fontSize: 11, color: c.textoFraco, marginTop: 1 },
+    histStatus: { ...tipo.numero, fontSize: 13 },
 
     acaoSecao: { fontSize: 12.5, fontWeight: '600', color: c.primario },
     nota: { ...tipo.legenda, color: c.textoFraco, marginTop: espaco.sm },

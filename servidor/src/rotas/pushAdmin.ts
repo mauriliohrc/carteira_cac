@@ -620,7 +620,7 @@ export async function rotasPushAdmin(app: FastifyInstance) {
 
   // ---------------------------------- lembrete de habitualidade (por usuário)
   // Push PERSONALIZADO: calcula, para cada usuário, quantas habitualidades
-  // faltam nos últimos 12 meses (mesma regra do app) e envia o modelo com as
+  // faltam no bloco vigente de 12 meses (mesma regra do app) e envia o modelo com as
   // variáveis {nome}/{feitas}/{faltam} já substituídas. Quem está em dia recebe
   // o modelo "em dia" (se marcado); quem não é atirador é ignorado.
   app.post('/api/admin/push/habitualidade', async (req) => {

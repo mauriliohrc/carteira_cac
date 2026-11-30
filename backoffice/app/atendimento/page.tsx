@@ -130,6 +130,7 @@ function Atendimento() {
   const [temMaisConv, setTemMaisConv] = useState(false);
   const [carregandoConv, setCarregandoConv] = useState(false);
   const [soNaoLidas, setSoNaoLidas] = useState(false);
+  const [fotoExpandida, setFotoExpandida] = useState<string | null>(null);
 
   const selRef = useRef<Conversa | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
@@ -496,7 +497,15 @@ function Atendimento() {
                 <button className="at-voltar" onClick={() => setSel(null)} aria-label="Voltar">
                   ‹
                 </button>
-                <AvatarBase foto={sel.fotoUrl} seed={sel.jid} label={iniciaisDe(tituloConversa(sel))} tamanho={40} />
+                <button
+                  type="button"
+                  className="at-av-btn"
+                  onClick={() => sel.fotoUrl && setFotoExpandida(sel.fotoUrl)}
+                  style={{ cursor: sel.fotoUrl ? 'zoom-in' : 'default' }}
+                  aria-label="Ver foto do contato"
+                >
+                  <AvatarBase foto={sel.fotoUrl} seed={sel.jid} label={iniciaisDe(tituloConversa(sel))} tamanho={40} />
+                </button>
                 <div style={{ minWidth: 0 }}>
                   <div className="at-thread-nome">{tituloConversa(sel)}</div>
                   <div className="at-thread-cel">
@@ -586,6 +595,12 @@ function Atendimento() {
           )}
         </section>
       </div>
+
+      {fotoExpandida && (
+        <div className="at-foto-overlay" onClick={() => setFotoExpandida(null)} role="dialog" aria-modal="true">
+          <img src={fotoExpandida} alt="Foto do contato" className="at-foto-grande" onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
     </div>
   );
 }
@@ -609,8 +624,16 @@ function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contat
           <div className="at-sep">
             <span>{b.dia}</span>
           </div>
-          {b.itens.map((m) => (
-            <Balao key={m.id} m={m} contato={contato} meuFoto={meuFoto} />
+          {b.itens.map((m, i) => (
+            <Balao
+              key={m.id}
+              m={m}
+              contato={contato}
+              meuFoto={meuFoto}
+              // Avatar só na 1ª mensagem de cada sequência do mesmo lado (igual
+              // ao WhatsApp): deixa o visual mais limpo em rajadas de mensagens.
+              mostrarAvatar={i === 0 || b.itens[i - 1].direcao !== m.direcao}
+            />
           ))}
         </div>
       ))}
@@ -618,11 +641,16 @@ function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contat
   );
 }
 
-function Balao({ m, contato, meuFoto }: { m: Mensagem; contato: Conversa; meuFoto: string | null }) {
+function Balao({ m, contato, meuFoto, mostrarAvatar }: { m: Mensagem; contato: Conversa; meuFoto: string | null; mostrarAvatar: boolean }) {
   const saida = m.direcao === 'SAIDA';
   return (
-    <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}`}>
-      {!saida && <AvatarBase foto={contato.fotoUrl} seed={contato.jid} label={iniciaisDe(tituloConversa(contato))} tamanho={26} />}
+    <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}${mostrarAvatar ? '' : ' agrupada'}`}>
+      {!saida &&
+        (mostrarAvatar ? (
+          <AvatarBase foto={contato.fotoUrl} seed={contato.jid} label={iniciaisDe(tituloConversa(contato))} tamanho={26} />
+        ) : (
+          <span className="at-av-vazio" />
+        ))}
       <div className={`at-balao ${saida ? 'saida' : 'entrada'}`}>
         <Conteudo m={m} />
         <span className="at-balao-meta">
@@ -630,7 +658,12 @@ function Balao({ m, contato, meuFoto }: { m: Mensagem; contato: Conversa; meuFot
           {saida && (m.status === 'FALHOU' ? ' ⚠' : ' ✓')}
         </span>
       </div>
-      {saida && <AvatarBase foto={meuFoto} seed="cac" label="CAC" tamanho={26} />}
+      {saida &&
+        (mostrarAvatar ? (
+          <AvatarBase foto={meuFoto} seed="cac" label="CAC" tamanho={26} />
+        ) : (
+          <span className="at-av-vazio" />
+        ))}
     </div>
   );
 }
@@ -744,6 +777,9 @@ const CSS = `
 
 .at-thread{display:flex;flex-direction:column;min-height:0}
 .at-thread-topo{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--borda)}
+.at-av-btn{border:none;background:none;padding:0;border-radius:50%;line-height:0;flex-shrink:0}
+.at-foto-overlay{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:60;cursor:zoom-out;padding:24px}
+.at-foto-grande{max-width:min(90vw,520px);max-height:90vh;border-radius:14px;box-shadow:0 12px 50px rgba(0,0,0,.55);cursor:default}
 .at-thread-nome{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-thread-cel{font-size:12.5px;color:var(--texto-suave)}
 .at-voltar{display:none;background:none;border:none;color:var(--texto);font-size:24px;cursor:pointer;line-height:1;padding:0 4px}
@@ -758,7 +794,9 @@ const CSS = `
 .at-sep span{font-size:11.5px;color:#e9edef;background:rgba(0,0,0,.35);padding:3px 12px;border-radius:999px}
 :root[data-theme='light'] .at-sep span{color:#54656f;background:rgba(255,255,255,.85)}
 .at-balao-linha{display:flex;align-items:flex-end;gap:7px;margin-top:3px}
+.at-balao-linha.agrupada{margin-top:1px}
 .at-balao-linha.saida{justify-content:flex-end}
+.at-av-vazio{width:26px;flex-shrink:0}
 .at-balao{max-width:64%;border-radius:12px;padding:7px 11px 5px;font-size:14px;line-height:1.42;box-shadow:0 1px 1px rgba(0,0,0,.13)}
 .at-balao.entrada{background:#202c33;color:#e9edef;border-bottom-left-radius:4px}
 .at-balao.saida{background:#005c4b;color:#e9edef;border-bottom-right-radius:4px}

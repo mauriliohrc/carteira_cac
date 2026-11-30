@@ -36,8 +36,10 @@ import { avaliar, PESO_SITUACAO, type InfoSituacao } from '@/domain/vencimento';
 import {
   calcularProgresso,
   conformidadeNivel,
+  historicoBlocos,
   NIVEL_PADRAO,
   ordenarSessoes,
+  type BlocoProgresso,
   type ConformidadeNivel,
   type ProgressoHabitualidade,
 } from '@/domain/habitualidade';
@@ -79,8 +81,10 @@ interface EstadoApp {
   locais: LocalTiro[];
   /** Processos de despachante contratados (server-owned, via sync). */
   processos: Processo[];
-  /** Andamento das 8 sessões por grupo na janela de 12 meses. */
+  /** Andamento das 8 sessões por grupo no bloco de 12 meses em vigor. */
   progressoHabitualidade: ProgressoHabitualidade;
+  /** Bloco vigente e anteriores (desde 27/12/2023), do mais recente ao mais antigo. */
+  historicoHabitualidade: BlocoProgresso[];
   /** Nível do atirador (IN 311/2025) escolhido no perfil. Default Nível 1. */
   nivelAtirador: NivelAtirador;
   definirNivelAtirador: (nivel: NivelAtirador) => Promise<void>;
@@ -402,6 +406,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       locais,
       processos,
       progressoHabitualidade: calcularProgresso(armas, habitualidades, undefined, gerenciarHabitualidade),
+      historicoHabitualidade: historicoBlocos(armas, habitualidades, undefined, gerenciarHabitualidade),
       nivelAtirador,
       definirNivelAtirador,
       conformidadeNivel: conformidadeNivel(habitualidades, nivelAtirador),
