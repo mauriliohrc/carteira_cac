@@ -226,6 +226,20 @@ export const editarUsuarioAppSchema = z.object({
   nome: z.string().trim().min(2, 'Nome muito curto').optional(),
   email: z.string().trim().toLowerCase().email('E-mail inválido').optional(),
   cpf: z.string().transform(limparCPF).refine(validarCPF, 'CPF inválido').optional(),
+  // Celular (DDD + número) — necessário para gerar a fatura de filiação no Asaas.
+  // Ausente mantém o atual (undefined → Prisma ignora); string vazia limpa.
+  celular: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      const d = (v ?? '').replace(/\D/g, '');
+      return d ? d : null;
+    })
+    .refine(
+      (v) => v === undefined || v === null || (v.length >= 10 && v.length <= 11),
+      'Celular deve ter DDD + número'
+    ),
   ativo: z.boolean().optional(),
 });
 

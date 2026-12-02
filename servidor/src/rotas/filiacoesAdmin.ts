@@ -5,6 +5,7 @@ import { exigirAdmin } from '../http/guardas.js';
 import { invalido, naoEncontrado } from '../http/erros.js';
 import { ambiente } from '../config/ambiente.js';
 import {
+  abrirAssinaturaFiliacao,
   apresentarFiliacao,
   ativarFiliacao,
   criarFiliacaoManual,
@@ -27,6 +28,12 @@ const patchSchema = z.object({
 const promoverSchema = z.object({
   vigenteAte: z.string().optional(),
   documentacaoCompleta: z.boolean().optional(),
+});
+
+/** Gera a fatura de filiação (assinatura anual no Asaas) pelo atendimento. */
+const cobrancaFiliacaoSchema = z.object({
+  // Valor da anuidade em centavos; ausente usa o preço configurado da liga.
+  valorCentavos: z.number().int().min(0).max(100_000_00).optional(),
 });
 
 const conteudoSchema = z.object({
@@ -223,5 +230,36 @@ export async function rotasFiliacoesAdmin(app: FastifyInstance) {
       documentacaoCompleta,
     });
     return { ok: true, filiacao: apresentarFiliacao(criada) };
+  });
+
+  // Gera a FATURA de filiação (assinatura anual no Asaas) para o usuário, igual
+  // ao app, mas iniciada pelo atendimento — devolve o invoiceUrl para o operador
+  // compartilhar. A ativação (premium + carteirinha) acontece no webhook quando o
+  // usuário paga. Auditado como backoffice (origem BACKOFFICE, evento ADMIN).
+  app.post('/api/admin/usuarios-app/:id/filiacao/cobranca', async (req) => {
+    const { id } = req.params as { id: string };
+    const { valorCentavos } = cobrancaFiliacaoSchema.parse(req.body ?? {});
+    const u = await prisma.usuarioApp.findUnique({ where: { id } });
+    if (!u) throw naoEncontrado('Usuário não encontrado');
+    if (!u.ativo) throw invalido('Conta do usuário está inativa. Reative os dados do cliente antes de cobrar.');
+    if (!u.celular) {
+      throw invalido(
+        'Usuário sem celular cadastrado. Edite os dados do cliente e inclua o celular antes de gerar a fatura.'
+      );
+    }
+
+    const jaAtiva = await prisma.filiacaoLiga.findFirst({
+      where: { usuarioId: id, status: 'ativa', vigenteAte: { gt: new Date() } },
+    });
+    if (jaAtiva) throw invalido('Usuário já tem uma filiação ativa e vigente.');
+
+    const { filiacao, invoiceUrl } = await abrirAssinaturaFiliacao({
+      usuarioId: id,
+      dados: { nomeCompleto: u.nome },
+      valorCentavos,
+      origem: 'BACKOFFICE',
+      origemEvento: 'ADMIN',
+    });
+    return { ok: true, filiacao: apresentarFiliacao(filiacao), invoiceUrl };
   });
 }

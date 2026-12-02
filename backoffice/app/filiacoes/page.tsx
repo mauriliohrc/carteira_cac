@@ -161,7 +161,15 @@ function ListaFiliados() {
                       {f.usuario.email}
                     </a>
                   </td>
-                  <td>{f.origem === 'CORTESIA_MIGRACAO' ? 'Cortesia' : 'Asaas'}</td>
+                  <td>
+                    {f.origem === 'CORTESIA_MIGRACAO'
+                      ? 'Cortesia'
+                      : f.origem === 'MANUAL'
+                        ? 'Manual'
+                        : f.origem === 'BACKOFFICE'
+                          ? 'Atendimento'
+                          : 'Asaas'}
+                  </td>
                   <td>
                     {f.documentacaoCompleta ? (
                       <span className="etiqueta publicada">OK</span>

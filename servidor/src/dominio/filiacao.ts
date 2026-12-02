@@ -2,6 +2,9 @@ import type { FiliacaoLiga } from '@prisma/client';
 import { prisma } from '../db/cliente.js';
 import { registrarEventoUsuario } from './eventoUsuario.js';
 import { garantirCertificadoNoAcervo, refletirFiliacaoNoSync } from './filiacaoSync.js';
+import { resolverConfigFiliacao } from './filiacaoConfig.js';
+import { criarCliente, criarAssinatura, cobrancasDaAssinatura } from '../integracoes/asaas.js';
+import { invalido, naoAutorizado } from '../http/erros.js';
 
 /** Vínculo associativo de 1 ano (legislação / validade PF). */
 export const MESES_VINCULO = 12;
@@ -191,6 +194,166 @@ export async function criarFiliacaoManual(opts: {
     descricao: `Filiado manualmente (nº ${criada.numeroFiliacao})`,
   });
   return criada;
+}
+
+/** Endereço do filiado (snapshot opcional) usado ao abrir a filiação. */
+export interface EnderecoFiliacao {
+  cep?: string | null;
+  logradouro?: string | null;
+  numero?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
+}
+
+/** Dados do filiado informados ao abrir a assinatura (todos opcionais além do nome). */
+export interface DadosFiliacao {
+  nomeCompleto: string;
+  dataNascimento?: string | null;
+  endereco?: EnderecoFiliacao | null;
+  docTipo?: string | null;
+  docArquivoId?: string | null;
+}
+
+/** Vencimento da 1ª cobrança da assinatura: hoje + N dias (YYYY-MM-DD). */
+function vencimentoEmDias(dias: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Abre (ou reaproveita) a ASSINATURA ANUAL de filiação no Asaas para um usuário e
+ * devolve o checkout (`invoiceUrl`). É o núcleo compartilhado entre o app
+ * (POST /app/filiacao) e o backoffice (atendimento gera a fatura e compartilha o
+ * link de pagamento). A confirmação/ativação acontece no webhook do Asaas —
+ * idêntica para os dois caminhos.
+ *
+ * - Reaproveita filiação vigente (devolve a atual) ou pendente com checkout aberto
+ *   (evita duplicar assinatura no Asaas).
+ * - `origem` grava a procedência na FiliacaoLiga (padrão do schema: ASAAS para o
+ *   app; passe 'BACKOFFICE' no atendimento). `origemEvento` rotula a timeline.
+ * - `valorCentavos` sobrescreve o preço da anuidade (ex.: desconto negociado no
+ *   atendimento); ausente usa o configurado na liga.
+ */
+export async function abrirAssinaturaFiliacao(opts: {
+  usuarioId: string;
+  dados: DadosFiliacao;
+  valorCentavos?: number;
+  origem?: string;
+  origemEvento?: string;
+}): Promise<{ filiacao: FiliacaoLiga; invoiceUrl: string | null }> {
+  const { usuarioId, dados } = opts;
+  const origemEvento = opts.origemEvento ?? 'ASAAS';
+  const config = await resolverConfigFiliacao();
+  if (!config.ativo) throw invalido('filiacao_indisponivel');
+  const valorCentavos = opts.valorCentavos ?? config.valorCentavos;
+
+  const usuario = await prisma.usuarioApp.findUnique({ where: { id: usuarioId } });
+  if (!usuario || !usuario.ativo) throw naoAutorizado();
+  if (!usuario.celular) throw invalido('celular_requerido');
+
+  // Já filiado e vigente → não cobra de novo; devolve a filiação atual.
+  const vigente = await prisma.filiacaoLiga.findFirst({
+    where: { usuarioId: usuario.id, status: 'ativa' },
+    orderBy: { criadoEm: 'desc' },
+  });
+  if (vigente) return { filiacao: vigente, invoiceUrl: vigente.invoiceUrl };
+
+  // Pendente de pagamento com checkout aberto → reaproveita (evita duplicar
+  // assinatura no Asaas se o fluxo for retomado).
+  const pendente = await prisma.filiacaoLiga.findFirst({
+    where: { usuarioId: usuario.id, status: 'pendente_pagamento' },
+    orderBy: { criadoEm: 'desc' },
+  });
+  if (pendente?.invoiceUrl && pendente.asaasSubscriptionId) {
+    return { filiacao: pendente, invoiceUrl: pendente.invoiceUrl };
+  }
+
+  // Garante o cliente no Asaas (reaproveita o do despachante, se existir).
+  let asaasCustomerId = usuario.asaasCustomerId;
+  if (!asaasCustomerId) {
+    const cliente = await criarCliente({
+      name: usuario.nome,
+      cpfCnpj: usuario.cpf,
+      email: usuario.email,
+      mobilePhone: usuario.celular,
+    });
+    asaasCustomerId = cliente.id;
+    await prisma.usuarioApp.update({ where: { id: usuario.id }, data: { asaasCustomerId } });
+  }
+
+  // Cria a filiação (pendente) antes da assinatura, para usar o id como
+  // externalReference e reconciliar no webhook. vigenteAte é placeholder; a
+  // vigência real é definida na ativação (pagamento confirmado).
+  const endereco = dados.endereco ?? undefined;
+  let filiacao =
+    pendente ??
+    (await prisma.filiacaoLiga.create({
+      data: {
+        usuarioId: usuario.id,
+        ...(opts.origem ? { origem: opts.origem } : {}),
+        nomeCompleto: dados.nomeCompleto,
+        cpf: usuario.cpf,
+        dataNascimento: dados.dataNascimento ?? null,
+        cep: endereco?.cep ?? null,
+        logradouro: endereco?.logradouro ?? null,
+        numero: endereco?.numero ?? null,
+        complemento: endereco?.complemento ?? null,
+        bairro: endereco?.bairro ?? null,
+        cidade: endereco?.cidade ?? null,
+        uf: endereco?.uf ?? null,
+        docTipo: dados.docTipo ?? null,
+        docArquivoId: dados.docArquivoId ?? null,
+        documentacaoCompleta: Boolean(dados.docArquivoId),
+        valorCentavos,
+        vigenteAte: new Date(),
+      },
+    }));
+
+  const assinatura = await criarAssinatura({
+    customer: asaasCustomerId,
+    value: valorCentavos / 100,
+    description: `Filiação anual — ${config.nomeLiga}`,
+    externalReference: filiacao.id,
+    nextDueDate: vencimentoEmDias(3),
+    cycle: 'YEARLY',
+  });
+
+  // A assinatura gera a 1ª cobrança; o checkout vem no invoiceUrl dela.
+  const cobrancas = await cobrancasDaAssinatura(assinatura.id);
+  const invoiceUrl = cobrancas[0]?.invoiceUrl ?? null;
+
+  filiacao = await prisma.filiacaoLiga.update({
+    where: { id: filiacao.id },
+    data: {
+      asaasSubscriptionId: assinatura.id,
+      invoiceUrl,
+      // Mantém/atualiza os dados informados nesta tentativa.
+      nomeCompleto: dados.nomeCompleto,
+      dataNascimento: dados.dataNascimento ?? filiacao.dataNascimento,
+      cep: endereco?.cep ?? filiacao.cep,
+      logradouro: endereco?.logradouro ?? filiacao.logradouro,
+      numero: endereco?.numero ?? filiacao.numero,
+      complemento: endereco?.complemento ?? filiacao.complemento,
+      bairro: endereco?.bairro ?? filiacao.bairro,
+      cidade: endereco?.cidade ?? filiacao.cidade,
+      uf: endereco?.uf ?? filiacao.uf,
+      docTipo: dados.docTipo ?? filiacao.docTipo,
+      docArquivoId: dados.docArquivoId ?? filiacao.docArquivoId,
+      documentacaoCompleta: filiacao.documentacaoCompleta || Boolean(dados.docArquivoId),
+      valorCentavos,
+    },
+  });
+
+  await refletirFiliacaoNoSync(filiacao);
+  await registrarEventoUsuario(usuario.id, 'FILIACAO_SOLICITADA', {
+    origem: origemEvento,
+    descricao: `Solicitou filiação à liga (R$ ${(valorCentavos / 100).toFixed(2)})`,
+  });
+
+  return { filiacao, invoiceUrl };
 }
 
 /** Prisma → camelCase consumido pelo app e pelo backoffice. */

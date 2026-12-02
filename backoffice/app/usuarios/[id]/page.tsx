@@ -254,7 +254,7 @@ function Perfil({ id }: { id: string }) {
       {editando ? (
         <FormularioDadosUsuario
           usuarioId={id}
-          inicial={{ nome: u.nome, email: u.email, cpf: u.cpf, ativo: u.ativo }}
+          inicial={{ nome: u.nome, email: u.email, cpf: u.cpf, celular: u.celular ?? '', ativo: u.ativo }}
           aoConcluir={() => {
             setEditando(false);
             carregar();
@@ -266,6 +266,7 @@ function Perfil({ id }: { id: string }) {
           <div className="grade cols-2">
             <Campo rotulo="Conta criada em" valor={dataHora(u.criadoEm)} />
             <Campo rotulo="Último acesso" valor={online ? 'online agora' : tempoRelativo(u.ultimoAcessoEm)} />
+            <Campo rotulo="Celular" valor={u.celular || '—'} />
             <div>
               <div style={{ color: 'var(--texto-suave)', fontSize: 12 }}>E-mail verificado</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2, flexWrap: 'wrap' }}>
@@ -627,10 +628,22 @@ function SecaoFiliacao({
 }) {
   const [salvando, setSalvando] = useState(false);
   const [validade, setValidade] = useState('');
+  // Geração da fatura (assinatura anual no Asaas) pelo atendimento.
+  const [valorFatura, setValorFatura] = useState('');
+  const [gerando, setGerando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
     setValidade(filiacao?.vigenteAte ? filiacao.vigenteAte.slice(0, 10) : '');
   }, [filiacao?.vigenteAte]);
+
+  // Preço configurado da anuidade → prefil do valor da fatura (ajustável).
+  useEffect(() => {
+    if (filiacao) return;
+    api<{ valorCentavos: number }>('/api/admin/filiacoes/config')
+      .then((r) => setValorFatura((r.valorCentavos / 100).toFixed(2).replace('.', ',')))
+      .catch(() => {});
+  }, [filiacao]);
 
   async function promover() {
     setSalvando(true);
@@ -644,6 +657,40 @@ function SecaoFiliacao({
       alert(e instanceof ErroApi ? e.message : 'Falha ao promover');
     } finally {
       setSalvando(false);
+    }
+  }
+
+  async function gerarFatura() {
+    if (!usuario.celular) {
+      alert('O usuário não tem celular cadastrado. Clique em "Editar dados" acima e inclua o celular antes de gerar a fatura.');
+      return;
+    }
+    const centavos = Math.round(Number((valorFatura || '0').replace(/\./g, '').replace(',', '.')) * 100);
+    if (!Number.isFinite(centavos) || centavos <= 0) {
+      alert('Informe um valor válido para a anuidade.');
+      return;
+    }
+    setGerando(true);
+    try {
+      await api(`/api/admin/usuarios-app/${usuarioId}/filiacao/cobranca`, {
+        metodo: 'POST',
+        corpo: { valorCentavos: centavos },
+      });
+      aoMudar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao gerar a fatura');
+    } finally {
+      setGerando(false);
+    }
+  }
+
+  async function copiarLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      window.prompt('Copie o link de pagamento:', url);
     }
   }
 
@@ -682,22 +729,58 @@ function SecaoFiliacao({
 
   if (!filiacao) {
     return (
-      <div className="cartao">
-        <h2 style={{ marginTop: 0, fontSize: 16 }}>Não é filiado</h2>
-        <p className="subtitulo" style={{ marginTop: 0 }}>
-          Promova <strong>{usuario.nome}</strong> a filiado da liga (cortesia/manual). Concede o
-          Premium e gera a carteirinha. O vínculo nasce válido por 1 ano (ajustável abaixo).
-        </p>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
-            Válido até (opcional)
-            <input type="date" value={validade} onChange={(e) => setValidade(e.target.value)} />
-          </label>
-          <button className="pequeno" disabled={salvando} onClick={promover}>
-            {salvando ? 'Promovendo…' : '+ Promover a filiado'}
-          </button>
+      <>
+        {/* Converter pelo atendimento: gera a fatura (assinatura anual no Asaas)
+            e devolve o link de pagamento para compartilhar com o usuário. Ao
+            pagar, o webhook ativa a filiação (igual ao app) — Premium + carteirinha. */}
+        <div className="cartao" style={{ marginBottom: 16, borderColor: 'var(--acento)' }}>
+          <h2 style={{ marginTop: 0, fontSize: 16 }}>Gerar fatura de filiação (cobrar)</h2>
+          <p className="subtitulo" style={{ marginTop: 0 }}>
+            Abre a assinatura anual de <strong>{usuario.nome}</strong> no Asaas e gera o link de
+            pagamento para você compartilhar. Conta como se fosse feito no app: ao pagar, a filiação
+            ativa sozinha (Premium + carteirinha). Fica registrado como atendimento (backoffice).
+          </p>
+          {!usuario.celular && (
+            <p className="erro" style={{ marginTop: 0 }}>
+              O usuário não tem celular cadastrado — necessário para a cobrança. Use “Editar dados”
+              acima para incluir o celular.
+            </p>
+          )}
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+              Valor da anuidade (R$)
+              <input
+                value={valorFatura}
+                onChange={(e) => setValorFatura(e.target.value)}
+                placeholder="0,00"
+                inputMode="decimal"
+                style={{ maxWidth: 140 }}
+              />
+            </label>
+            <button className="pequeno" disabled={gerando || !usuario.celular} onClick={gerarFatura}>
+              {gerando ? 'Gerando fatura…' : 'Gerar fatura e link de pagamento'}
+            </button>
+          </div>
         </div>
-      </div>
+
+        {/* Alternativa: promover como cortesia (sem cobrança). */}
+        <div className="cartao">
+          <h2 style={{ marginTop: 0, fontSize: 16 }}>Promover a filiado (cortesia)</h2>
+          <p className="subtitulo" style={{ marginTop: 0 }}>
+            Promove sem cobrança. Concede o Premium e gera a carteirinha na hora. O vínculo nasce
+            válido por 1 ano (ajustável abaixo).
+          </p>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+              Válido até (opcional)
+              <input type="date" value={validade} onChange={(e) => setValidade(e.target.value)} />
+            </label>
+            <button className="secundario pequeno" disabled={salvando} onClick={promover}>
+              {salvando ? 'Promovendo…' : '+ Promover a filiado'}
+            </button>
+          </div>
+        </div>
+      </>
     );
   }
 
@@ -717,9 +800,50 @@ function SecaoFiliacao({
           </span>
         </h2>
         <span className="subtitulo">
-          {filiacao.origem === 'CORTESIA_MIGRACAO' ? 'Cortesia (migrado)' : filiacao.origem === 'MANUAL' ? 'Manual' : 'Asaas'}
+          {filiacao.origem === 'CORTESIA_MIGRACAO'
+            ? 'Cortesia (migrado)'
+            : filiacao.origem === 'MANUAL'
+              ? 'Manual'
+              : filiacao.origem === 'BACKOFFICE'
+                ? 'Atendimento (backoffice)'
+                : 'Asaas'}
         </span>
       </div>
+
+      {/* Pagamento pendente: link do checkout do Asaas para compartilhar. */}
+      {filiacao.status === 'pendente_pagamento' && filiacao.invoiceUrl && (
+        <div
+          className="cartao"
+          style={{ margin: '0 0 16px', background: 'var(--superficie-2)', borderColor: 'var(--acento)' }}
+        >
+          <div className="subtitulo" style={{ fontSize: 11, marginBottom: 6 }}>
+            AGUARDANDO PAGAMENTO — LINK PARA COMPARTILHAR
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              readOnly
+              value={filiacao.invoiceUrl}
+              onFocus={(e) => e.currentTarget.select()}
+              style={{ flex: 1, minWidth: 220, fontSize: 13 }}
+            />
+            <button className="pequeno" onClick={() => copiarLink(filiacao.invoiceUrl!)}>
+              {copiado ? 'Copiado!' : 'Copiar link'}
+            </button>
+            <a
+              className="secundario pequeno"
+              href={filiacao.invoiceUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{ textDecoration: 'none' }}
+            >
+              Abrir
+            </a>
+          </div>
+          <p className="subtitulo" style={{ margin: '8px 0 0', fontSize: 12 }}>
+            Assim que o usuário pagar, a filiação ativa automaticamente (Premium + carteirinha).
+          </p>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', margin: '8px 0 16px' }}>
         <div>
@@ -1417,13 +1541,14 @@ function FormularioDadosUsuario({
   aoCancelar,
 }: {
   usuarioId: string;
-  inicial: { nome: string; email: string; cpf: string; ativo: boolean };
+  inicial: { nome: string; email: string; cpf: string; celular: string; ativo: boolean };
   aoConcluir: () => void;
   aoCancelar: () => void;
 }) {
   const [nome, setNome] = useState(inicial.nome);
   const [email, setEmail] = useState(inicial.email);
   const [cpf, setCpf] = useState(inicial.cpf);
+  const [celular, setCelular] = useState(inicial.celular);
   const [ativo, setAtivo] = useState(inicial.ativo);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
@@ -1435,7 +1560,7 @@ function FormularioDadosUsuario({
     try {
       await api(`/api/admin/usuarios-app/${usuarioId}`, {
         metodo: 'PATCH',
-        corpo: { nome: nome.trim(), email: email.trim(), cpf: cpf.trim(), ativo },
+        corpo: { nome: nome.trim(), email: email.trim(), cpf: cpf.trim(), celular: celular.trim(), ativo },
       });
       aoConcluir();
     } catch (err) {
@@ -1460,6 +1585,15 @@ function FormularioDadosUsuario({
         <div className="campo">
           <label>CPF *</label>
           <input value={cpf} onChange={(e) => setCpf(e.target.value)} required />
+        </div>
+        <div className="campo">
+          <label>Celular (DDD + número)</label>
+          <input
+            value={celular}
+            onChange={(e) => setCelular(e.target.value)}
+            placeholder="11999998888"
+            inputMode="tel"
+          />
         </div>
         <div className="campo">
           <label>Status</label>
