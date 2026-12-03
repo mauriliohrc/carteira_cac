@@ -17,6 +17,7 @@ interface Conversa {
   ultimaMensagemEm: string | null;
   naoLidas: number;
   usuarioId: string | null;
+  grupo: boolean;
 }
 interface Mensagem {
   id: string;
@@ -55,7 +56,9 @@ function diaSeparador(iso: string) {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 function tituloConversa(c: Conversa) {
-  return c.nome || (c.celular ? `+${c.celular}` : c.jid.split('@')[0]);
+  if (c.nome) return c.nome;
+  if (c.jid.endsWith('@g.us')) return 'Grupo';
+  return c.celular ? `+${c.celular}` : c.jid.split('@')[0];
 }
 function iniciaisDe(base: string) {
   const partes = base.trim().split(/\s+/).filter(Boolean);
@@ -130,9 +133,11 @@ function Atendimento() {
   const [temMaisConv, setTemMaisConv] = useState(false);
   const [carregandoConv, setCarregandoConv] = useState(false);
   const [soNaoLidas, setSoNaoLidas] = useState(false);
+  const [aba, setAba] = useState<'diretos' | 'grupos'>('diretos');
   const [fotoExpandida, setFotoExpandida] = useState<string | null>(null);
 
   const selRef = useRef<Conversa | null>(null);
+  const abaRef = useRef(aba);
   const fimRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -144,6 +149,9 @@ function Atendimento() {
   }, []);
 
   const upsertConversa = useCallback((c: Conversa) => {
+    // Grupos e atendimentos vivem em abas separadas: um evento ao vivo de uma aba
+    // não deve injetar a conversa na outra.
+    if ((abaRef.current === 'grupos') !== c.jid.endsWith('@g.us')) return;
     setConversas((prev) => {
       const anterior = prev.find((x) => x.id === c.id);
       const aberta = selRef.current?.id === c.id;
@@ -172,11 +180,12 @@ function Atendimento() {
     [rolarFim]
   );
 
-  const carregarConversas = useCallback(async (b: string, pagina = 1, append = false, naoLidas = false) => {
+  const carregarConversas = useCallback(
+    async (b: string, pagina = 1, append = false, naoLidas = false, tipo: 'diretos' | 'grupos' = 'diretos') => {
     setCarregandoConv(true);
     try {
       const r = await api<{ conversas: Conversa[]; conectado: boolean; pagina: number; totalPaginas: number }>(
-        `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}&pagina=${pagina}&limite=40${naoLidas ? '&naoLidas=1' : ''}`
+        `/api/admin/whatsapp/conversas?busca=${encodeURIComponent(b)}&pagina=${pagina}&limite=40${naoLidas ? '&naoLidas=1' : ''}&tipo=${tipo}`
       );
       setConectado(r.conectado);
       setPaginaConv(r.pagina);
@@ -196,9 +205,13 @@ function Atendimento() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => carregarConversas(busca, 1, false, soNaoLidas).catch(() => {}), 250);
+    abaRef.current = aba;
+  }, [aba]);
+
+  useEffect(() => {
+    const t = setTimeout(() => carregarConversas(busca, 1, false, soNaoLidas, aba).catch(() => {}), 250);
     return () => clearTimeout(t);
-  }, [busca, soNaoLidas, carregarConversas]);
+  }, [busca, soNaoLidas, aba, carregarConversas]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -428,6 +441,14 @@ function Atendimento() {
               ✎
             </button>
           </div>
+          <div className="at-abas">
+            <button className={`at-aba${aba === 'diretos' ? ' on' : ''}`} onClick={() => setAba('diretos')}>
+              Atendimentos
+            </button>
+            <button className={`at-aba${aba === 'grupos' ? ' on' : ''}`} onClick={() => setAba('grupos')}>
+              Grupos
+            </button>
+          </div>
           <div className="at-status">
             <button
               className={`at-filtro${soNaoLidas ? ' on' : ''}`}
@@ -446,12 +467,16 @@ function Atendimento() {
             onScroll={(e) => {
               const el = e.currentTarget;
               if (el.scrollHeight - el.scrollTop - el.clientHeight < 140 && temMaisConv && !carregandoConv) {
-                carregarConversas(busca, paginaConv + 1, true, soNaoLidas);
+                carregarConversas(busca, paginaConv + 1, true, soNaoLidas, aba);
               }
             }}
           >
             {conversas.length === 0 ? (
-              <div className="at-vazio-lista">Nenhuma conversa ainda.</div>
+              <div className="at-vazio-lista">
+                {aba === 'grupos'
+                  ? 'Nenhum grupo ainda. Entre em grupos pelo celular e eles aparecem aqui.'
+                  : 'Nenhuma conversa ainda.'}
+              </div>
             ) : (
               conversas.map((c) => (
                 <button key={c.id} className={`at-item${sel?.id === c.id ? ' sel' : ''}`} onClick={() => selecionar(c)}>
@@ -509,11 +534,17 @@ function Atendimento() {
                 <div style={{ minWidth: 0 }}>
                   <div className="at-thread-nome">{tituloConversa(sel)}</div>
                   <div className="at-thread-cel">
-                    {sel.celular ? `+${sel.celular} · ` : ''}
-                    {sel.usuarioId ? (
-                      <Link href={`/usuarios/${sel.usuarioId}`}>ver perfil ›</Link>
+                    {sel.grupo ? (
+                      'Grupo do WhatsApp'
                     ) : (
-                      <Link href={`/usuarios?busca=${encodeURIComponent(sel.celular ?? tituloConversa(sel))}`}>buscar no Carteira CAC ›</Link>
+                      <>
+                        {sel.celular ? `+${sel.celular} · ` : ''}
+                        {sel.usuarioId ? (
+                          <Link href={`/usuarios/${sel.usuarioId}`}>ver perfil ›</Link>
+                        ) : (
+                          <Link href={`/usuarios?busca=${encodeURIComponent(sel.celular ?? tituloConversa(sel))}`}>buscar no Carteira CAC ›</Link>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -535,7 +566,7 @@ function Atendimento() {
                 onDrop={aoSoltar}
               >
                 {carregandoAntigas && <div className="at-antigas">carregando histórico…</div>}
-                <Thread mensagens={mensagens} contato={sel} meuFoto={meuFoto} />
+                <Thread mensagens={mensagens} contato={sel} meuFoto={meuFoto} grupo={sel.grupo} />
                 <div ref={fimRef} />
                 {arrastando && (
                   <div className="at-drop">
@@ -605,7 +636,7 @@ function Atendimento() {
   );
 }
 
-function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contato: Conversa; meuFoto: string | null }) {
+function Thread({ mensagens, contato, meuFoto, grupo }: { mensagens: Mensagem[]; contato: Conversa; meuFoto: string | null; grupo: boolean }) {
   const blocos = useMemo(() => {
     const out: { dia: string; itens: Mensagem[] }[] = [];
     for (const m of mensagens) {
@@ -630,6 +661,7 @@ function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contat
               m={m}
               contato={contato}
               meuFoto={meuFoto}
+              grupo={grupo}
               // Avatar só na 1ª mensagem de cada sequência do mesmo lado (igual
               // ao WhatsApp): deixa o visual mais limpo em rajadas de mensagens.
               mostrarAvatar={i === 0 || b.itens[i - 1].direcao !== m.direcao}
@@ -641,7 +673,19 @@ function Thread({ mensagens, contato, meuFoto }: { mensagens: Mensagem[]; contat
   );
 }
 
-function Balao({ m, contato, meuFoto, mostrarAvatar }: { m: Mensagem; contato: Conversa; meuFoto: string | null; mostrarAvatar: boolean }) {
+function Balao({
+  m,
+  contato,
+  meuFoto,
+  mostrarAvatar,
+  grupo,
+}: {
+  m: Mensagem;
+  contato: Conversa;
+  meuFoto: string | null;
+  mostrarAvatar: boolean;
+  grupo: boolean;
+}) {
   const saida = m.direcao === 'SAIDA';
   return (
     <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}${mostrarAvatar ? '' : ' agrupada'}`}>
@@ -652,6 +696,11 @@ function Balao({ m, contato, meuFoto, mostrarAvatar }: { m: Mensagem; contato: C
           <span className="at-av-vazio" />
         ))}
       <div className={`at-balao ${saida ? 'saida' : 'entrada'}`}>
+        {grupo && !saida && mostrarAvatar && m.remetente && (
+          <span className="at-remetente" style={{ color: corDe(m.remetente) }}>
+            {m.remetente}
+          </span>
+        )}
         <Conteudo m={m} />
         <span className="at-balao-meta">
           {hora(m.timestamp)}
@@ -763,6 +812,11 @@ const CSS = `
 .at-filtro{border:1px solid var(--borda);background:transparent;color:var(--texto-suave);border-radius:999px;padding:2px 11px;font-size:12px;cursor:pointer;font:inherit;font-size:12px}
 .at-filtro:hover{background:var(--superficie-2)}
 .at-filtro.on{background:var(--acento);color:#10220a;border-color:var(--acento);font-weight:600}
+.at-abas{display:flex;border-bottom:1px solid var(--borda)}
+.at-aba{flex:1;padding:9px 6px;border:none;background:transparent;color:var(--texto-suave);font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
+.at-aba:hover{background:var(--superficie-2)}
+.at-aba.on{color:var(--texto);border-bottom-color:var(--acento)}
+.at-remetente{display:block;font-size:12px;font-weight:700;margin-bottom:2px;line-height:1.2}
 .at-conversas{overflow-y:auto;flex:1;min-height:0}
 .at-vazio-lista{padding:28px 16px;text-align:center;color:var(--texto-suave);font-size:13px}
 .at-item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:none;border-bottom:1px solid var(--borda);background:transparent;cursor:pointer;color:inherit;font:inherit}

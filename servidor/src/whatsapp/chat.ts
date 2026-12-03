@@ -15,12 +15,18 @@ import { obterSock } from './cliente.js';
  * Espelhamento das conversas de WhatsApp para o backoffice (o "WhatsApp Web" do
  * Carteira CAC). Recebe as mensagens do socket Baileys, persiste (daqui pra
  * frente) e emite eventos para o stream em tempo real. Mídia recebida é baixada
- * e guardada em base64 (LONGBLOB) no banco. Só conversas 1:1 nesta fase.
+ * e guardada em base64 (LONGBLOB) no banco. Captura conversas 1:1 e também
+ * grupos (@g.us) — estes últimos ficam numa aba separada no backoffice.
  */
 
 const logger = pino({ level: 'silent' });
 // Teto de mídia que baixamos para o banco (evita inchar o MySQL com vídeo grande).
 const TETO_MIDIA = 20 * 1024 * 1024;
+
+/** Grupo do WhatsApp: o jid termina em @g.us (1:1 termina em @s.whatsapp.net). */
+export function ehGrupo(jid: string): boolean {
+  return jid.endsWith('@g.us');
+}
 
 type TipoMsg = 'TEXTO' | 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' | 'STICKER' | 'OUTRO';
 
@@ -119,7 +125,7 @@ async function upsertConversa(
   dados: { nome?: string | null; preview: string; timestamp: Date; incNaoLidas: boolean }
 ): Promise<ConversaWhats> {
   const base = jid.split('@')[0].replace(/\D/g, '');
-  const celular = jid.endsWith('@s.whatsapp.net') ? celularCanonicoBR(base) : base;
+  const celular = jid.endsWith('@s.whatsapp.net') ? celularCanonicoBR(base) : ehGrupo(jid) ? null : base;
   return prisma.conversaWhats.upsert({
     where: { jid },
     create: {
@@ -151,6 +157,7 @@ export function conversaDTO(c: ConversaWhats) {
     ultimaMensagemEm: c.ultimaMensagemEm,
     naoLidas: c.naoLidas,
     usuarioId: c.usuarioId,
+    grupo: ehGrupo(c.jid),
   };
 }
 
@@ -203,6 +210,30 @@ async function talvezAtualizarFoto(conversa: ConversaWhats): Promise<void> {
     }
   } catch {
     /* contato pode ocultar a foto de perfil */
+  }
+}
+
+// Nome do grupo: busca o "subject" nos metadados sob demanda e guarda em `nome`.
+// Throttle por processo (grupo só é nomeado pelo remetente de mensagem seria
+// errado — aqui pegamos o título real do grupo). Best-effort, nunca lança.
+const nomeGrupoTentado = new Set<string>();
+async function talvezAtualizarNomeGrupo(conversa: ConversaWhats): Promise<void> {
+  if (conversa.nome || nomeGrupoTentado.has(conversa.jid)) return;
+  nomeGrupoTentado.add(conversa.jid);
+  const sock = obterSock();
+  if (!sock) return;
+  try {
+    const meta = await sock.groupMetadata(conversa.jid);
+    const subject = meta?.subject?.trim();
+    if (subject) {
+      const atual = await prisma.conversaWhats.update({
+        where: { id: conversa.id },
+        data: { nome: subject },
+      });
+      emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(atual) });
+    }
+  } catch {
+    /* metadados do grupo podem não estar disponíveis ainda */
   }
 }
 
@@ -263,7 +294,10 @@ async function processarMensagem(
   opts: { historico?: boolean } = {}
 ): Promise<void> {
   try {
-    const jid = await jidCanonico(sock, msg);
+    // Grupo (@g.us) usa o próprio jid; 1:1 resolve o número canônico.
+    const jidRaw = msg.key?.remoteJid ?? null;
+    const grupo = !!jidRaw && ehGrupo(jidRaw);
+    const jid = grupo ? (jidRaw as string) : await jidCanonico(sock, msg);
     if (!jid) return;
     if (!msg.message) return;
 
@@ -278,7 +312,10 @@ async function processarMensagem(
 
     const fromMe = !!msg.key.fromMe;
     const ts = new Date(paraNumero(msg.messageTimestamp) * 1000 || Date.now());
-    const nome = !fromMe ? msg.pushName ?? null : null;
+    const remetente = !fromMe ? msg.pushName ?? null : null;
+    // 1:1 é nomeado pelo contato (pushName); grupo é nomeado pelo assunto real,
+    // buscado à parte — o pushName aqui é só quem falou dentro do grupo.
+    const nome = grupo ? null : remetente;
 
     let midia: { buffer: Buffer; mime: string } | null = null;
     if (TEM_MIDIA.has(conteudo.tipo) && !opts.historico) midia = await baixarMidia(sock, msg, conteudo);
@@ -315,7 +352,7 @@ async function processarMensagem(
         midiaMime: midia?.mime ?? null,
         midiaNome: conteudo.nome ?? null,
         status: fromMe ? 'ENVIADA' : null,
-        remetente: nome,
+        remetente,
         timestamp: ts,
       },
     });
@@ -330,7 +367,8 @@ async function processarMensagem(
       if (bumpResumo) emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(conversa) });
     }
     void talvezAtualizarFoto(conversa);
-    void talvezVincularUsuario(conversa);
+    if (grupo) void talvezAtualizarNomeGrupo(conversa);
+    else void talvezVincularUsuario(conversa);
   } catch (e) {
     // Nunca derrubar o socket por causa do espelhamento de chat.
     console.error('[chat] erro ao processar mensagem recebida', e);

@@ -38,6 +38,13 @@ let numero: string | null = null;
 let conectarDesejado = false;
 /** Evita duas chamadas simultâneas de iniciar(). */
 let iniciando = false;
+/**
+ * Tentativas de reconexão seguidas sem sucesso. Usado para backoff exponencial:
+ * reconectar sem intervalo martela o WhatsApp e dispara bloqueio temporário
+ * (405 Connection Failure), que impede até a geração do QR. Zera ao receber QR
+ * ou ao conectar.
+ */
+let tentativasReconexao = 0;
 /** Callback do dispatcher para retomar envios quando a conexão abre. */
 let aoConectar: (() => void) | null = null;
 /** JIDs já presentes na agenda (sincronizados pelo WA ou salvos por nós). */
@@ -107,6 +114,8 @@ export async function iniciar(): Promise<void> {
       const { connection, lastDisconnect, qr } = u;
 
       if (qr) {
+        // Recebeu QR: o WhatsApp aceitou a conexão, então não estamos bloqueados.
+        tentativasReconexao = 0;
         estado = 'QR';
         try {
           qrDataUrl = await QRCode.toDataURL(qr, { margin: 1, width: 300 });
@@ -116,6 +125,7 @@ export async function iniciar(): Promise<void> {
       }
 
       if (connection === 'open') {
+        tentativasReconexao = 0;
         estado = 'CONECTADO';
         qrDataUrl = null;
         // JID próprio no formato 55DDDNUMERO:xx@s.whatsapp.net -> só os dígitos.
@@ -135,10 +145,21 @@ export async function iniciar(): Promise<void> {
           sock = null;
           conectarDesejado = false;
         } else if (conectarDesejado) {
-          // Qualquer outra queda (incl. restartRequired=515): reconecta.
+          // Qualquer outra queda (incl. restartRequired=515): reconecta COM
+          // backoff exponencial (2s, 4s, 8s… até 30s). Sem isso, um erro de
+          // conexão (ex.: 405) vira loop instantâneo que martela o WhatsApp e
+          // mantém o bloqueio — impedindo até o QR de aparecer.
           estado = 'CONECTANDO';
           sock = null;
-          void iniciar();
+          // Backoff 2s,4s,8s… até 5 min. Reconecta sozinho em quedas reais, mas
+          // sem martelar: numa falha persistente (ex.: bloqueio 405) vira 1
+          // tentativa a cada 5 min, dando folga para o bloqueio expirar.
+          const espera = Math.min(300000, 2000 * 2 ** tentativasReconexao);
+          tentativasReconexao++;
+          void delay(espera).then(() => {
+            // Só reconecta se ainda for desejado (ex.: não houve logout nesse meio-tempo).
+            if (conectarDesejado && estado !== 'CONECTADO') void iniciar();
+          });
         } else {
           estado = 'DESCONECTADO';
           sock = null;
@@ -259,14 +280,33 @@ export type TipoMidiaEnvio = 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' | 'STICK
 /** Envia mídia para um JID. Retorna o id da mensagem no WhatsApp. */
 export async function enviarMidiaJid(
   jid: string,
-  m: { tipo: TipoMidiaEnvio; buffer: Buffer; mime: string; nome?: string; caption?: string; ptt?: boolean }
+  m: {
+    tipo: TipoMidiaEnvio;
+    buffer: Buffer;
+    mime: string;
+    nome?: string;
+    caption?: string;
+    ptt?: boolean;
+    // Para nota de voz: duração (s) e waveform (64 bytes) calculados por nós. Sem
+    // eles o baileys tenta deduzir via music-metadata/audio-decode e, quando
+    // falha (silenciosamente), o áudio vai sem duração e o WhatsApp do CELULAR
+    // recusa tocar (o Web é tolerante). Ver rotas/whatsChatAdmin.ts.
+    seconds?: number;
+    waveform?: Uint8Array;
+  }
 ): Promise<string | null> {
   if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
   let conteudo: AnyMessageContent;
   if (m.tipo === 'IMAGEM') conteudo = { image: m.buffer, caption: m.caption, mimetype: m.mime };
   else if (m.tipo === 'VIDEO') conteudo = { video: m.buffer, caption: m.caption, mimetype: m.mime };
   else if (m.tipo === 'AUDIO')
-    conteudo = { audio: m.buffer, mimetype: m.mime || 'audio/mp4', ptt: m.ptt ?? true };
+    conteudo = {
+      audio: m.buffer,
+      mimetype: m.mime || 'audio/mp4',
+      ptt: m.ptt ?? true,
+      ...(m.seconds != null ? { seconds: Math.max(1, Math.round(m.seconds)) } : {}),
+      ...(m.waveform ? { waveform: m.waveform } : {}),
+    };
   else if (m.tipo === 'STICKER') conteudo = { sticker: m.buffer };
   else conteudo = { document: m.buffer, mimetype: m.mime || 'application/octet-stream', fileName: m.nome || 'arquivo', caption: m.caption };
   const enviada = await sock.sendMessage(jid, conteudo);

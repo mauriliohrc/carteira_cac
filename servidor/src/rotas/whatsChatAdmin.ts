@@ -52,6 +52,49 @@ function converterOggOpus(input: Buffer): Promise<Buffer> {
   });
 }
 
+/**
+ * Nota de voz (ptt) exige `seconds` (duração) E `waveform` (64 amostras 0–100).
+ * O baileys até tenta calcular isso sozinho, mas o waveform depende do pacote
+ * opcional `audio-decode`, que NÃO está instalado — então a nota de voz ia sem
+ * waveform e o WhatsApp não baixava/reproduzia a mídia. Aqui decodificamos o
+ * áudio para PCM com o ffmpeg (já presente) e calculamos ambos nós mesmos,
+ * passando-os prontos ao baileys. Espelha o algoritmo do baileys (getAudioWaveform).
+ */
+const PCM_HZ = 8000; // taxa baixa basta p/ duração e p/ 64 blocos de waveform
+function analisarVoz(ogg: Buffer): Promise<{ seconds: number; waveform: Uint8Array }> {
+  return new Promise((resolve, reject) => {
+    if (!ffmpegPath) return reject(new Error('ffmpeg indisponível'));
+    const ff = spawn(ffmpegPath, ['-i', 'pipe:0', '-ac', '1', '-ar', String(PCM_HZ), '-f', 'f32le', 'pipe:1']);
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    ff.stdout.on('data', (d) => out.push(d));
+    ff.stderr.on('data', (d) => err.push(d));
+    ff.on('error', reject);
+    ff.stdin.on('error', () => {});
+    ff.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`ffmpeg ${code}: ${Buffer.concat(err).toString().slice(-200)}`));
+      const pcm = Buffer.concat(out);
+      const n = Math.floor(pcm.length / 4);
+      const seconds = Math.max(1, Math.round(n / PCM_HZ));
+      // Waveform: 64 blocos, média do |amplitude|, normalizada pelo pico, 0–100.
+      const amostras = 64;
+      const bloco = Math.max(1, Math.floor(n / amostras));
+      const medias: number[] = [];
+      for (let i = 0; i < amostras; i++) {
+        let soma = 0;
+        const inicio = bloco * i;
+        for (let j = 0; j < bloco && inicio + j < n; j++) soma += Math.abs(pcm.readFloatLE((inicio + j) * 4));
+        medias.push(soma / bloco);
+      }
+      const pico = Math.max(...medias, 1e-6);
+      const waveform = new Uint8Array(medias.map((m) => Math.max(0, Math.min(100, Math.floor((m / pico) * 100)))));
+      resolve({ seconds, waveform });
+    });
+    ff.stdin.write(ogg);
+    ff.stdin.end();
+  });
+}
+
 // Campos da mensagem para o backoffice (NUNCA traz os bytes da mídia aqui —
 // eles são servidos sob demanda por /midia/:id).
 const SELECT_MSG = {
@@ -95,7 +138,7 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
 
   // Lista de conversas (ordenadas pela última mensagem).
   app.get('/api/admin/whatsapp/conversas', async (req) => {
-    const q = req.query as { busca?: string; pagina?: string; limite?: string; naoLidas?: string };
+    const q = req.query as { busca?: string; pagina?: string; limite?: string; naoLidas?: string; tipo?: string };
     const pagina = Math.max(1, Number(q.pagina) || 1);
     const limite = Math.min(100, Math.max(1, Number(q.limite) || 40));
     const busca = (q.busca ?? '').trim();
@@ -103,6 +146,10 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     const where: Prisma.ConversaWhatsWhereInput = {};
     if (busca) where.OR = [{ nome: { contains: busca } }, { celular: { contains: busca.replace(/\D/g, '') || busca } }];
     if (q.naoLidas === '1') where.naoLidas = { gt: 0 };
+    // Separa atendimentos (1:1) de grupos. Default = só diretos, para os grupos
+    // que o operador entra pelo celular não poluírem a lista de atendimento.
+    if (q.tipo === 'grupos') where.jid = { endsWith: '@g.us' };
+    else if (q.tipo !== 'todos') where.jid = { not: { endsWith: '@g.us' } };
 
     const [total, conversas] = await Promise.all([
       prisma.conversaWhats.count({ where }),
@@ -213,18 +260,29 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     if (buffer.length > TETO_ENVIO) throw conflito('Arquivo muito grande (máx. 16 MB)');
     const tipo = tipoMidia(mime);
     let mimeFinal = mime;
-    // Áudio: converte para ogg/opus (o WhatsApp não toca webm do navegador).
+    let seconds: number | undefined;
+    let waveform: Uint8Array | undefined;
+    // Áudio: converte para ogg/opus (o WhatsApp não toca webm do navegador) e
+    // calcula duração + waveform (sem eles a nota de voz não baixa no celular).
     if (tipo === 'AUDIO') {
       try {
         buffer = await converterOggOpus(buffer);
         mimeFinal = 'audio/ogg; codecs=opus';
       } catch (e) {
+        // NÃO enviar o áudio cru: sairia como mídia quebrada. Falha explícita.
         req.log.error({ e }, 'falha ao converter áudio');
+        throw conflito('Não foi possível processar o áudio para envio.');
+      }
+      try {
+        ({ seconds, waveform } = await analisarVoz(buffer));
+      } catch (e) {
+        // Sem waveform o envio ainda vai, mas registramos para investigar.
+        req.log.warn({ e }, 'falha ao calcular duração/waveform do áudio');
       }
     }
     // Legenda assinada com o nome do operador (mensagem manual).
     const cap = caption?.trim() ? assinar(await nomeOperador(req), caption.trim()) : caption;
-    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap, ptt });
+    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap, ptt, seconds, waveform });
     const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap }, waId);
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
@@ -236,7 +294,12 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
 
   // Total de mensagens não lidas (badge no menu do backoffice).
   app.get('/api/admin/whatsapp/nao-lidas', async () => {
-    const r = await prisma.conversaWhats.aggregate({ _sum: { naoLidas: true } });
+    // Badge do menu conta só atendimentos (1:1); grupos têm aba própria e não
+    // devem inflar o contador com o volume alto de mensagens de grupo.
+    const r = await prisma.conversaWhats.aggregate({
+      _sum: { naoLidas: true },
+      where: { jid: { not: { endsWith: '@g.us' } } },
+    });
     return { total: r._sum.naoLidas ?? 0 };
   });
 
