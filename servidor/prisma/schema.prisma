@@ -1087,6 +1087,47 @@ model LogEmail {
 /// Conversa de WhatsApp (1:1) espelhada no backoffice — "WhatsApp Web" do
 /// Carteira CAC. Uma linha por JID. O histórico é guardado daqui pra frente
 /// (o Baileys não baixa o histórico antigo do celular).
+/// Campanha de outreach para lista consentida: 3 mensagens configuráveis, drip
+/// lento (1 msg1 por intervalo). msg2 dispara quando a pessoa responde; msg3
+/// quando confirma. Para sozinha em quem não responde ou diz não/sair.
+model Campanha {
+  id            String         @id @default(cuid())
+  nome          String?
+  msg1          String         @db.Text
+  msg2          String         @db.Text
+  msg3          String         @db.Text
+  intervaloMin  Int            @default(10)
+  /// RASCUNHO | ATIVA | PAUSADA | CONCLUIDA
+  status        String         @default("RASCUNHO")
+  ultimoEnvioEm DateTime?
+  criadoEm      DateTime       @default(now())
+  atualizadoEm  DateTime       @updatedAt
+  alvos         CampanhaAlvo[]
+
+  @@map("campanhas")
+}
+
+model CampanhaAlvo {
+  id            String    @id @default(cuid())
+  campanhaId    String
+  /// Número canônico (55DDD9XXXXXXXX).
+  numero        String
+  nome          String?
+  jid           String?
+  /// PENDENTE | ENVIADA1 | ENVIADA2 | CONCLUIDO | ENCERRADO | ERRO
+  etapa         String    @default("PENDENTE")
+  motivo        String?
+  ultimoEnvioEm DateTime?
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @updatedAt
+  campanha      Campanha  @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+
+  @@unique([campanhaId, numero])
+  @@index([campanhaId])
+  @@index([etapa])
+  @@map("campanha_alvos")
+}
+
 /// Grupos-alvo de "growth": links de convite que o número do Atendimento pode
 /// entrar/sair pelo backoffice. Não confundir com ConversaWhats (a conversa em
 /// si; esta tabela é a lista de alvos e o estado de participação).

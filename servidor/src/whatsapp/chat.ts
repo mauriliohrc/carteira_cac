@@ -10,6 +10,7 @@ import { prisma } from '../db/cliente.js';
 import type { ConversaWhats, MensagemWhats } from '@prisma/client';
 import { emitirEventoChat } from './barramento.js';
 import { obterSock, ehEcoDeEnvioProprio } from './cliente.js';
+import { aoResponderCampanha } from './campanha.js';
 
 /**
  * Espelhamento das conversas de WhatsApp para o backoffice (o "WhatsApp Web" do
@@ -373,6 +374,11 @@ async function processarMensagem(
     void talvezAtualizarFoto(conversa);
     if (grupo) void talvezAtualizarNomeGrupo(conversa);
     else void talvezVincularUsuario(conversa);
+
+    // Resposta 1:1 de texto de um contato: avança o funil de campanha (se houver).
+    if (!opts.historico && !fromMe && !grupo && conteudo.tipo === 'TEXTO' && conversa.celular) {
+      void aoResponderCampanha(conversa.celular, conteudo.texto ?? '');
+    }
   } catch (e) {
     // Nunca derrubar o socket por causa do espelhamento de chat.
     console.error('[chat] erro ao processar mensagem recebida', e);

@@ -34,7 +34,7 @@ function Growth() {
   const [lote, setLote] = useState('');
   const [enviandoLote, setEnviandoLote] = useState(false);
   const [mostrarLote, setMostrarLote] = useState(false);
-  const [aba, setAba] = useState<'grupos' | 'leads'>('grupos');
+  const [aba, setAba] = useState<'grupos' | 'leads' | 'campanhas'>('grupos');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -154,6 +154,9 @@ function Growth() {
         <button className={`gr-aba${aba === 'leads' ? ' on' : ''}`} onClick={() => setAba('leads')}>
           Leads
         </button>
+        <button className={`gr-aba${aba === 'campanhas' ? ' on' : ''}`} onClick={() => setAba('campanhas')}>
+          Campanhas
+        </button>
       </div>
 
       {aba === 'grupos' && (
@@ -267,6 +270,7 @@ function Growth() {
         </>
       )}
       {aba === 'leads' && <Leads conectado={conectado} />}
+      {aba === 'campanhas' && <Campanhas conectado={conectado} />}
     </div>
   );
 }
@@ -423,6 +427,204 @@ function Leads({ conectado }: { conectado: boolean }) {
   );
 }
 
+interface ContagensCamp {
+  total: number;
+  pendente: number;
+  enviada1: number;
+  enviada2: number;
+  concluido: number;
+  encerrado: number;
+  erro: number;
+}
+interface Campanha {
+  id: string;
+  nome: string | null;
+  intervaloMin: number;
+  status: string;
+  ultimoEnvioEm: string | null;
+  criadoEm: string;
+  contagens: ContagensCamp;
+}
+
+function Campanhas({ conectado }: { conectado: boolean }) {
+  const [lista, setLista] = useState<Campanha[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [criando, setCriando] = useState(false);
+  const [acaoId, setAcaoId] = useState<string | null>(null);
+  const [nome, setNome] = useState('');
+  const [msg1, setMsg1] = useState('');
+  const [msg2, setMsg2] = useState('');
+  const [msg3, setMsg3] = useState('');
+  const [intervalo, setIntervalo] = useState(10);
+  const [segmento, setSegmento] = useState('com-numero');
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const r = await api<{ campanhas: Campanha[] }>('/api/admin/whatsapp/growth/campanhas');
+      setLista(r.campanhas);
+    } catch {
+      /* ignore */
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function criar(e: React.FormEvent) {
+    e.preventDefault();
+    if (criando) return;
+    if (!msg1.trim() || !msg2.trim() || !msg3.trim()) {
+      alert('Preencha as 3 mensagens.');
+      return;
+    }
+    setCriando(true);
+    try {
+      await api('/api/admin/whatsapp/growth/campanhas', {
+        metodo: 'POST',
+        corpo: { nome, msg1, msg2, msg3, intervaloMin: intervalo, segmento },
+      });
+      setNome('');
+      setMsg1('');
+      setMsg2('');
+      setMsg3('');
+      await carregar();
+      alert('Campanha criada como rascunho. Revise e clique em Ativar para começar o envio.');
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao criar a campanha');
+    } finally {
+      setCriando(false);
+    }
+  }
+
+  async function mudarStatus(id: string, status: string) {
+    setAcaoId(id);
+    try {
+      await api(`/api/admin/whatsapp/growth/campanhas/${id}/status`, { metodo: 'POST', corpo: { status } });
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao mudar status');
+    } finally {
+      setAcaoId(null);
+    }
+  }
+
+  async function excluir(id: string) {
+    if (!window.confirm('Excluir esta campanha? (não desfaz os envios já feitos)')) return;
+    setAcaoId(id);
+    try {
+      await api(`/api/admin/whatsapp/growth/campanhas/${id}`, { metodo: 'DELETE' });
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao excluir');
+    } finally {
+      setAcaoId(null);
+    }
+  }
+
+  return (
+    <div>
+      <div className="gr-nota">
+        Campanha de 3 mensagens para <strong>lista consentida</strong>: a msg 1 sai em gotejamento (1 a cada X min);
+        quando a pessoa responde, vai a msg 2; se ela confirmar, a msg 3 (o link). Para sozinha em quem não responde ou
+        diz “não/sair”.
+      </div>
+
+      <form className="gr-camp-form" onSubmit={criar}>
+        <input placeholder="Nome da campanha (opcional)" value={nome} onChange={(e) => setNome(e.target.value)} />
+        <textarea placeholder="Mensagem 1 — a abertura" rows={2} value={msg1} onChange={(e) => setMsg1(e.target.value)} />
+        <textarea
+          placeholder="Mensagem 2 — enviada quando a pessoa responder"
+          rows={3}
+          value={msg2}
+          onChange={(e) => setMsg2(e.target.value)}
+        />
+        <textarea
+          placeholder="Mensagem 3 — enviada quando confirmar (ex.: o link)"
+          rows={2}
+          value={msg3}
+          onChange={(e) => setMsg3(e.target.value)}
+        />
+        <div className="gr-camp-linha">
+          <label>
+            Intervalo (min)
+            <input
+              type="number"
+              min={1}
+              value={intervalo}
+              onChange={(e) => setIntervalo(Math.max(1, Number(e.target.value) || 10))}
+            />
+          </label>
+          <label>
+            Público
+            <select value={segmento} onChange={(e) => setSegmento(e.target.value)}>
+              <option value="com-numero">Todos os leads com número</option>
+              <option value="nao-convertidos">Só não-clientes</option>
+              <option value="convertidos">Só clientes</option>
+            </select>
+          </label>
+          <button className="gr-btn primario" disabled={criando}>
+            {criando ? 'Criando…' : 'Criar campanha'}
+          </button>
+        </div>
+      </form>
+
+      {carregando ? (
+        <div className="gr-vazio">Carregando…</div>
+      ) : lista.length === 0 ? (
+        <div className="gr-vazio">Nenhuma campanha ainda. Crie uma acima.</div>
+      ) : (
+        <div className="gr-camp-lista">
+          {lista.map((c) => (
+            <div key={c.id} className="gr-camp-card">
+              <div className="gr-camp-topo">
+                <div>
+                  <div className="gr-nome">{c.nome || 'Campanha sem nome'}</div>
+                  <div className="gr-link">
+                    intervalo {c.intervaloMin} min · {c.contagens.total} alvos
+                  </div>
+                </div>
+                <span className={`gr-badge ${c.status === 'ATIVA' ? 'on' : c.status === 'CONCLUIDA' ? 'conv' : 'off'}`}>
+                  {c.status}
+                </span>
+              </div>
+              <div className="gr-camp-metricas">
+                <span>⏳ {c.contagens.pendente} pendentes</span>
+                <span>➊ {c.contagens.enviada1} abordados</span>
+                <span>➋ {c.contagens.enviada2} responderam</span>
+                <span>✅ {c.contagens.concluido} com link</span>
+                <span>⛔ {c.contagens.encerrado} encerrados</span>
+                {c.contagens.erro > 0 && <span>⚠ {c.contagens.erro} erro</span>}
+              </div>
+              <div className="gr-camp-acoes">
+                {c.status === 'ATIVA' ? (
+                  <button className="gr-btn" disabled={acaoId === c.id} onClick={() => mudarStatus(c.id, 'PAUSADA')}>
+                    Pausar
+                  </button>
+                ) : c.status !== 'CONCLUIDA' ? (
+                  <button
+                    className="gr-btn primario"
+                    disabled={acaoId === c.id || !conectado}
+                    onClick={() => mudarStatus(c.id, 'ATIVA')}
+                  >
+                    Ativar
+                  </button>
+                ) : null}
+                <button className="gr-btn" disabled={acaoId === c.id} onClick={() => excluir(c.id)}>
+                  Excluir
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const CSS = `
 .gr-wrap{max-width:980px;margin:0 auto;padding:4px 0 40px}
 .gr-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
@@ -439,6 +641,17 @@ const CSS = `
 .gr-aba:hover{color:var(--texto)}
 .gr-aba.on{color:var(--texto);border-bottom-color:var(--acento)}
 .gr-leads-acoes{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.gr-camp-form{display:flex;flex-direction:column;gap:8px;border:1px solid var(--borda);border-radius:12px;padding:16px;margin-bottom:18px}
+.gr-camp-form input,.gr-camp-form textarea,.gr-camp-form select{padding:9px 12px;border-radius:8px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px;resize:vertical}
+.gr-camp-linha{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.gr-camp-linha label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--texto-suave)}
+.gr-camp-linha input{width:90px}
+.gr-camp-linha .gr-btn{margin-left:auto}
+.gr-camp-lista{display:flex;flex-direction:column;gap:12px}
+.gr-camp-card{border:1px solid var(--borda);border-radius:12px;padding:14px 16px}
+.gr-camp-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+.gr-camp-metricas{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--texto-suave);margin-bottom:12px}
+.gr-camp-acoes{display:flex;gap:8px}
 .gr-add{display:flex;gap:8px;margin-bottom:14px}
 .gr-add input{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
 .gr-add button{padding:10px 18px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
