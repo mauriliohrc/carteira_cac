@@ -11,8 +11,37 @@ import {
   sairGrupo,
   infoGrupo,
   gruposParticipando,
+  participantesGrupo,
+  salvarContatoLead,
 } from '../whatsapp/cliente.js';
-import type { GrupoGrowth } from '@prisma/client';
+import type { GrupoGrowth, LeadGrupo } from '@prisma/client';
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Monta o nome da agenda: "NOME - LEAD - CARTEIRA CAC" ou "LEAD NN - CARTEIRA CAC". */
+function nomeLeadAgenda(nome: string | null, ordem: number): string {
+  const base = (nome ?? '').trim();
+  if (base) {
+    const n = base.length > 20 ? base.slice(0, 20).trim() : base;
+    return `${n} - LEAD - CARTEIRA CAC`;
+  }
+  return `LEAD ${String(ordem).padStart(2, '0')} - CARTEIRA CAC`;
+}
+
+function leadDTO(l: LeadGrupo) {
+  return {
+    id: l.id,
+    numero: l.numero,
+    nome: l.nome,
+    grupoNome: l.grupoNome,
+    salvoAgenda: l.salvoAgenda,
+    nomeAgenda: l.nomeAgenda ?? nomeLeadAgenda(l.nome, l.ordem),
+  };
+}
+
+// Gravação na agenda é throttle forte (escrita na conta = risco de bloqueio).
+const SALVAR_AGENDA_MAX = 20; // teto por chamada
+const DELAY_SALVAR_MS = 3000; // ~3s entre cada gravação
 
 /**
  * "Growth": lista de grupos-alvo de WhatsApp que o número do Atendimento pode
@@ -180,5 +209,89 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     await prisma.grupoGrowth.delete({ where: { id } }).catch(() => {});
     return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- LEADS
+
+  // Captura os participantes de TODOS os grupos em que estamos (só coleta no
+  // banco — NÃO grava na agenda aqui). Dedupe por jid do participante.
+  app.post('/api/admin/whatsapp/growth/leads/capturar', async () => {
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const grupos = await prisma.grupoGrowth.findMany({ where: { dentro: true, NOT: { jid: null } } });
+    if (!grupos.length) throw conflito('Entre em algum grupo primeiro (nenhum grupo marcado como "dentro").');
+
+    const existentes = new Set((await prisma.leadGrupo.findMany({ select: { jid: true } })).map((x) => x.jid));
+    const agg = await prisma.leadGrupo.aggregate({ _max: { ordem: true } });
+    let ordem = agg._max.ordem ?? 0;
+    let novos = 0;
+    let vistos = 0;
+
+    for (const g of grupos) {
+      let participantes;
+      try {
+        participantes = await participantesGrupo(g.jid as string);
+      } catch {
+        continue; // um grupo que falhe não derruba a captura dos outros
+      }
+      for (const p of participantes) {
+        vistos++;
+        if (existentes.has(p.jid)) continue;
+        existentes.add(p.jid);
+        ordem++;
+        await prisma.leadGrupo.create({
+          data: { jid: p.jid, numero: p.numero, nome: p.nome, ordem, grupoCodigo: g.codigo, grupoNome: g.nome },
+        });
+        novos++;
+      }
+    }
+    const total = await prisma.leadGrupo.count();
+    return { ok: true, novos, vistos, total, grupos: grupos.length };
+  });
+
+  // Lista os leads coletados.
+  app.get('/api/admin/whatsapp/growth/leads', async (req) => {
+    const q = req.query as { pagina?: string; limite?: string };
+    const pagina = Math.max(1, Number(q.pagina) || 1);
+    const limite = Math.min(300, Math.max(1, Number(q.limite) || 150));
+    const [total, salvos, semNumero, leads] = await Promise.all([
+      prisma.leadGrupo.count(),
+      prisma.leadGrupo.count({ where: { salvoAgenda: true } }),
+      prisma.leadGrupo.count({ where: { numero: null } }),
+      prisma.leadGrupo.findMany({ orderBy: { ordem: 'asc' }, skip: (pagina - 1) * limite, take: limite }),
+    ]);
+    return {
+      leads: leads.map(leadDTO),
+      total,
+      salvos,
+      semNumero,
+      pagina,
+      totalPaginas: Math.max(1, Math.ceil(total / limite)),
+      conectado: estaConectado(),
+    };
+  });
+
+  // Grava os próximos N leads (com número, ainda não salvos) na agenda do
+  // WhatsApp, DEVAGAR (~3s entre cada) e com teto por chamada — escrita na conta
+  // é o que mais arrisca bloqueio, então o ritmo é proposital.
+  app.post('/api/admin/whatsapp/growth/leads/salvar-agenda', async (req) => {
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const { limite } = (req.body ?? {}) as { limite?: number };
+    const n = Math.min(SALVAR_AGENDA_MAX, Math.max(1, Number(limite) || 10));
+    const pendentes = await prisma.leadGrupo.findMany({
+      where: { salvoAgenda: false, NOT: { numero: null } },
+      orderBy: { ordem: 'asc' },
+      take: n,
+    });
+    let salvos = 0;
+    for (let i = 0; i < pendentes.length; i++) {
+      const l = pendentes[i];
+      const nomeAgenda = nomeLeadAgenda(l.nome, l.ordem);
+      const ok = await salvarContatoLead(l.numero as string, nomeAgenda);
+      await prisma.leadGrupo.update({ where: { id: l.id }, data: { salvoAgenda: ok, nomeAgenda } });
+      if (ok) salvos++;
+      if (i < pendentes.length - 1) await delay(DELAY_SALVAR_MS);
+    }
+    const restantes = await prisma.leadGrupo.count({ where: { salvoAgenda: false, NOT: { numero: null } } });
+    return { ok: true, salvos, tentados: pendentes.length, restantes };
   });
 }

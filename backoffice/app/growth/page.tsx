@@ -34,6 +34,7 @@ function Growth() {
   const [lote, setLote] = useState('');
   const [enviandoLote, setEnviandoLote] = useState(false);
   const [mostrarLote, setMostrarLote] = useState(false);
+  const [aba, setAba] = useState<'grupos' | 'leads'>('grupos');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -146,6 +147,17 @@ function Growth() {
         </div>
       </header>
 
+      <div className="gr-abas">
+        <button className={`gr-aba${aba === 'grupos' ? ' on' : ''}`} onClick={() => setAba('grupos')}>
+          Grupos
+        </button>
+        <button className={`gr-aba${aba === 'leads' ? ' on' : ''}`} onClick={() => setAba('leads')}>
+          Leads
+        </button>
+      </div>
+
+      {aba === 'grupos' && (
+        <>
       <form className="gr-add" onSubmit={adicionar}>
         <input
           value={link}
@@ -252,6 +264,134 @@ function Growth() {
           </table>
         </div>
       )}
+        </>
+      )}
+      {aba === 'leads' && <Leads conectado={conectado} />}
+    </div>
+  );
+}
+
+interface Lead {
+  id: string;
+  numero: string | null;
+  nome: string | null;
+  grupoNome: string | null;
+  salvoAgenda: boolean;
+  nomeAgenda: string;
+}
+
+function Leads({ conectado }: { conectado: boolean }) {
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [info, setInfo] = useState({ total: 0, salvos: 0, semNumero: 0 });
+  const [carregando, setCarregando] = useState(true);
+  const [capturando, setCapturando] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const r = await api<{ leads: Lead[]; total: number; salvos: number; semNumero: number }>(
+        '/api/admin/whatsapp/growth/leads?limite=300'
+      );
+      setLeads(r.leads);
+      setInfo({ total: r.total, salvos: r.salvos, semNumero: r.semNumero });
+    } catch {
+      /* ignore */
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function capturar() {
+    if (capturando) return;
+    setCapturando(true);
+    try {
+      const r = await api<{ novos: number; grupos: number; total: number }>(
+        '/api/admin/whatsapp/growth/leads/capturar',
+        { metodo: 'POST' }
+      );
+      alert(`${r.novos} novo(s) lead(s) de ${r.grupos} grupo(s). Total agora: ${r.total}.`);
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao capturar contatos');
+    } finally {
+      setCapturando(false);
+    }
+  }
+
+  async function salvarAgenda() {
+    if (salvando) return;
+    setSalvando(true);
+    try {
+      const r = await api<{ salvos: number; tentados: number; restantes: number }>(
+        '/api/admin/whatsapp/growth/leads/salvar-agenda',
+        { metodo: 'POST', corpo: { limite: 10 } }
+      );
+      alert(`${r.salvos}/${r.tentados} salvos na agenda. Faltam ${r.restantes} com número.`);
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao salvar na agenda');
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div>
+      <div className="gr-nota">
+        Captura os participantes dos grupos em que você está e guarda como lead. Gravar na agenda vai <strong>devagar</strong>{' '}
+        (~3s cada, 10 por vez) de propósito — escrita na conta é o que mais arrisca bloqueio. Participantes com privacidade
+        (LID) entram sem número e não vão pra agenda.
+      </div>
+      <div className="gr-leads-acoes">
+        <button className="gr-btn primario" disabled={!conectado || capturando} onClick={capturar}>
+          {capturando ? 'Capturando…' : 'Capturar contatos dos grupos'}
+        </button>
+        <button className="gr-btn" disabled={!conectado || salvando} onClick={salvarAgenda}>
+          {salvando ? 'Salvando…' : 'Salvar próximos 10 na agenda'}
+        </button>
+        <span className="gr-contagem">
+          {info.total} leads · {info.salvos} na agenda · {info.semNumero} sem número
+        </span>
+      </div>
+      {carregando ? (
+        <div className="gr-vazio">Carregando…</div>
+      ) : leads.length === 0 ? (
+        <div className="gr-vazio">Nenhum lead ainda. Clique em “Capturar contatos dos grupos”.</div>
+      ) : (
+        <div className="gr-tabela-rolagem">
+          <table className="gr-tabela">
+            <thead>
+              <tr>
+                <th>Nome na agenda</th>
+                <th>Número</th>
+                <th>Grupo</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leads.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <div className="gr-nome">{l.nomeAgenda}</div>
+                  </td>
+                  <td>{l.numero ? `+${l.numero}` : <span className="gr-link">sem número (privado)</span>}</td>
+                  <td>{l.grupoNome || '—'}</td>
+                  <td>
+                    <span className={`gr-badge ${l.salvoAgenda ? 'on' : 'off'}`}>
+                      {l.salvoAgenda ? 'Na agenda' : 'Pendente'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -267,6 +407,11 @@ const CSS = `
 .gr-pill[data-on="true"]{color:#16a34a;border-color:rgba(22,163,74,.35)}
 .gr-pill[data-on="true"] .gr-dot{background:#16a34a}
 .gr-contagem{font-size:12px;color:var(--texto-suave)}
+.gr-abas{display:flex;gap:4px;border-bottom:1px solid var(--borda);margin-bottom:16px}
+.gr-aba{padding:8px 16px;border:none;background:transparent;color:var(--texto-suave);font:inherit;font-size:14px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.gr-aba:hover{color:var(--texto)}
+.gr-aba.on{color:var(--texto);border-bottom-color:var(--acento)}
+.gr-leads-acoes{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 .gr-add{display:flex;gap:8px;margin-bottom:14px}
 .gr-add input{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
 .gr-add button{padding:10px 18px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:14px;cursor:pointer}

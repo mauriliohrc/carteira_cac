@@ -427,6 +427,43 @@ export async function infoGrupo(jid: string): Promise<{ nome: string | null; mem
   }
 }
 
+export interface ParticipanteLead {
+  jid: string; // id do participante (lid ou pn) — chave de dedupe
+  numero: string | null; // dígitos, quando resolvível (phoneNumber/pn)
+  nome: string | null; // notify/name/verifiedName, quando houver
+}
+
+/** Lista os participantes de um grupo com número/nome resolvíveis (best-effort). */
+export async function participantesGrupo(jid: string): Promise<ParticipanteLead[]> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  const meta = await sock.groupMetadata(jid);
+  const out: ParticipanteLead[] = [];
+  for (const p of meta?.participants ?? []) {
+    const pnJid = p.phoneNumber ?? (p.id.endsWith('@s.whatsapp.net') ? p.id : null);
+    const numero = pnJid ? pnJid.split('@')[0].replace(/\D/g, '') : null;
+    const nome = (p.notify ?? p.name ?? p.verifiedName ?? '').trim() || null;
+    out.push({ jid: p.id, numero, nome });
+  }
+  return out;
+}
+
+/** Grava (ou edita) um contato na agenda com o nome EXATO informado. */
+export async function salvarContatoLead(numero: string, nomeAgenda: string): Promise<boolean> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  const jid = `${numero.replace(/\D/g, '')}@s.whatsapp.net`;
+  try {
+    await sock.addOrEditContact(jid, {
+      fullName: nomeAgenda,
+      firstName: primeiroNome(nomeAgenda),
+      saveOnPrimaryAddressbook: true,
+    });
+    contatosConhecidos.add(jid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pede ao WhatsApp mensagens MAIS ANTIGAS de uma conversa (on-demand). O
  * resultado chega pelo evento messaging-history.set e é importado. `oldestTs`

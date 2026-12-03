@@ -1110,6 +1110,32 @@ model GrupoGrowth {
   @@map("grupos_growth")
 }
 
+/// Leads capturados dos participantes dos grupos de WhatsApp (aba Growth › Leads).
+/// Só coleta + (opcional) gravação na agenda como "NOME - LEAD - CARTEIRA CAC".
+model LeadGrupo {
+  id           String   @id @default(cuid())
+  /// JID do participante (lid ou pn) — chave de dedupe.
+  jid          String   @unique
+  /// Número só com dígitos, quando resolvível (null se só LID/privado).
+  numero       String?
+  /// Nome conhecido do contato (notify/name), quando houver.
+  nome         String?
+  /// Nome efetivamente gravado na agenda (ou a gravar).
+  nomeAgenda   String?
+  /// Ordem sequencial global (para rótulo "LEAD NN" quando não há nome).
+  ordem        Int      @default(0)
+  /// Grupo de origem.
+  grupoCodigo  String?
+  grupoNome    String?
+  /// Já gravado na agenda do WhatsApp?
+  salvoAgenda  Boolean  @default(false)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([salvoAgenda])
+  @@map("leads_grupo")
+}
+
 model ConversaWhats {
   id               String    @id @default(cuid())
   /// JID do contato no WhatsApp (ex.: 5511999999999@s.whatsapp.net). Único.
