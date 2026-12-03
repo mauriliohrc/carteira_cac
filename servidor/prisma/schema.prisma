@@ -1129,10 +1129,15 @@ model LeadGrupo {
   grupoNome    String?
   /// Já gravado na agenda do WhatsApp?
   salvoAgenda  Boolean  @default(false)
+  /// O número virou usuário do app (casado pelo celular).
+  convertido   Boolean  @default(false)
+  /// Usuário do app correspondente, quando convertido.
+  usuarioId    String?
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
 
   @@index([salvoAgenda])
+  @@index([convertido])
   @@map("leads_grupo")
 }
 

@@ -18,14 +18,26 @@ import type { GrupoGrowth, LeadGrupo } from '@prisma/client';
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Monta o nome da agenda: "NOME - LEAD - CARTEIRA CAC" ou "LEAD NN - CARTEIRA CAC". */
+function trunc20(s: string | null): string {
+  const t = (s ?? '').trim();
+  return t.length > 20 ? t.slice(0, 20).trim() : t;
+}
+
+/** Nome na agenda de um lead ainda NÃO convertido. */
 function nomeLeadAgenda(nome: string | null, ordem: number): string {
-  const base = (nome ?? '').trim();
-  if (base) {
-    const n = base.length > 20 ? base.slice(0, 20).trim() : base;
-    return `${n} - LEAD - CARTEIRA CAC`;
-  }
-  return `LEAD ${String(ordem).padStart(2, '0')} - CARTEIRA CAC`;
+  const b = trunc20(nome);
+  return b ? `${b} - LEAD - CARTEIRA CAC` : `LEAD ${String(ordem).padStart(2, '0')} - CARTEIRA CAC`;
+}
+
+/** Nome na agenda de um lead JÁ convertido (virou usuário do app). */
+function nomeClienteAgenda(nome: string | null, ordem: number): string {
+  const b = trunc20(nome);
+  return b ? `${b} - CLIENTE CAC` : `CLIENTE ${String(ordem).padStart(2, '0')} - CAC`;
+}
+
+/** Rótulo conforme o estado — cliente tem prioridade sobre lead. */
+function rotuloAgenda(l: Pick<LeadGrupo, 'nome' | 'ordem' | 'convertido'>): string {
+  return l.convertido ? nomeClienteAgenda(l.nome, l.ordem) : nomeLeadAgenda(l.nome, l.ordem);
 }
 
 function leadDTO(l: LeadGrupo) {
@@ -35,8 +47,23 @@ function leadDTO(l: LeadGrupo) {
     nome: l.nome,
     grupoNome: l.grupoNome,
     salvoAgenda: l.salvoAgenda,
-    nomeAgenda: l.nomeAgenda ?? nomeLeadAgenda(l.nome, l.ordem),
+    convertido: l.convertido,
+    usuarioId: l.usuarioId,
+    nomeAgenda: l.nomeAgenda ?? rotuloAgenda(l),
   };
+}
+
+/** Acha o usuário do app por número (mesma normalização BR do 9º dígito). */
+async function acharUsuarioPorNumero(numero: string): Promise<{ id: string; nome: string | null } | null> {
+  const dig = numero.replace(/\D/g, '');
+  const sem55 = dig.startsWith('55') ? dig.slice(2) : dig;
+  const cands = new Set<string>([dig, sem55]);
+  if (sem55.length === 10) cands.add(`${sem55.slice(0, 2)}9${sem55.slice(2)}`);
+  if (sem55.length === 11 && sem55[2] === '9') cands.add(sem55.slice(0, 2) + sem55.slice(3));
+  return prisma.usuarioApp.findFirst({
+    where: { OR: [...cands].map((c) => ({ celular: c })) },
+    select: { id: true, nome: true },
+  });
 }
 
 // Gravação na agenda é throttle forte (escrita na conta = risco de bloqueio).
@@ -285,7 +312,7 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     let salvos = 0;
     for (let i = 0; i < pendentes.length; i++) {
       const l = pendentes[i];
-      const nomeAgenda = nomeLeadAgenda(l.nome, l.ordem);
+      const nomeAgenda = rotuloAgenda(l);
       const ok = await salvarContatoLead(l.numero as string, nomeAgenda);
       await prisma.leadGrupo.update({ where: { id: l.id }, data: { salvoAgenda: ok, nomeAgenda } });
       if (ok) salvos++;
@@ -293,5 +320,34 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     }
     const restantes = await prisma.leadGrupo.count({ where: { salvoAgenda: false, NOT: { numero: null } } });
     return { ok: true, salvos, tentados: pendentes.length, restantes };
+  });
+
+  // Cruza leads (com número, ainda não convertidos) com usuários do app. Marca
+  // convertido + usuarioId; se o contato já estava salvo na agenda, regrava o
+  // rótulo como CLIENTE (throttle leve). Pega quem já era cliente e quem
+  // converteu depois de virar lead.
+  app.post('/api/admin/whatsapp/growth/leads/sincronizar-conversoes', async () => {
+    const leads = await prisma.leadGrupo.findMany({ where: { convertido: false, NOT: { numero: null } } });
+    const conectado = estaConectado();
+    let convertidos = 0;
+    let regravados = 0;
+    for (const l of leads) {
+      const user = await acharUsuarioPorNumero(l.numero as string);
+      if (!user) continue;
+      convertidos++;
+      const nome = l.nome ?? user.nome ?? null;
+      const nomeAgenda = nomeClienteAgenda(nome, l.ordem);
+      await prisma.leadGrupo.update({
+        where: { id: l.id },
+        data: { convertido: true, usuarioId: user.id, nome, nomeAgenda },
+      });
+      // Regrava como CLIENTE só se já era contato salvo (relabel barato).
+      if (conectado && l.salvoAgenda) {
+        const ok = await salvarContatoLead(l.numero as string, nomeAgenda);
+        if (ok) regravados++;
+        await delay(DELAY_SALVAR_MS);
+      }
+    }
+    return { ok: true, convertidos, regravados, analisados: leads.length };
   });
 }

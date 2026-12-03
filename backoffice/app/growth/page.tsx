@@ -277,6 +277,8 @@ interface Lead {
   nome: string | null;
   grupoNome: string | null;
   salvoAgenda: boolean;
+  convertido: boolean;
+  usuarioId: string | null;
   nomeAgenda: string;
 }
 
@@ -286,6 +288,7 @@ function Leads({ conectado }: { conectado: boolean }) {
   const [carregando, setCarregando] = useState(true);
   const [capturando, setCapturando] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [sincronizando, setSincronizando] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -340,6 +343,23 @@ function Leads({ conectado }: { conectado: boolean }) {
     }
   }
 
+  async function sincronizar() {
+    if (sincronizando) return;
+    setSincronizando(true);
+    try {
+      const r = await api<{ convertidos: number; regravados: number; analisados: number }>(
+        '/api/admin/whatsapp/growth/leads/sincronizar-conversoes',
+        { metodo: 'POST' }
+      );
+      alert(`${r.convertidos} lead(s) convertido(s) em cliente (de ${r.analisados} analisados). ${r.regravados} contato(s) regravado(s) como CLIENTE.`);
+      await carregar();
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao sincronizar conversões');
+    } finally {
+      setSincronizando(false);
+    }
+  }
+
   return (
     <div>
       <div className="gr-nota">
@@ -353,6 +373,9 @@ function Leads({ conectado }: { conectado: boolean }) {
         </button>
         <button className="gr-btn" disabled={!conectado || salvando} onClick={salvarAgenda}>
           {salvando ? 'Salvando…' : 'Salvar próximos 10 na agenda'}
+        </button>
+        <button className="gr-btn" disabled={sincronizando} onClick={sincronizar}>
+          {sincronizando ? 'Sincronizando…' : 'Sincronizar conversões'}
         </button>
         <span className="gr-contagem">
           {info.total} leads · {info.salvos} na agenda · {info.semNumero} sem número
@@ -382,9 +405,13 @@ function Leads({ conectado }: { conectado: boolean }) {
                   <td>{l.numero ? `+${l.numero}` : <span className="gr-link">sem número (privado)</span>}</td>
                   <td>{l.grupoNome || '—'}</td>
                   <td>
-                    <span className={`gr-badge ${l.salvoAgenda ? 'on' : 'off'}`}>
-                      {l.salvoAgenda ? 'Na agenda' : 'Pendente'}
-                    </span>
+                    {l.convertido ? (
+                      <span className="gr-badge conv">Convertido</span>
+                    ) : (
+                      <span className={`gr-badge ${l.salvoAgenda ? 'on' : 'off'}`}>
+                        {l.salvoAgenda ? 'Na agenda' : 'Pendente'}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -440,6 +467,7 @@ const CSS = `
 .gr-badge{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px}
 .gr-badge.on{background:rgba(22,163,74,.15);color:#16a34a}
 .gr-badge.off{background:var(--superficie-2,rgba(0,0,0,.06));color:var(--texto-suave)}
+.gr-badge.conv{background:rgba(59,130,246,.16);color:#3b82f6}
 .gr-btn{margin-left:6px;padding:6px 12px;border-radius:7px;border:1px solid var(--borda);background:transparent;color:var(--texto);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
 .gr-btn:hover:not(:disabled){background:var(--superficie-2,rgba(0,0,0,.05))}
 .gr-btn:disabled{opacity:.45;cursor:default}
