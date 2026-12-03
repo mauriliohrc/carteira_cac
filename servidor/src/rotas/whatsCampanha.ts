@@ -57,18 +57,29 @@ export async function rotasWhatsCampanha(app: FastifyInstance) {
       msg3?: string;
       intervaloMin?: number;
       segmento?: string;
+      leadIds?: string[];
     };
     const msg1 = (b.msg1 ?? '').trim();
     const msg2 = (b.msg2 ?? '').trim();
     const msg3 = (b.msg3 ?? '').trim();
     if (!msg1 || !msg2 || !msg3) throw conflito('Preencha as 3 mensagens.');
     const intervaloMin = Math.min(1440, Math.max(1, Number(b.intervaloMin) || 10));
-    const seg = b.segmento === 'convertidos' || b.segmento === 'nao-convertidos' ? b.segmento : 'com-numero';
 
-    const where: Prisma.LeadGrupoWhereInput = { NOT: { numero: null } };
-    if (seg === 'convertidos') where.convertido = true;
-    if (seg === 'nao-convertidos') where.convertido = false;
-    const leads = await prisma.leadGrupo.findMany({ where, select: { numero: true, nome: true } });
+    // Alvos: leads selecionados individualmente têm prioridade; senão, segmento.
+    let leads: { numero: string | null; nome: string | null }[];
+    if (Array.isArray(b.leadIds) && b.leadIds.length) {
+      const ids = b.leadIds.slice(0, 5000);
+      leads = await prisma.leadGrupo.findMany({
+        where: { id: { in: ids }, NOT: { numero: null } },
+        select: { numero: true, nome: true },
+      });
+    } else {
+      const seg = b.segmento === 'convertidos' || b.segmento === 'nao-convertidos' ? b.segmento : 'com-numero';
+      const where: Prisma.LeadGrupoWhereInput = { NOT: { numero: null } };
+      if (seg === 'convertidos') where.convertido = true;
+      if (seg === 'nao-convertidos') where.convertido = false;
+      leads = await prisma.leadGrupo.findMany({ where, select: { numero: true, nome: true } });
+    }
 
     const porNumero = new Map<string, string | null>();
     for (const l of leads) {

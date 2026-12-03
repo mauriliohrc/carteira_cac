@@ -35,6 +35,7 @@ function Growth() {
   const [enviandoLote, setEnviandoLote] = useState(false);
   const [mostrarLote, setMostrarLote] = useState(false);
   const [aba, setAba] = useState<'grupos' | 'leads' | 'campanhas'>('grupos');
+  const [leadsSel, setLeadsSel] = useState<Set<string>>(new Set());
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -269,8 +270,10 @@ function Growth() {
       )}
         </>
       )}
-      {aba === 'leads' && <Leads conectado={conectado} />}
-      {aba === 'campanhas' && <Campanhas conectado={conectado} />}
+      {aba === 'leads' && (
+        <Leads conectado={conectado} sel={leadsSel} setSel={setLeadsSel} onIrCampanhas={() => setAba('campanhas')} />
+      )}
+      {aba === 'campanhas' && <Campanhas conectado={conectado} selecionados={leadsSel} />}
     </div>
   );
 }
@@ -286,7 +289,17 @@ interface Lead {
   nomeAgenda: string;
 }
 
-function Leads({ conectado }: { conectado: boolean }) {
+function Leads({
+  conectado,
+  sel,
+  setSel,
+  onIrCampanhas,
+}: {
+  conectado: boolean;
+  sel: Set<string>;
+  setSel: React.Dispatch<React.SetStateAction<Set<string>>>;
+  onIrCampanhas: () => void;
+}) {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [info, setInfo] = useState({ total: 0, salvos: 0, semNumero: 0 });
   const [carregando, setCarregando] = useState(true);
@@ -364,6 +377,25 @@ function Leads({ conectado }: { conectado: boolean }) {
     }
   }
 
+  function toggle(id: string) {
+    setSel((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+  function toggleTodos() {
+    setSel((prev) => {
+      const ids = leads.map((l) => l.id);
+      const jaTodos = ids.length > 0 && ids.every((id) => prev.has(id));
+      const n = new Set(prev);
+      ids.forEach((id) => (jaTodos ? n.delete(id) : n.add(id)));
+      return n;
+    });
+  }
+  const todosMarcados = leads.length > 0 && leads.every((l) => sel.has(l.id));
+
   return (
     <div>
       <div className="gr-nota">
@@ -381,6 +413,11 @@ function Leads({ conectado }: { conectado: boolean }) {
         <button className="gr-btn" disabled={sincronizando} onClick={sincronizar}>
           {sincronizando ? 'Sincronizando…' : 'Sincronizar conversões'}
         </button>
+        {sel.size > 0 && (
+          <button className="gr-btn primario" onClick={onIrCampanhas}>
+            Criar campanha com {sel.size} selecionado(s) →
+          </button>
+        )}
         <span className="gr-contagem">
           {info.total} leads · {info.salvos} na agenda · {info.semNumero} sem número
         </span>
@@ -394,6 +431,9 @@ function Leads({ conectado }: { conectado: boolean }) {
           <table className="gr-tabela">
             <thead>
               <tr>
+                <th className="gr-check">
+                  <input type="checkbox" checked={todosMarcados} onChange={toggleTodos} aria-label="Selecionar todos" />
+                </th>
                 <th>Nome na agenda</th>
                 <th>Número</th>
                 <th>Grupo</th>
@@ -403,6 +443,9 @@ function Leads({ conectado }: { conectado: boolean }) {
             <tbody>
               {leads.map((l) => (
                 <tr key={l.id}>
+                  <td className="gr-check">
+                    <input type="checkbox" checked={sel.has(l.id)} onChange={() => toggle(l.id)} aria-label="Selecionar lead" />
+                  </td>
                   <td>
                     <div className="gr-nome">{l.nomeAgenda}</div>
                   </td>
@@ -446,7 +489,7 @@ interface Campanha {
   contagens: ContagensCamp;
 }
 
-function Campanhas({ conectado }: { conectado: boolean }) {
+function Campanhas({ conectado, selecionados }: { conectado: boolean; selecionados: Set<string> }) {
   const [lista, setLista] = useState<Campanha[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [criando, setCriando] = useState(false);
@@ -456,7 +499,7 @@ function Campanhas({ conectado }: { conectado: boolean }) {
   const [msg2, setMsg2] = useState('');
   const [msg3, setMsg3] = useState('');
   const [intervalo, setIntervalo] = useState(10);
-  const [segmento, setSegmento] = useState('com-numero');
+  const [segmento, setSegmento] = useState(selecionados.size > 0 ? 'selecionados' : 'com-numero');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -483,10 +526,11 @@ function Campanhas({ conectado }: { conectado: boolean }) {
     }
     setCriando(true);
     try {
-      await api('/api/admin/whatsapp/growth/campanhas', {
-        metodo: 'POST',
-        corpo: { nome, msg1, msg2, msg3, intervaloMin: intervalo, segmento },
-      });
+      const corpo =
+        segmento === 'selecionados'
+          ? { nome, msg1, msg2, msg3, intervaloMin: intervalo, leadIds: [...selecionados] }
+          : { nome, msg1, msg2, msg3, intervaloMin: intervalo, segmento };
+      await api('/api/admin/whatsapp/growth/campanhas', { metodo: 'POST', corpo });
       setNome('');
       setMsg1('');
       setMsg2('');
@@ -561,6 +605,9 @@ function Campanhas({ conectado }: { conectado: boolean }) {
           <label>
             Público
             <select value={segmento} onChange={(e) => setSegmento(e.target.value)}>
+              {selecionados.size > 0 && (
+                <option value="selecionados">Selecionados na aba Leads ({selecionados.size})</option>
+              )}
               <option value="com-numero">Todos os leads com número</option>
               <option value="nao-convertidos">Só não-clientes</option>
               <option value="convertidos">Só clientes</option>
@@ -652,6 +699,8 @@ const CSS = `
 .gr-camp-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
 .gr-camp-metricas{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--texto-suave);margin-bottom:12px}
 .gr-camp-acoes{display:flex;gap:8px}
+.gr-check{width:36px;text-align:center}
+.gr-check input{cursor:pointer;width:16px;height:16px}
 .gr-add{display:flex;gap:8px;margin-bottom:14px}
 .gr-add input{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
 .gr-add button{padding:10px 18px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
