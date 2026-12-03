@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 const NAV = [
   { href: '/dashboard', rotulo: 'Dashboard' },
   { href: '/atendimento', rotulo: 'Atendimento' },
+  { href: '/growth', rotulo: 'Growth' },
   { href: '/usuarios', rotulo: 'Usuários' },
 ];
 

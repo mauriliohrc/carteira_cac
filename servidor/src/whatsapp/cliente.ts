@@ -349,6 +349,60 @@ export async function enviarMidiaJid(
   return id;
 }
 
+// ------------------------------------------------------------- grupos (growth)
+
+/** Extrai o código do convite de um link chat.whatsapp.com ou do código cru. */
+export function codigoConvite(entrada: string): string | null {
+  const s = (entrada ?? '').trim();
+  const m = s.match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9_-]{8,})/i);
+  if (m) return m[1];
+  if (/^[A-Za-z0-9_-]{8,}$/.test(s)) return s;
+  return null;
+}
+
+function tamanhoGrupo(meta: { size?: number | null; participants?: unknown[] | null } | null | undefined): number | null {
+  if (!meta) return null;
+  if (typeof meta.size === 'number') return meta.size;
+  if (Array.isArray(meta.participants)) return meta.participants.length;
+  return null;
+}
+
+/** Prévia de um convite SEM entrar: nome e nº de participantes (null em erro). */
+export async function infoConvite(code: string): Promise<{ nome: string | null; membros: number | null } | null> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  try {
+    const meta = await sock.groupGetInviteInfo(code);
+    return { nome: meta?.subject ?? null, membros: tamanhoGrupo(meta) };
+  } catch {
+    return null;
+  }
+}
+
+/** Entra num grupo pelo código do convite. Retorna o JID. Lança em erro. */
+export async function entrarGrupo(code: string): Promise<string> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  const jid = await sock.groupAcceptInvite(code);
+  if (!jid) throw new Error('Não foi possível entrar (convite inválido ou expirado)');
+  return jid;
+}
+
+/** Sai de um grupo pelo JID. */
+export async function sairGrupo(jid: string): Promise<void> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  await sock.groupLeave(jid);
+}
+
+/** Nome e nº de participantes de um grupo em que já estamos (null em erro). */
+export async function infoGrupo(jid: string): Promise<{ nome: string | null; membros: number | null } | null> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  try {
+    const meta = await sock.groupMetadata(jid);
+    return { nome: meta?.subject ?? null, membros: tamanhoGrupo(meta) };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Pede ao WhatsApp mensagens MAIS ANTIGAS de uma conversa (on-demand). O
  * resultado chega pelo evento messaging-history.set e é importado. `oldestTs`

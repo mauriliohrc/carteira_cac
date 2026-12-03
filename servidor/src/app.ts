@@ -21,6 +21,7 @@ import { rotasLogsAdmin } from './rotas/logsAdmin.js';
 import { rotasLogsEmailAdmin } from './rotas/logsEmailAdmin.js';
 import { rotasWhatsChatAdmin } from './rotas/whatsChatAdmin.js';
 import { rotasWhatsStream } from './rotas/whatsStream.js';
+import { rotasWhatsGrowth } from './rotas/whatsGrowth.js';
 import { rotasWhatsAdmin } from './rotas/whatsAdmin.js';
 import { rotasAcervoAdmin } from './rotas/acervoAdmin.js';
 import { rotasCuponsAdmin } from './rotas/cuponsAdmin.js';
@@ -116,6 +117,7 @@ export function construirApp() {
   app.register(rotasWhatsAdmin);
   app.register(rotasWhatsChatAdmin);
   app.register(rotasWhatsStream);
+  app.register(rotasWhatsGrowth);
   app.register(rotasDashboardAdmin);
   app.register(rotasAcervoAdmin);
   app.register(rotasCuponsAdmin);

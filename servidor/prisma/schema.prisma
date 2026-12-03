@@ -1087,6 +1087,29 @@ model LogEmail {
 /// Conversa de WhatsApp (1:1) espelhada no backoffice — "WhatsApp Web" do
 /// Carteira CAC. Uma linha por JID. O histórico é guardado daqui pra frente
 /// (o Baileys não baixa o histórico antigo do celular).
+/// Grupos-alvo de "growth": links de convite que o número do Atendimento pode
+/// entrar/sair pelo backoffice. Não confundir com ConversaWhats (a conversa em
+/// si; esta tabela é a lista de alvos e o estado de participação).
+model GrupoGrowth {
+  id           String   @id @default(cuid())
+  /// Código do convite (parte após chat.whatsapp.com/). Único.
+  codigo       String   @unique
+  /// Nome do grupo (do convite ou dos metadados), quando conhecido.
+  nome         String?
+  /// JID do grupo (@g.us), preenchido ao entrar.
+  jid          String?
+  /// Última contagem de participantes conhecida.
+  membros      Int?
+  /// Se o número do Atendimento está dentro do grupo.
+  dentro       Boolean  @default(false)
+  /// Tema/observação livre.
+  obs          String?  @db.Text
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@map("grupos_growth")
+}
+
 model ConversaWhats {
   id               String    @id @default(cuid())
   /// JID do contato no WhatsApp (ex.: 5511999999999@s.whatsapp.net). Único.
