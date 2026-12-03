@@ -14,7 +14,27 @@ import {
   participantesGrupo,
   salvarContatoLead,
 } from '../whatsapp/cliente.js';
+import { canonicalCampanha } from '../whatsapp/campanha.js';
 import type { GrupoGrowth, LeadGrupo } from '@prisma/client';
+
+/** Extrai {numero,nome} de uma lista colada/CSV: "nome,numero" ou só número. */
+function parseLinhasLeads(texto: string): { numero: string; nome: string | null }[] {
+  const out: { numero: string; nome: string | null }[] = [];
+  for (const linha of (texto ?? '').split(/\r?\n/)) {
+    const l = linha.trim();
+    if (!l) continue;
+    const partes = l.split(/[,;\t]/).map((s) => s.trim()).filter(Boolean);
+    let numero: string | null = null;
+    let nome: string | null = null;
+    for (const p of partes) {
+      const dig = p.replace(/\D/g, '');
+      if (!numero && dig.length >= 10 && dig.length <= 13) numero = dig;
+      else if (!nome && !/^\+?[\d\s()-]+$/.test(p)) nome = p;
+    }
+    if (numero) out.push({ numero, nome });
+  }
+  return out;
+}
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -275,6 +295,50 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     return { ok: true, novos, vistos, total, grupos: grupos.length };
   });
 
+  // Adiciona um lead manualmente (nome + número).
+  app.post('/api/admin/whatsapp/growth/leads', async (req) => {
+    const b = (req.body ?? {}) as { nome?: string; numero?: string };
+    const numero = canonicalCampanha(String(b.numero ?? ''));
+    if (!numero || numero.length < 12) throw conflito('Número inválido (informe com DDD).');
+    const jid = `${numero}@s.whatsapp.net`;
+    const existe = await prisma.leadGrupo.findUnique({ where: { jid } });
+    if (existe) return { lead: leadDTO(existe), jaExistia: true };
+    const agg = await prisma.leadGrupo.aggregate({ _max: { ordem: true } });
+    const lead = await prisma.leadGrupo.create({
+      data: { jid, numero, nome: (b.nome ?? '').trim() || null, ordem: (agg._max.ordem ?? 0) + 1, grupoNome: 'Manual' },
+    });
+    return { lead: leadDTO(lead) };
+  });
+
+  // Importa uma lista colada/CSV ("nome,numero" por linha, ou só o número).
+  app.post('/api/admin/whatsapp/growth/leads/importar', async (req) => {
+    const { texto } = (req.body ?? {}) as { texto?: string };
+    const linhas = parseLinhasLeads(texto ?? '');
+    if (!linhas.length) throw conflito('Nenhum número válido encontrado na lista.');
+    const porJid = new Map<string, string | null>();
+    for (const l of linhas) {
+      const num = canonicalCampanha(l.numero);
+      if (!num || num.length < 12) continue;
+      const jid = `${num}@s.whatsapp.net`;
+      if (!porJid.has(jid)) porJid.set(jid, l.nome);
+    }
+    if (!porJid.size) throw conflito('Nenhum número válido na lista.');
+    const existentes = new Set(
+      (await prisma.leadGrupo.findMany({ where: { jid: { in: [...porJid.keys()] } }, select: { jid: true } })).map((x) => x.jid)
+    );
+    const agg = await prisma.leadGrupo.aggregate({ _max: { ordem: true } });
+    let ordem = agg._max.ordem ?? 0;
+    const novos: { jid: string; numero: string; nome: string | null; ordem: number; grupoNome: string }[] = [];
+    for (const [jid, nome] of porJid) {
+      if (existentes.has(jid)) continue;
+      ordem++;
+      novos.push({ jid, numero: jid.split('@')[0], nome, ordem, grupoNome: 'Importado (CSV)' });
+    }
+    if (novos.length) await prisma.leadGrupo.createMany({ data: novos, skipDuplicates: true });
+    const total = await prisma.leadGrupo.count();
+    return { ok: true, adicionados: novos.length, jaExistiam: porJid.size - novos.length, total };
+  });
+
   // Lista os leads coletados.
   app.get('/api/admin/whatsapp/growth/leads', async (req) => {
     const q = req.query as { pagina?: string; limite?: string };
@@ -286,8 +350,23 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
       prisma.leadGrupo.count({ where: { numero: null } }),
       prisma.leadGrupo.findMany({ orderBy: { ordem: 'asc' }, skip: (pagina - 1) * limite, take: limite }),
     ]);
+    // Marca quem já foi alvo de alguma campanha (qualquer etapa além de PENDENTE).
+    const canon = leads.filter((l) => l.numero).map((l) => canonicalCampanha(l.numero as string));
+    const abordados = canon.length
+      ? new Set(
+          (
+            await prisma.campanhaAlvo.findMany({
+              where: { numero: { in: canon }, NOT: { etapa: 'PENDENTE' } },
+              select: { numero: true },
+            })
+          ).map((r) => r.numero)
+        )
+      : new Set<string>();
     return {
-      leads: leads.map(leadDTO),
+      leads: leads.map((l) => ({
+        ...leadDTO(l),
+        jaAbordado: !!l.numero && abordados.has(canonicalCampanha(l.numero as string)),
+      })),
       total,
       salvos,
       semNumero,

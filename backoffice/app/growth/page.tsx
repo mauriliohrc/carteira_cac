@@ -287,6 +287,7 @@ interface Lead {
   convertido: boolean;
   usuarioId: string | null;
   nomeAgenda: string;
+  jaAbordado: boolean;
 }
 
 function Leads({
@@ -306,6 +307,12 @@ function Leads({
   const [capturando, setCapturando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
+  const [addNome, setAddNome] = useState('');
+  const [addNumero, setAddNumero] = useState('');
+  const [addLoading, setAddLoading] = useState(false);
+  const [csv, setCsv] = useState('');
+  const [impLoading, setImpLoading] = useState(false);
+  const [mostrarAdd, setMostrarAdd] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -377,6 +384,45 @@ function Leads({
     }
   }
 
+  async function adicionarManual() {
+    const num = addNumero.trim();
+    if (!num || addLoading) return;
+    setAddLoading(true);
+    try {
+      const r = await api<{ jaExistia?: boolean }>('/api/admin/whatsapp/growth/leads', {
+        metodo: 'POST',
+        corpo: { nome: addNome, numero: num },
+      });
+      setAddNome('');
+      setAddNumero('');
+      await carregar();
+      if (r.jaExistia) alert('Esse número já estava nos leads.');
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao adicionar');
+    } finally {
+      setAddLoading(false);
+    }
+  }
+
+  async function importarCsv() {
+    const t = csv.trim();
+    if (!t || impLoading) return;
+    setImpLoading(true);
+    try {
+      const r = await api<{ adicionados: number; jaExistiam: number }>('/api/admin/whatsapp/growth/leads/importar', {
+        metodo: 'POST',
+        corpo: { texto: t },
+      });
+      setCsv('');
+      await carregar();
+      alert(`${r.adicionados} adicionado(s)` + (r.jaExistiam ? `, ${r.jaExistiam} já existiam.` : '.'));
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao importar');
+    } finally {
+      setImpLoading(false);
+    }
+  }
+
   function toggle(id: string) {
     setSel((prev) => {
       const n = new Set(prev);
@@ -422,6 +468,40 @@ function Leads({
           {info.total} leads · {info.salvos} na agenda · {info.semNumero} sem número
         </span>
       </div>
+
+      <div className="gr-lote">
+        <button type="button" className="gr-lote-toggle" onClick={() => setMostrarAdd((v) => !v)}>
+          {mostrarAdd ? '− Fechar' : '+ Adicionar lead manualmente / importar CSV'}
+        </button>
+        {mostrarAdd && (
+          <div className="gr-lote-box">
+            <div className="gr-addlead-row">
+              <input placeholder="Nome (opcional)" value={addNome} onChange={(e) => setAddNome(e.target.value)} />
+              <input
+                placeholder="Número com DDD (ex.: 11999998888)"
+                value={addNumero}
+                onChange={(e) => setAddNumero(e.target.value)}
+              />
+              <button className="gr-btn primario" disabled={!addNumero.trim() || addLoading} onClick={adicionarManual}>
+                {addLoading ? 'Adicionando…' : 'Adicionar'}
+              </button>
+            </div>
+            <textarea
+              rows={4}
+              placeholder="Ou cole uma lista (CSV) — um por linha: nome,numero (ou só o número)"
+              value={csv}
+              onChange={(e) => setCsv(e.target.value)}
+            />
+            <div className="gr-lote-rodape">
+              <span className="gr-lote-dica">Aceita “nome,numero” ou só números. Dedupe automático.</span>
+              <button className="gr-lote-add" disabled={!csv.trim() || impLoading} onClick={importarCsv}>
+                {impLoading ? 'Importando…' : 'Importar CSV'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {carregando ? (
         <div className="gr-vazio">Carregando…</div>
       ) : leads.length === 0 ? (
@@ -447,7 +527,10 @@ function Leads({
                     <input type="checkbox" checked={sel.has(l.id)} onChange={() => toggle(l.id)} aria-label="Selecionar lead" />
                   </td>
                   <td>
-                    <div className="gr-nome">{l.nomeAgenda}</div>
+                    <div className="gr-nome">
+                      {l.nomeAgenda}
+                      {l.jaAbordado && <span className="gr-flag">já abordado</span>}
+                    </div>
                   </td>
                   <td>{l.numero ? `+${l.numero}` : <span className="gr-link">sem número (privado)</span>}</td>
                   <td>{l.grupoNome || '—'}</td>
@@ -701,6 +784,9 @@ const CSS = `
 .gr-camp-acoes{display:flex;gap:8px}
 .gr-check{width:36px;text-align:center}
 .gr-check input{cursor:pointer;width:16px;height:16px}
+.gr-addlead-row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.gr-addlead-row input{flex:1;min-width:150px;padding:9px 12px;border-radius:8px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
+.gr-flag{display:inline-block;margin-left:8px;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:rgba(245,158,11,.16);color:#d97706;vertical-align:middle}
 .gr-add{display:flex;gap:8px;margin-bottom:14px}
 .gr-add input{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
 .gr-add button{padding:10px 18px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:14px;cursor:pointer}

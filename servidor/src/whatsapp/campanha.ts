@@ -10,7 +10,28 @@ import { estaConectado, enviarTexto } from './cliente.js';
  *   a campanha encerra aquele contato.
  */
 
-const PALAVRAS_SAIDA = ['nao', 'não', 'n', 'sair', 'pare', 'parar', 'stop', 'remover', 'descadastrar', 'para'];
+// Frases/palavras (sem acento) que indicam recusa ou pedido de parar.
+const FRASES_SAIDA = [
+  'nao obrigado',
+  'nao obrigada',
+  'nao quero',
+  'nao tenho interesse',
+  'sem interesse',
+  'nao me interessa',
+  'nao gostei',
+  'nao precisa',
+  'agora nao',
+  'nao vou querer',
+  'nao manda',
+  'me tira',
+  'pare',
+  'parar',
+  'para de',
+  'sair',
+  'stop',
+  'remover',
+  'descadastrar',
+];
 
 /** Normaliza celular BR para 55 + DDD + 9 + 8 dígitos (mesmo critério do chat). */
 export function canonicalCampanha(raw: string): string {
@@ -21,14 +42,26 @@ export function canonicalCampanha(raw: string): string {
   return `55${nac}`;
 }
 
+const DIACRITICOS = new RegExp('[\\u0300-\\u036f]', 'g');
+/** Minúsculas, sem acento e sem pontuação — para casar recusa de forma robusta. */
 function normalizar(s: string): string {
-  return (s ?? '').trim().toLowerCase();
+  return (s ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(DIACRITICOS, '')
+    .replace(/[.,!?;:/\\()\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function ehSaida(texto: string): boolean {
   const t = normalizar(texto);
   if (!t) return false;
-  return PALAVRAS_SAIDA.some((w) => t === w || t.startsWith(`${w} `));
+  // "não, obrigado", "não", "n" → recusa; também frases comuns de "não quero".
+  const palavras = t.split(' ');
+  if (palavras[0] === 'nao' || palavras[0] === 'n' || t === 'nao' || t === 'n') return true;
+  return FRASES_SAIDA.some((f) => t.includes(f));
 }
 
 async function enviar(numero: string, texto: string, nome: string | null): Promise<boolean> {
@@ -39,6 +72,10 @@ async function enviar(numero: string, texto: string, nome: string | null): Promi
     return false;
   }
 }
+
+const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+// Espera antes de responder a uma mensagem recebida — fica mais natural.
+const DELAY_RESPOSTA_MS = 10_000;
 
 // ------------------------------------------------- worker (drip da msg1)
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -102,12 +139,14 @@ export async function aoResponderCampanha(celularCanonico: string, texto: string
       return;
     }
     if (alvo.etapa === 'ENVIADA1') {
+      await delay(DELAY_RESPOSTA_MS);
       const ok = await enviar(alvo.numero, alvo.campanha.msg2, alvo.nome);
       await prisma.campanhaAlvo.update({
         where: { id: alvo.id },
         data: ok ? { etapa: 'ENVIADA2', ultimoEnvioEm: new Date() } : { etapa: 'ERRO', motivo: 'falha msg2' },
       });
     } else if (alvo.etapa === 'ENVIADA2') {
+      await delay(DELAY_RESPOSTA_MS);
       const ok = await enviar(alvo.numero, alvo.campanha.msg3, alvo.nome);
       await prisma.campanhaAlvo.update({
         where: { id: alvo.id },
