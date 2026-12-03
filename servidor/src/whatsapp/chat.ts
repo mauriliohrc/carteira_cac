@@ -9,7 +9,7 @@ import pino from 'pino';
 import { prisma } from '../db/cliente.js';
 import type { ConversaWhats, MensagemWhats } from '@prisma/client';
 import { emitirEventoChat } from './barramento.js';
-import { obterSock } from './cliente.js';
+import { obterSock, ehEcoDeEnvioProprio } from './cliente.js';
 
 /**
  * Espelhamento das conversas de WhatsApp para o backoffice (o "WhatsApp Web" do
@@ -303,8 +303,12 @@ async function processarMensagem(
 
     const waId = msg.key.id ?? null;
     if (waId) {
+      // Eco do nosso próprio envio (backoffice/automação): o guard em memória
+      // fecha a corrida em que o eco chega ANTES de registrarmos a linha — aí o
+      // dedup por banco abaixo ainda não veria nada e a mensagem duplicaria.
+      if (msg.key.fromMe && ehEcoDeEnvioProprio(waId)) return;
       const existe = await prisma.mensagemWhats.findFirst({ where: { waId }, select: { id: true } });
-      if (existe) return; // eco do nosso próprio envio ou duplicata
+      if (existe) return; // eco já persistido ou duplicata
     }
 
     const conteudo = extrairConteudo(msg.message);

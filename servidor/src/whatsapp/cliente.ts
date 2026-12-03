@@ -250,12 +250,44 @@ export async function enviarTexto(celular: string, texto: string, nome?: string)
     if (gravou) await delay(2000 + Math.floor(Math.random() * 2000));
   }
   const enviada = await sock.sendMessage(jid, { text: texto });
+  const idEnviada = enviada?.key?.id ?? null;
+  marcarEnvioProprio(idEnviada);
   // Espelha no histórico do Atendimento (campanhas e automações também aparecem).
   try {
-    await registrarMensagemEnviada(jid, texto, enviada?.key?.id ?? null, nome);
+    await registrarMensagemEnviada(jid, texto, idEnviada, nome);
   } catch {
     /* histórico é best-effort; não quebra o envio */
   }
+}
+
+/**
+ * Guard em memória dos envios feitos por NÓS (backoffice/automação). O eco do
+ * WhatsApp (messages.upsert com fromMe) às vezes chega ANTES de gravarmos a
+ * linha no banco, fazendo o dedup por `waId` do espelhamento falhar e duplicar
+ * a mensagem no Atendimento. Aqui marcamos o waId no instante do envio; o
+ * espelhamento consome o marcador na chegada do eco (ver whatsapp/chat.ts).
+ */
+const enviosProprios = new Map<string, number>();
+const TTL_ENVIO_PROPRIO = 2 * 60 * 1000; // 2 min basta para o eco chegar
+
+function podarEnviosProprios(agora: number): void {
+  for (const [id, t] of enviosProprios) if (agora - t > TTL_ENVIO_PROPRIO) enviosProprios.delete(id);
+}
+
+/** Marca um waId como envio nosso (chamado logo após sock.sendMessage). */
+export function marcarEnvioProprio(waId: string | null): void {
+  if (!waId) return;
+  const agora = Date.now();
+  podarEnviosProprios(agora);
+  enviosProprios.set(waId, agora);
+}
+
+/** True (consumindo o marcador) se o waId é o eco de um envio nosso recente. */
+export function ehEcoDeEnvioProprio(waId: string): boolean {
+  const t = enviosProprios.get(waId);
+  if (t == null) return false;
+  enviosProprios.delete(waId);
+  return Date.now() - t <= TTL_ENVIO_PROPRIO;
 }
 
 /**
@@ -267,7 +299,9 @@ export async function enviarTextoJid(jid: string, texto: string): Promise<string
     throw new Error('WhatsApp não conectado');
   }
   const enviada = await sock.sendMessage(jid, { text: texto });
-  return enviada?.key?.id ?? null;
+  const id = enviada?.key?.id ?? null;
+  marcarEnvioProprio(id);
+  return id;
 }
 
 /** Resolve um celular para JID do WhatsApp (ou null). Exposto para o chat. */
@@ -310,7 +344,9 @@ export async function enviarMidiaJid(
   else if (m.tipo === 'STICKER') conteudo = { sticker: m.buffer };
   else conteudo = { document: m.buffer, mimetype: m.mime || 'application/octet-stream', fileName: m.nome || 'arquivo', caption: m.caption };
   const enviada = await sock.sendMessage(jid, conteudo);
-  return enviada?.key?.id ?? null;
+  const id = enviada?.key?.id ?? null;
+  marcarEnvioProprio(id);
+  return id;
 }
 
 /**
