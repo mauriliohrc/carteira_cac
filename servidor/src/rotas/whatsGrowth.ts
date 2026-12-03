@@ -5,10 +5,12 @@ import { naoEncontrado, conflito } from '../http/erros.js';
 import {
   estaConectado,
   codigoConvite,
+  codigosConvite,
   infoConvite,
   entrarGrupo,
   sairGrupo,
   infoGrupo,
+  gruposParticipando,
 } from '../whatsapp/cliente.js';
 import type { GrupoGrowth } from '@prisma/client';
 
@@ -70,6 +72,24 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     return { grupo: dto(grupo) };
   });
 
+  // Adiciona VÁRIOS de uma vez (cola uma lista de links). Só cria as linhas —
+  // NÃO entra em nada (entrar continua 1-clique com cooldown). Puxar nome/membros
+  // de dezenas de convites de uma vez pareceria scraping, então isso fica para o
+  // "Entrar"/"Atualizar" individual de cada grupo.
+  app.post('/api/admin/whatsapp/growth/grupos/lote', async (req) => {
+    const { texto } = (req.body ?? {}) as { texto?: string };
+    const codigos = codigosConvite(texto ?? '');
+    if (!codigos.length) throw conflito('Nenhum link de convite válido encontrado no texto.');
+    const existentes = new Set(
+      (await prisma.grupoGrowth.findMany({ where: { codigo: { in: codigos } }, select: { codigo: true } })).map((x) => x.codigo)
+    );
+    const novos = codigos.filter((c) => !existentes.has(c));
+    if (novos.length)
+      await prisma.grupoGrowth.createMany({ data: novos.map((codigo) => ({ codigo })), skipDuplicates: true });
+    const grupos = await prisma.grupoGrowth.findMany({ orderBy: [{ dentro: 'desc' }, { criadoEm: 'desc' }] });
+    return { grupos: grupos.map(dto), adicionados: novos.length, jaExistiam: codigos.length - novos.length };
+  });
+
   // Entra no grupo (1 clique). Com cooldown e dedupe de "já dentro".
   app.post('/api/admin/whatsapp/growth/grupos/:id/entrar', async (req) => {
     const { id } = req.params as { id: string };
@@ -77,6 +97,26 @@ export async function rotasWhatsGrowth(app: FastifyInstance) {
     if (!g) throw naoEncontrado('Grupo não encontrado');
     if (!estaConectado()) throw conflito('WhatsApp não conectado');
     if (g.dentro) return { grupo: dto(g), jaDentro: true };
+
+    // Antes de aceitar o convite, confirma se já não estamos no grupo (ex.: você
+    // entrou por este mesmo número pelo celular). Resolve o jid pelo convite e
+    // cruza com os grupos atuais — evita "reentrar" e já sincroniza o estado.
+    try {
+      const info = await infoConvite(g.codigo);
+      if (info?.jid) {
+        const participando = await gruposParticipando();
+        if (participando.has(info.jid)) {
+          const grupo = await prisma.grupoGrowth.update({
+            where: { id },
+            data: { dentro: true, jid: info.jid, nome: info.nome ?? g.nome, membros: info.membros ?? g.membros },
+          });
+          return { grupo: dto(grupo), jaDentro: true };
+        }
+      }
+    } catch {
+      /* se a prévia/consulta falhar, segue para tentar entrar normalmente */
+    }
+
     const restante = COOLDOWN_MS - (Date.now() - ultimaEntrada);
     if (restante > 0)
       throw conflito(`Aguarde ${Math.ceil(restante / 1000)}s antes de entrar em outro grupo (evita bloqueio do número).`);

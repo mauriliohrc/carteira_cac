@@ -360,6 +360,30 @@ export function codigoConvite(entrada: string): string | null {
   return null;
 }
 
+/** Extrai TODOS os códigos de convite de um texto (links ou códigos soltos). */
+export function codigosConvite(texto: string): string[] {
+  const out = new Set<string>();
+  const re = /chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9_-]{8,})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(texto ?? '')) !== null) out.add(m[1]);
+  for (const linha of (texto ?? '').split(/[\s,;]+/)) {
+    const c = codigoConvite(linha);
+    if (c) out.add(c);
+  }
+  return [...out];
+}
+
+/** JIDs de todos os grupos em que o número participa agora (vazio em erro). */
+export async function gruposParticipando(): Promise<Set<string>> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  try {
+    const mapa = await sock.groupFetchAllParticipating();
+    return new Set(Object.keys(mapa ?? {}));
+  } catch {
+    return new Set();
+  }
+}
+
 function tamanhoGrupo(meta: { size?: number | null; participants?: unknown[] | null } | null | undefined): number | null {
   if (!meta) return null;
   if (typeof meta.size === 'number') return meta.size;
@@ -367,12 +391,12 @@ function tamanhoGrupo(meta: { size?: number | null; participants?: unknown[] | n
   return null;
 }
 
-/** Prévia de um convite SEM entrar: nome e nº de participantes (null em erro). */
-export async function infoConvite(code: string): Promise<{ nome: string | null; membros: number | null } | null> {
+/** Prévia de um convite SEM entrar: jid, nome e nº de participantes (null em erro). */
+export async function infoConvite(code: string): Promise<{ jid: string | null; nome: string | null; membros: number | null } | null> {
   if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
   try {
     const meta = await sock.groupGetInviteInfo(code);
-    return { nome: meta?.subject ?? null, membros: tamanhoGrupo(meta) };
+    return { jid: (meta as { id?: string })?.id ?? null, nome: meta?.subject ?? null, membros: tamanhoGrupo(meta) };
   } catch {
     return null;
   }

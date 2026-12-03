@@ -31,6 +31,9 @@ function Growth() {
   const [link, setLink] = useState('');
   const [adicionando, setAdicionando] = useState(false);
   const [acaoId, setAcaoId] = useState<string | null>(null);
+  const [lote, setLote] = useState('');
+  const [enviandoLote, setEnviandoLote] = useState(false);
+  const [mostrarLote, setMostrarLote] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -71,6 +74,26 @@ function Growth() {
       alert(e instanceof ErroApi ? e.message : 'Falha ao adicionar');
     } finally {
       setAdicionando(false);
+    }
+  }
+
+  async function adicionarLote() {
+    const t = lote.trim();
+    if (!t || enviandoLote) return;
+    setEnviandoLote(true);
+    try {
+      const r = await api<{ grupos: Grupo[]; adicionados: number; jaExistiam: number }>(
+        '/api/admin/whatsapp/growth/grupos/lote',
+        { metodo: 'POST', corpo: { texto: t } }
+      );
+      setGrupos(r.grupos);
+      setLote('');
+      setMostrarLote(false);
+      alert(`${r.adicionados} grupo(s) adicionado(s)` + (r.jaExistiam ? `, ${r.jaExistiam} já estava(m) na lista.` : '.'));
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao adicionar os links');
+    } finally {
+      setEnviandoLote(false);
     }
   }
 
@@ -132,6 +155,28 @@ function Growth() {
         />
         <button disabled={!link.trim() || adicionando}>{adicionando ? 'Adicionando…' : 'Adicionar'}</button>
       </form>
+
+      <div className="gr-lote">
+        <button type="button" className="gr-lote-toggle" onClick={() => setMostrarLote((v) => !v)}>
+          {mostrarLote ? '− Fechar' : '+ Colar vários de uma vez'}
+        </button>
+        {mostrarLote && (
+          <div className="gr-lote-box">
+            <textarea
+              value={lote}
+              onChange={(e) => setLote(e.target.value)}
+              placeholder="Cole vários links chat.whatsapp.com — um por linha (ou separados por espaço/vírgula)"
+              rows={5}
+            />
+            <div className="gr-lote-rodape">
+              <span className="gr-lote-dica">Só adiciona à lista — entrar continua 1 clique por grupo.</span>
+              <button className="gr-lote-add" disabled={!lote.trim() || enviandoLote} onClick={adicionarLote}>
+                {enviandoLote ? 'Adicionando…' : 'Adicionar todos'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {!conectado && (
         <div className="gr-aviso">
@@ -226,6 +271,14 @@ const CSS = `
 .gr-add input{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:14px}
 .gr-add button{padding:10px 18px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
 .gr-add button:disabled{opacity:.5;cursor:default}
+.gr-lote{margin:-6px 0 14px}
+.gr-lote-toggle{background:none;border:none;color:var(--acento,#5b8def);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:2px 0}
+.gr-lote-box{margin-top:8px}
+.gr-lote-box textarea{width:100%;padding:10px 14px;border-radius:9px;border:1px solid var(--borda);background:var(--superficie,#fff);color:var(--texto);font:inherit;font-size:13.5px;resize:vertical}
+.gr-lote-rodape{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;flex-wrap:wrap}
+.gr-lote-dica{font-size:12px;color:var(--texto-suave)}
+.gr-lote-add{padding:9px 16px;border-radius:9px;border:none;background:var(--acento);color:#10220a;font:inherit;font-weight:700;font-size:13.5px;cursor:pointer}
+.gr-lote-add:disabled{opacity:.5;cursor:default}
 .gr-aviso{background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:var(--texto);border-radius:9px;padding:10px 14px;font-size:13px;margin-bottom:12px}
 .gr-nota{background:var(--superficie-2,rgba(0,0,0,.04));border:1px solid var(--borda);border-radius:9px;padding:10px 14px;font-size:12.5px;color:var(--texto-suave);margin-bottom:18px;line-height:1.5}
 .gr-vazio{padding:40px 16px;text-align:center;color:var(--texto-suave);font-size:14px}
