@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
-import { naoEncontrado } from '../http/erros.js';
+import { naoEncontrado, invalido } from '../http/erros.js';
 import { apresentarFiliacao } from '../dominio/filiacao.js';
 import { listarStatus } from '../dominio/despachanteCatalogo.js';
 
@@ -68,6 +68,26 @@ export async function rotasAcervoAdmin(app: FastifyInstance) {
         criadoEm: e.criadoEm.toISOString(),
       })),
     };
+  });
+
+  // Exclusão PERMANENTE de um usuário (cascata do schema: registros_sync,
+  // arquivos_sync, eventos, filiações, processos, vínculos…; dispositivos e usos
+  // de cupom ficam órfãos via SetNull). Trava de segurança: o admin precisa
+  // enviar o NOME COMPLETO exato do usuário (confirmacaoNome) — o front obriga a
+  // colar o nome e o servidor revalida, para não excluir por clique acidental.
+  // Não cancela assinaturas externas (Asaas/loja): faça isso antes se aplicável.
+  app.delete('/api/admin/usuarios-app/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const { confirmacaoNome } = z
+      .object({ confirmacaoNome: z.string() })
+      .parse(req.body);
+    const u = await prisma.usuarioApp.findUnique({ where: { id }, select: { id: true, nome: true, email: true } });
+    if (!u) throw naoEncontrado('Usuário não encontrado');
+    if (confirmacaoNome.trim() !== u.nome.trim()) {
+      throw invalido('O nome digitado não confere com o nome do usuário.');
+    }
+    await prisma.usuarioApp.delete({ where: { id: u.id } });
+    return { ok: true, email: u.email };
   });
 
   // Perfil completo + acervo do usuário do app.

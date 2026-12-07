@@ -102,6 +102,7 @@ function Conteudo() {
           dica: versoes.plataformas.ios.ref
             ? `Usuários iOS na versão ${versoes.plataformas.ios.ref} (ou mais nova)`
             : 'Defina a versão iOS em Ajustes › App',
+          href: versoes.plataformas.ios.ref ? '/dashboard/plat:ios:ultima' : undefined,
         },
         {
           titulo: `Na última Android${versoes.plataformas.android.ref ? ` · ${versoes.plataformas.android.ref}` : ''}`,
@@ -109,16 +110,19 @@ function Conteudo() {
           dica: versoes.plataformas.android.ref
             ? `Usuários Android na versão ${versoes.plataformas.android.ref} (ou mais nova)`
             : 'Defina a versão Android em Ajustes › App',
+          href: versoes.plataformas.android.ref ? '/dashboard/plat:android:ultima' : undefined,
         },
         {
           titulo: 'Desatualizados iOS',
           valor: versoes.plataformas.ios.desatualizados,
           dica: 'Abaixo da versão iOS de referência (ou sem versão)',
+          href: versoes.plataformas.ios.ref ? '/dashboard/plat:ios:desatualizado' : undefined,
         },
         {
           titulo: 'Desatualizados Android',
           valor: versoes.plataformas.android.desatualizados,
           dica: 'Abaixo da versão Android de referência (ou sem versão)',
+          href: versoes.plataformas.android.ref ? '/dashboard/plat:android:desatualizado' : undefined,
         },
       ]
     : [];

@@ -6,6 +6,7 @@ import { buscarArmas } from '../integracoes/shootinghouse.js';
 import { INCLUDE_USUARIO_LISTA, mapUsuarioLista } from '../dominio/usuarioLista.js';
 import { listarStatus } from '../dominio/despachanteCatalogo.js';
 import { contarLeadsPorOrigem } from './leadsAdmin.js';
+import { lerTexto, CHAVE_APP_VERSAO_IOS, CHAVE_APP_VERSAO_ANDROID } from '../config/configStore.js';
 
 const DIAS_ATIVO = 30;
 const MIN_ONLINE = 5;
@@ -83,6 +84,32 @@ function compararVersao(a: string, b: string): number {
  * quando `metrica` não é de versão — aí o chamador usa FILTROS.
  */
 async function idsPorVersao(metrica: string): Promise<string[] | null> {
+  // Métricas POR PLATAFORMA vs. a versão de referência (config app-versao):
+  // plat:ios:ultima | plat:ios:desatualizado | plat:android:ultima | plat:android:desatualizado
+  if (metrica.startsWith('plat:')) {
+    const [, platKey, modo] = metrica.split(':');
+    const plataforma = platKey === 'ios' ? 'IOS' : 'ANDROID';
+    const ref = await lerTexto(plataforma === 'IOS' ? CHAVE_APP_VERSAO_IOS : CHAVE_APP_VERSAO_ANDROID);
+    if (!ref) return []; // sem versão de referência cadastrada → lista vazia
+    const dispP = await prisma.dispositivoPush.findMany({
+      where: { ativo: true, usuarioId: { not: null }, plataforma },
+      select: { usuarioId: true, appVersao: true },
+    });
+    const maior = new Map<string, string | null>();
+    for (const d of dispP) {
+      const atual = maior.get(d.usuarioId!);
+      if (atual === undefined) maior.set(d.usuarioId!, d.appVersao);
+      else if (d.appVersao && (!atual || compararVersao(d.appVersao, atual) > 0))
+        maior.set(d.usuarioId!, d.appVersao);
+    }
+    const ids: string[] = [];
+    for (const [uid, v] of maior) {
+      const naUltima = !!v && compararVersao(v, ref) >= 0;
+      if (modo === 'ultima' ? naUltima : !naUltima) ids.push(uid);
+    }
+    return ids;
+  }
+
   const ehVersao =
     metrica === 'desatualizados' || metrica === 'semVersao' || metrica.startsWith('versao:');
   if (!ehVersao) return null;

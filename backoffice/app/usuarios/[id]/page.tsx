@@ -576,7 +576,71 @@ function Perfil({ id }: { id: string }) {
       )}
 
       {aba === 'notificacoes' && <NotificacoesRecebidas usuarioId={id} />}
+
+      <ZonaPerigo id={id} nome={u.nome} />
     </>
+  );
+}
+
+/**
+ * Exclusão PERMANENTE de um usuário. Trava de segurança: o botão só habilita
+ * quando o admin COLA o nome completo idêntico — evita excluir por clique
+ * acidental. O servidor revalida o nome (defesa em profundidade).
+ */
+function ZonaPerigo({ id, nome }: { id: string; nome: string }) {
+  const [confirmar, setConfirmar] = useState('');
+  const [excluindo, setExcluindo] = useState(false);
+  const confere = confirmar.trim() === nome.trim();
+
+  async function excluir() {
+    if (!confere || excluindo) return;
+    if (
+      !window.confirm(
+        `Excluir PERMANENTEMENTE a conta de "${nome}" e todo o acervo? Esta ação não pode ser desfeita.`
+      )
+    )
+      return;
+    setExcluindo(true);
+    try {
+      await api(`/api/admin/usuarios-app/${id}`, { metodo: 'DELETE', corpo: { confirmacaoNome: confirmar } });
+      alert('Usuário excluído permanentemente.');
+      window.location.href = '/usuarios';
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao excluir');
+      setExcluindo(false);
+    }
+  }
+
+  return (
+    <div
+      className="cartao"
+      style={{ marginTop: 28, borderColor: 'var(--perigo, #c0392b)' }}
+    >
+      <h2 style={{ marginTop: 0, fontSize: 15, color: 'var(--perigo, #c0392b)' }}>Zona de perigo</h2>
+      <p className="subtitulo" style={{ marginTop: 0 }}>
+        Excluir <strong>permanentemente</strong> esta conta e todo o acervo (documentos, armas,
+        habitualidades, filiações, processos, eventos). <strong>Não pode ser desfeito.</strong> Para
+        confirmar, <strong>copie e cole o nome completo</strong> do usuário:
+      </p>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input
+          value={confirmar}
+          onChange={(e) => setConfirmar(e.target.value)}
+          placeholder={nome}
+          autoComplete="off"
+          spellCheck={false}
+          style={{ width: 340 }}
+        />
+        <button className="perigo pequeno" disabled={!confere || excluindo} onClick={excluir}>
+          {excluindo ? 'Excluindo…' : 'Excluir permanentemente'}
+        </button>
+      </div>
+      {confirmar && !confere && (
+        <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--texto-suave)' }}>
+          O nome precisa ser idêntico ao do usuário para habilitar o botão.
+        </p>
+      )}
+    </div>
   );
 }
 
