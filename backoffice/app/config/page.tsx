@@ -6,11 +6,12 @@ import type { ConfigAsaasAdmin } from '@/lib/tipos';
 import { Protegido } from '../componentes/Protegido';
 import { SecaoLiga } from '../componentes/SecaoLiga';
 
-type AbaAjustes = 'whatsapp' | 'asaas' | 'liga';
+type AbaAjustes = 'whatsapp' | 'asaas' | 'liga' | 'app';
 const TABS: { id: AbaAjustes; rotulo: string }[] = [
   { id: 'whatsapp', rotulo: 'WhatsApp' },
   { id: 'asaas', rotulo: 'Asaas' },
   { id: 'liga', rotulo: 'Liga' },
+  { id: 'app', rotulo: 'App' },
 ];
 
 export default function PaginaConfig() {
@@ -51,7 +52,90 @@ function Ajustes() {
       {aba === 'whatsapp' && <AuxilioJuridico />}
       {aba === 'asaas' && <IntegracaoAsaas />}
       {aba === 'liga' && <SecaoLiga />}
+      {aba === 'app' && <VersaoApp />}
     </>
+  );
+}
+
+/**
+ * Versão do app disponível na loja (iOS/Android). O app compara com a sua versão
+ * e, se estiver menor, mostra um banner vermelho "desatualizado" que leva à
+ * página de download. Vale na hora, sem publicar nada.
+ */
+function VersaoApp() {
+  const [ios, setIos] = useState('');
+  const [android, setAndroid] = useState('');
+  const [urlDownload, setUrlDownload] = useState('');
+  const [salvando, setSalvando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const r = await api<{ ios: string; android: string; urlDownload: string }>(
+      '/api/admin/config/app-versao'
+    );
+    setIos(r.ios ?? '');
+    setAndroid(r.android ?? '');
+    setUrlDownload(r.urlDownload ?? '');
+  }, []);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function salvar() {
+    setSalvando(true);
+    try {
+      await api('/api/admin/config/app-versao', {
+        metodo: 'PUT',
+        corpo: { ios: ios.trim(), android: android.trim(), urlDownload: urlDownload.trim() },
+      });
+      alert('Versões do app salvas.');
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao salvar');
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className="cartao" style={{ marginBottom: 16 }}>
+      <h2 style={{ marginTop: 0, fontSize: 16 }}>Versão nas lojas</h2>
+      <p className="subtitulo" style={{ marginTop: 0 }}>
+        Informe a versão atual publicada em cada loja (ex.: 1.9.5). Quem estiver com uma versão
+        MENOR vê um banner vermelho no app pedindo para atualizar. Deixe em branco para não avisar.
+      </p>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          Versão iOS (App Store)
+          <input
+            value={ios}
+            onChange={(e) => setIos(e.target.value)}
+            placeholder="1.9.5"
+            style={{ width: 140 }}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          Versão Android (Play)
+          <input
+            value={android}
+            onChange={(e) => setAndroid(e.target.value)}
+            placeholder="1.9.5"
+            style={{ width: 140 }}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', fontSize: 12 }}>
+          URL de download
+          <input
+            value={urlDownload}
+            onChange={(e) => setUrlDownload(e.target.value)}
+            placeholder="https://www.carteiracac.com/download"
+            style={{ width: 300 }}
+          />
+        </label>
+        <button className="secundario pequeno" disabled={salvando} onClick={salvar}>
+          {salvando ? 'Salvando…' : 'Salvar'}
+        </button>
+      </div>
+    </div>
   );
 }
 

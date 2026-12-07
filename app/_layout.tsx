@@ -8,6 +8,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { hrefDeDados, type DadosNotificacao } from '@/notificacoes/rotas';
+import { registrarEvento } from '@/metricas';
+import { cancelarReengajamento } from '@/notificacoes';
+import * as Linking from 'expo-linking';
 import { consultarPremiumCache } from '@/billing';
 import { deveOfertarLiga, registrarOfertaExibida, rearmarOfertaSessao } from '@/liga/oferta';
 import { AppProvider, useApp } from '@/estado/AppContext';
@@ -216,11 +219,38 @@ function Raiz() {
     })();
   }, [stackMontada, logado, usuario, premium, armas.length, fluxoVisto]);
 
+  // Indicação: captura o código de um deep link (cacbrasil://...?ref=CODIGO ou
+  // link universal) e guarda para o cadastro usar. Só grava; o vínculo acontece
+  // no servidor quando a conta é criada com o código.
+  useEffect(() => {
+    const capturar = (url: string | null) => {
+      if (!url) return;
+      try {
+        const ref = Linking.parse(url).queryParams?.ref;
+        const cod = Array.isArray(ref) ? ref[0] : ref;
+        if (typeof cod === 'string' && cod.trim()) {
+          void gravarConfig(CHAVES.indicacaoCodigo, cod.trim().toUpperCase());
+        }
+      } catch {
+        /* link malformado: ignora */
+      }
+    };
+    void Linking.getInitialURL().then(capturar);
+    const sub = Linking.addEventListener('url', (e) => capturar(e.url));
+    return () => sub.remove();
+  }, []);
+
   // Tocar na notificação: abre direto no alvo (notícia, documento, arma,
   // habitualidade…). Dados ausentes/desconhecidos → caixa de avisos.
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((resposta) => {
       const dados = resposta.notification.request.content.data as DadosNotificacao | undefined;
+      // Reengajamento: mede a abertura e CANCELA o resto da sequência (ele
+      // respondeu ao convite — não insiste mais).
+      if (dados?.tipo === 'reengajamento') {
+        void registrarEvento('reeng_aberto', { meta: { variante: dados.variante } });
+        void cancelarReengajamento();
+      }
       // Paywall só faz sentido para quem ainda não assinou; quem já é Premium
       // cai no acervo em vez de bater numa tela de "você já é Premium".
       if (dados?.tela === '/premium') {
@@ -280,6 +310,9 @@ function Raiz() {
       <Stack.Screen name="premium" />
       <Stack.Screen name="premium-upsell" />
       <Stack.Screen name="onboarding-fluxo" />
+      <Stack.Screen name="checklist-cac" />
+      <Stack.Screen name="presente" />
+      <Stack.Screen name="indicacao" />
       {/* Tela empilhada (não modal): os diálogos de confirmação/aviso e o
           loading são apresentados a partir da raiz, e o iOS não mostra isso de
           forma confiável por cima de uma tela apresentada como modal — o

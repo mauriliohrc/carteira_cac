@@ -37,13 +37,21 @@ export type NomeEvento =
   | 'onb_pulou'
   | 'onb_doc_subiu'
   | 'onb_concluiu'
+  // Qualificação inicial (já é CAC? tem equipamento? quer se tornar CAC?).
+  | 'onb_tornar_cac'
+  | 'onb_sem_interesse'
+  // Reengajamento do 2º dia (push) e presente/indicação.
+  | 'reeng_agendado'
+  | 'reeng_aberto'
+  | 'presente_resgatado'
+  | 'indicacao_compartilhou'
   | 'liga_vista'
   | 'liga_filiou'
   | 'liga_mensal'
   | 'liga_recusou';
 
 /** Passo do onboarding associado ao evento, quando aplicável. */
-export type PassoOnb = 'conta' | 'validar' | 'cr' | 'craf' | 'liga';
+export type PassoOnb = 'conta' | 'validar' | 'qualificacao' | 'cr' | 'craf' | 'filiado' | 'liga';
 
 /**
  * Registra UM evento de produto. Fire-and-forget: chame com `void`. Nunca

@@ -47,6 +47,8 @@ import { rotasFiliacaoAppV1 } from './rotas/v1/appFiliacao.js';
 import { rotasMarketplaceAppV1 } from './rotas/v1/appMarketplace.js';
 import { rotasAssinaturaAppV1 } from './rotas/v1/appAssinatura.js';
 import { rotasEventosAppV1 } from './rotas/v1/appEventos.js';
+import { rotasIndicacaoAppV1 } from './rotas/v1/appIndicacao.js';
+import { rotasVersaoAppV1 } from './rotas/v1/appVersao.js';
 import { rotasPublicoMarketplace } from './rotas/publicoMarketplace.js';
 import { rotasMarketplaceAdmin } from './rotas/marketplaceAdmin.js';
 import { rotasWebhookAsaas } from './rotas/webhookAsaas.js';
@@ -151,6 +153,8 @@ export function construirApp() {
   app.register(rotasMarketplaceAppV1, { prefix: '/api/v1' });
   app.register(rotasAssinaturaAppV1, { prefix: '/api/v1' });
   app.register(rotasEventosAppV1, { prefix: '/api/v1' });
+  app.register(rotasIndicacaoAppV1, { prefix: '/api/v1' });
+  app.register(rotasVersaoAppV1, { prefix: '/api/v1' });
 
   // Webhook do Asaas — público (autenticado por token no header), sem prefixo.
   app.register(rotasWebhookAsaas);

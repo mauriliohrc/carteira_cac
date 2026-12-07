@@ -77,3 +77,17 @@ export async function limparAlertas(): Promise<void> {}
 export async function contarAgendadas(): Promise<number> {
   return 0;
 }
+
+export type VarianteReengajamento = 'documentacao' | 'presente';
+
+/** Sem notificação local na web: no-ops (mesma superfície de ./index.ts). */
+export async function agendarReengajamento(
+  _variante: VarianteReengajamento | null,
+  _hora: number = HORA_PADRAO
+): Promise<void> {}
+
+export async function reengajamentoAgendado(): Promise<VarianteReengajamento | null> {
+  return null;
+}
+
+export async function cancelarReengajamento(): Promise<void> {}

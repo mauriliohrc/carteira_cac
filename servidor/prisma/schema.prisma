@@ -263,6 +263,12 @@ model UsuarioApp {
   winbackParceiroEm        DateTime?
   /// Quando aceitou o EULA do marketplace (exigido antes de anunciar). Null = nunca.
   aceitouEulaMarketplaceEm DateTime?
+  /// Código de indicação PRÓPRIO deste usuário (compartilhável). Gerado sob
+  /// demanda, estável e único. Quem se cadastra com ele vira uma Indicacao.
+  codigoIndicacao          String?   @unique
+  /// Código de indicação que ESTE usuário usou ao se cadastrar (de quem o
+  /// indicou). Guardado cru para resolver a Indicacao mesmo antes de creditar.
+  indicadoPor              String?
   criadoEm                 DateTime  @default(now())
   atualizadoEm             DateTime  @updatedAt
 
@@ -294,9 +300,77 @@ model UsuarioApp {
   destaquesCompra    DestaqueCompra[]
   assinaturas        AssinaturaApp[]
   eventos            EventoUsuario[]
+  descontos          DescontoDespachante[]
+  indicacoesFeitas   Indicacao[]           @relation("indicador")
+  indicacaoRecebida  Indicacao?            @relation("indicado")
+  bonusPremium       BonusPremium[]
 
   @@index([ultimoAcessoEm])
   @@map("usuarios_app")
+}
+
+/// Desconto pessoal em serviços do despachante (ex.: "presente" de 10% do push
+/// do 2º dia). É a fonte da verdade do desconto: o servidor aplica no preço ao
+/// criar o pedido e marca `consumidoEm`/`processoId`/`valorCentavos` para o
+/// desconto ser REAL e CONTABILIZÁVEL. Um desconto não-consumido e não-expirado
+/// por usuário/origem (garantido no código).
+model DescontoDespachante {
+  id            String     @id @default(cuid())
+  usuarioId     String
+  usuario       UsuarioApp @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Percentual inteiro (10 = 10%).
+  percentual    Int
+  /// Procedência: PRESENTE_D2 | ... (para medir o que converte).
+  origem        String
+  /// Expira em (null = sem prazo). Fora do prazo não aplica.
+  expiraEm      DateTime?
+  /// Quando foi consumido num pedido (null = ainda disponível).
+  consumidoEm   DateTime?
+  /// Processo que consumiu o desconto (auditoria).
+  processoId    String?
+  /// Valor efetivamente descontado, em centavos (preenchido ao consumir).
+  valorCentavos Int?
+  criadoEm      DateTime   @default(now())
+
+  @@index([usuarioId, consumidoEm])
+  @@map("descontos_despachante")
+}
+
+/// Indicação (referral): liga quem indicou (indicador) a quem se cadastrou pelo
+/// seu código (indicado). Creditada quando o indicado cumpre a condição (criar
+/// conta + subir um documento CR/CRAF/Guia) — aí o indicador ganha o bônus.
+model Indicacao {
+  id          String     @id @default(cuid())
+  indicadorId String
+  indicador   UsuarioApp @relation("indicador", fields: [indicadorId], references: [id], onDelete: Cascade)
+  /// Um indicado só pode ser creditado uma vez (vínculo único).
+  indicadoId  String     @unique
+  indicado    UsuarioApp @relation("indicado", fields: [indicadoId], references: [id], onDelete: Cascade)
+  criadoEm    DateTime   @default(now())
+  /// Quando o bônus foi concedido ao indicador (null = pendente).
+  creditadaEm DateTime?
+
+  @@index([indicadorId])
+  @@map("indicacoes")
+}
+
+/// Premium por BÔNUS com validade (ex.: 1 mês ganho por indicação). Diferente da
+/// filiação: NÃO gera carteirinha/certificado nem preço de filiado — é só
+/// Premium temporário. O app recebe via sync (tipo 'bonus_premium') e libera o
+/// Premium enquanto `fimEm > agora`; ao vencer, o app abre o onboarding de
+/// renovação. Pode haver histórico (vários), mas vale o de maior `fimEm`.
+model BonusPremium {
+  id        String     @id @default(cuid())
+  usuarioId String
+  usuario   UsuarioApp @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Procedência: INDICACAO | PRESENTE | ...
+  origem    String
+  inicioEm  DateTime   @default(now())
+  fimEm     DateTime
+  criadoEm  DateTime   @default(now())
+
+  @@index([usuarioId, fimEm])
+  @@map("bonus_premium")
 }
 
 /// Linha do tempo de ações do usuário no app — histórico para o backoffice.

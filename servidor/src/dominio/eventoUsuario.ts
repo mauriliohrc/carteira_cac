@@ -30,7 +30,14 @@ export type TipoEventoUsuario =
   | 'PROCESSO_STATUS'
   | 'PROCESSO_DOC_ENVIADO'
   | 'PROCESSO_FINALIZADO'
-  | 'PROCESSO_CANCELADO';
+  | 'PROCESSO_CANCELADO'
+  // Crescimento (indicação, bônus, presente) e ciclo de reengajamento.
+  | 'INDICACAO_CREDITADA'
+  | 'INDICACAO_CONVERTIDA'
+  | 'BONUS_CONCEDIDO'
+  | 'PRESENTE_RESGATADO'
+  | 'REENGAJAMENTO_AGENDADO'
+  | 'REENGAJAMENTO_ABERTO';
 
 interface OpcoesEvento {
   descricao?: string | null;

@@ -19,7 +19,7 @@ import type { UsuarioApp } from './tipos';
 import { desassociarDispositivo, registrarDispositivo } from '@/push/registro';
 import { limparAcervoLocal } from '@/db/sync';
 import { limparPremiumLocal } from '@/billing';
-import { CHAVES, lerConfig } from '@/db/config';
+import { CHAVES, lerConfig, gravarConfig } from '@/db/config';
 
 interface RespostaAuth {
   token: string;
@@ -39,6 +39,8 @@ interface Conta {
     senha: string;
     /** Obrigatório — número para contato, suporte e cobranças. */
     celular: string;
+    /** Código de indicação de quem convidou (opcional). */
+    codigoIndicacao?: string | null;
   }) => Promise<void>;
   /** descartarLocal: ignora o acervo do aparelho e traz só o da nuvem (true), ou mescla (false). */
   entrar: (email: string, senha: string, descartarLocal?: boolean) => Promise<void>;
@@ -145,8 +147,16 @@ export function ContaProvider({ children }: { children: React.ReactNode }) {
 
   const cadastrar = useCallback<Conta['cadastrar']>(
     async (dados) => {
-      const r = await apiApp<RespostaAuth>('/auth/cadastro', { metodo: 'POST', corpo: dados });
+      // Código de indicação: usa o informado ou o pendente (capturado de um deep
+      // link). Vai no cadastro para o servidor vincular a indicação.
+      const codigoIndicacao = dados.codigoIndicacao ?? (await lerConfig(CHAVES.indicacaoCodigo));
+      const r = await apiApp<RespostaAuth>('/auth/cadastro', {
+        metodo: 'POST',
+        corpo: { ...dados, codigoIndicacao: codigoIndicacao || undefined },
+      });
       await aplicar(r);
+      // Consome o código pendente (evita reatribuir num cadastro futuro).
+      await gravarConfig(CHAVES.indicacaoCodigo, null).catch(() => {});
     },
     [aplicar]
   );

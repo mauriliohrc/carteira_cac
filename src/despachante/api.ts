@@ -5,6 +5,13 @@ import { API_APP } from '@/conta/config';
 import { lerToken } from '@/conta/armazenamento';
 import type { Processo, TipoServicoDespachante } from '@/domain/tipos';
 
+/**
+ * Código ESTÁVEL do serviço que conduz o registro de CAC (ver seed do servidor
+ * `seed-formularios-despachante.ts`). Referenciado pelo onboarding e pelo
+ * checklist gratuito para abrir a tela do serviço.
+ */
+export const SERVICO_TORNAR_CAC = 'QUERO_SER_CAC';
+
 /** Tipo de um campo do formulário de documentos de um serviço. */
 export type TipoCampoDespachante = 'ARQUIVO' | 'TEXTO' | 'CHECKBOX' | 'SENHA_GOV';
 
@@ -77,6 +84,11 @@ export interface CatalogoDespachante {
   whatsappJuridico?: string;
   /** Se o usuário é filiado vigente da liga (define o preço destacado na tela). */
   filiado?: boolean;
+  /**
+   * Desconto pessoal ("presente") que o servidor aplica no total ao contratar.
+   * O app só EXIBE; a cobrança já vem descontada. Ausente = sem desconto.
+   */
+  desconto?: { percentual: number; origem?: string; expiraEm?: string | null } | null;
 }
 
 /**

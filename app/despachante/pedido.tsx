@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -28,13 +28,16 @@ function nomeArma(a: Arma): string {
 export default function PedidoDespachante() {
   const c = useCores();
   const p = useEstilos(folha);
-  const { tipo: tipoParam } = useLocalSearchParams<{ tipo: string }>();
+  // `armaId` chega quando o pedido é aberto a partir de um aviso de vencimento
+  // (loop "vencimento → renovação em 1 toque"): já pré-seleciona aquela arma.
+  const { tipo: tipoParam, armaId: armaIdParam } = useLocalSearchParams<{ tipo: string; armaId?: string }>();
 
   const { armas, recarregar } = useApp();
   const { usuario, atualizarPerfil } = useConta();
 
   const [servico, setServico] = useState<ServicoDespachante | null | undefined>(undefined);
   const [filiado, setFiliado] = useState(false);
+  const [desconto, setDesconto] = useState<{ percentual: number; expiraEm?: string | null } | null>(null);
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   const [celular, setCelular] = useState('');
   const [tocado, setTocado] = useState(false);
@@ -49,6 +52,7 @@ export default function PedidoDespachante() {
         if (!vivo) return;
         setServico(cat.servicos.find((s) => (s.codigo ?? s.tipo) === tipoParam) ?? null);
         setFiliado(!!cat.filiado);
+        setDesconto(cat.desconto ?? null);
       })
       .catch(() => {
         if (vivo) setServico(null);
@@ -66,6 +70,18 @@ export default function PedidoDespachante() {
   const semAcervo = armas.length === 0;
   // Só mostra o seletor de armas quando o serviço é por arma E há acervo.
   const usaArmas = porArma && !semAcervo;
+
+  // Pré-seleção vinda de um aviso de vencimento: marca a arma do `armaId` assim
+  // que o serviço (por-arma) carrega. Roda só uma vez para não brigar com o
+  // toque do usuário.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !usaArmas || !armaIdParam) return;
+    if (armas.some((a) => a.id === armaIdParam)) {
+      prefilled.current = true;
+      setSelecionadas(new Set([armaIdParam]));
+    }
+  }, [usaArmas, armaIdParam, armas]);
   const qtd = usaArmas ? selecionadas.size : 1;
   const exigeAceite = !!servico?.termoAceite;
   const podeEnviar = qtd > 0 && (!precisaCelular || celularOk) && (!exigeAceite || aceito);
@@ -76,6 +92,10 @@ export default function PedidoDespachante() {
   // Quanto economizaria SE fosse filiado (para o convite).
   const totalSeFiliado = servico ? precoTotalDespachante(servico, qtd, true) : 0;
   const economiaFiliado = totalCentavos - totalSeFiliado;
+  // Presente (desconto pessoal): o servidor aplica no total ao cobrar; aqui só
+  // espelhamos para a pessoa VER o desconto que ganhou.
+  const descontoCentavos = desconto ? Math.round((totalCentavos * desconto.percentual) / 100) : 0;
+  const totalComDesconto = totalCentavos - descontoCentavos;
 
   function alternar(id: string) {
     setSelecionadas((atual) => {
@@ -158,13 +178,31 @@ export default function PedidoDespachante() {
         </View>
       ) : null}
 
+      {servico && desconto ? (
+        <View style={p.presente}>
+          <Ionicons name="gift" size={18} color={c.primario} />
+          <Text style={p.presenteTexto}>
+            Presente de <Text style={p.presenteForte}>{desconto.percentual}% de desconto</Text> já
+            aplicado neste pedido.
+          </Text>
+        </View>
+      ) : null}
+
       {servico ? (
         <View style={p.totalCartao}>
           <Text style={p.totalRotulo}>
             {usaArmas && qtd > 1 ? `Total (${qtd} × ${reais(unidade)})` : 'Total'}
             {temDesconto && filiado ? '  • filiado' : ''}
+            {desconto ? `  • -${desconto.percentual}%` : ''}
           </Text>
-          <Text style={p.totalValor}>{reais(totalCentavos)}</Text>
+          {desconto && descontoCentavos > 0 ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={p.totalRiscado}>{reais(totalCentavos)}</Text>
+              <Text style={p.totalValor}>{reais(totalComDesconto)}</Text>
+            </View>
+          ) : (
+            <Text style={p.totalValor}>{reais(totalCentavos)}</Text>
+          )}
         </View>
       ) : null}
 
@@ -276,6 +314,19 @@ const folha = (c: Paleta) =>
     },
     totalRotulo: { ...tipo.legenda, color: c.textoMedio },
     totalValor: { ...tipo.corpo, fontWeight: '800', color: c.texto },
+    totalRiscado: { ...tipo.legenda, color: c.textoFraco, textDecorationLine: 'line-through' },
+    presente: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.sm,
+      backgroundColor: c.primarioFraco,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${c.primario}66`,
+      borderRadius: raio.md,
+      padding: espaco.md,
+    },
+    presenteTexto: { ...tipo.legenda, color: c.textoMedio, flex: 1, lineHeight: 17 },
+    presenteForte: { color: c.texto, fontWeight: '800' },
     convite: {
       flexDirection: 'row',
       alignItems: 'center',

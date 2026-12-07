@@ -38,6 +38,12 @@ export async function gravarTexto(chave: string, valor: string): Promise<void> {
 /** Número de WhatsApp do Carteira CAC para o "Auxílio Jurídico" (só dígitos, com DDI/DDD). */
 export const CHAVE_WHATSAPP_JURIDICO = 'whatsapp_juridico';
 
+/** Versão do app disponível na loja (o app compara com a sua para avisar que está desatualizado). */
+export const CHAVE_APP_VERSAO_IOS = 'app_versao_ios';
+export const CHAVE_APP_VERSAO_ANDROID = 'app_versao_android';
+/** URL para onde o banner "app desatualizado" leva (padrão: página de download). */
+export const CHAVE_APP_DOWNLOAD_URL = 'app_download_url';
+
 /** Chave do interruptor-mestre das mensagens automáticas. */
 export const CHAVE_AUTOMACOES = 'automacoes_ativas';
 

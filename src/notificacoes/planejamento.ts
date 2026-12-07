@@ -49,6 +49,8 @@ export interface EntradaAlerta {
   validade: DataISO;
   /** Id do documento — para o aviso abrir direto nele quando é um só. */
   documentoId?: string;
+  /** Serviço de despachante que renova este documento (CRAF/Guia), se houver. */
+  servicoDespachante?: string;
 }
 
 interface ItemAlerta {
@@ -56,6 +58,7 @@ interface ItemAlerta {
   validade: DataISO;
   dias: number;
   documentoId?: string;
+  servicoDespachante?: string;
 }
 
 interface Grupo {
@@ -112,6 +115,7 @@ export function agruparNoDia(data: DataISO, entradas: EntradaAlerta[]): Grupo[] 
       validade: entrada.validade,
       dias,
       documentoId: entrada.documentoId,
+      servicoDespachante: entrada.servicoDespachante,
     };
     const grupo = grupos.get(entrada.grupoChave);
     if (grupo) {
@@ -159,8 +163,18 @@ function avisoDoGrupo(grupo: Grupo): Aviso {
       subtitulo: rotuloCurto(i.dias),
       corpo: `${i.rotulo} ${textoPrazo(i.dias)} — ${isoParaBR(i.validade)}.`,
       urgente,
-      // Um único documento → abre direto nele.
-      dados: i.documentoId ? { tipo: 'vencimento', documentoId: i.documentoId } : undefined,
+      // Um único documento: se dá para renovar com o despachante (CRAF/Guia),
+      // o toque abre o pedido já pronto (loop "vencimento → renovação em 1
+      // toque"); senão, abre o próprio documento.
+      dados: i.servicoDespachante
+        ? {
+            tipo: 'vencimento',
+            servicoDespachante: i.servicoDespachante,
+            ...(grupo.chave !== CHAVE_PESSOAL ? { armaId: grupo.chave } : {}),
+          }
+        : i.documentoId
+          ? { tipo: 'vencimento', documentoId: i.documentoId }
+          : undefined,
     };
   }
 

@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
 const NOME_BANCO = 'cacbrasil.db';
-const VERSAO_ALVO = 13;
+const VERSAO_ALVO = 14;
 
 let instancia: SQLite.SQLiteDatabase | null = null;
 let abrindo: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -284,6 +284,23 @@ const MIGRACOES: ((db: SQLite.SQLiteDatabase) => Promise<void>)[] = [
          valor_centavos INTEGER,
          vigente_ate TEXT,
          invoice_url TEXT,
+         criado_em TEXT,
+         atualizado_em TEXT NOT NULL
+       );`
+    );
+  },
+
+  // v14 — bônus de Premium com validade (ex.: 1 mês ganho por indicação). Só de
+  // LEITURA no app: criado pelo servidor e recebido pelo pull (tipo
+  // 'bonus_premium'). NÃO é filiação (sem carteirinha/preço de filiado). O
+  // billing deriva o Premium de `fim_em > agora`. Apps antigos ignoram o tipo.
+  async (db) => {
+    await db.execAsync(
+      `CREATE TABLE IF NOT EXISTS bonus_premium (
+         id TEXT PRIMARY KEY NOT NULL,
+         origem TEXT,
+         inicio_em TEXT,
+         fim_em TEXT NOT NULL,
          criado_em TEXT,
          atualizado_em TEXT NOT NULL
        );`

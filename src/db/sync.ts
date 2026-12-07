@@ -27,6 +27,8 @@ const TABELAS_VALIDAS = new Set<string>([
   'habitualidades',
   'processos',
   'filiacoes',
+  // Bônus de Premium (ex.: 1 mês por indicação): criado pelo servidor, só leitura.
+  'bonus_premium',
 ]);
 
 type Linha = Record<string, unknown> & { id: string };
@@ -137,6 +139,7 @@ export async function limparAcervoLocal(): Promise<void> {
       'favoritos',
       'processos',
       'filiacoes',
+      'bonus_premium',
       'armas',
       'locais_tiro',
       'exclusoes',

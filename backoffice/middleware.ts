@@ -19,8 +19,10 @@ export function middleware(req: NextRequest) {
   const host = (req.headers.get('host') ?? '').split(':')[0].toLowerCase();
   const { pathname } = req.nextUrl;
 
-  // /download (sem index.html) → serve a página estática download/index.html.
-  if (pathname === '/download') {
+  // /download e /app → servem a landing estática de download (store links). O
+  // /app é o link de convite da indicação; a barra mantém /app?ref=... para o
+  // JS da página / captura do app, mas o conteúdo é a mesma página de download.
+  if (pathname === '/download' || pathname === '/app') {
     return NextResponse.rewrite(new URL('/download/index.html', req.url));
   }
 
@@ -33,7 +35,8 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  // Só intercepta a raiz e /download — todo o resto (incl. /privacidade.html,
-  // /termos.html, /screens/*, e as rotas do admin) segue o caminho normal.
-  matcher: ['/', '/download'],
+  // Só intercepta a raiz, /download e /app — todo o resto (incl.
+  // /privacidade.html, /termos.html, /screens/*, e as rotas do admin) segue o
+  // caminho normal.
+  matcher: ['/', '/download', '/app'],
 };

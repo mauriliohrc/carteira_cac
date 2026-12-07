@@ -31,6 +31,7 @@ import {
 
 import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
 import { filiacaoAtivaLocal } from '@/db/filiacoes';
+import { bonusPremiumVigenteLocal, ultimoBonusLocal } from '@/db/bonus';
 import { apiApp } from '@/conta/api';
 import { lerToken } from '@/conta/armazenamento';
 
@@ -48,7 +49,7 @@ export const PRECO_PARCEIRO_PADRAO = 'R$ 49,90';
 const TODOS_PRODUTOS = [...PRODUTOS_ASSINATURA, PRODUTO_PARCEIRO];
 
 /** Tipo do premium ativo, para o backoffice distinguir a origem. */
-export type TipoPremium = 'CUPOM' | 'MENSAL' | 'ANUAL' | 'ANUAL_PARCEIRO' | 'FILIACAO';
+export type TipoPremium = 'CUPOM' | 'MENSAL' | 'ANUAL' | 'ANUAL_PARCEIRO' | 'FILIACAO' | 'BONUS';
 
 const TIPO_POR_PRODUTO: Record<string, TipoPremium> = {
   premium_mensal: 'MENSAL',
@@ -226,6 +227,35 @@ async function temFiliacaoAtiva(): Promise<boolean> {
   return (await lerConfig(CHAVES.premiumFiliacao)) === '1';
 }
 
+async function temBonusAtivo(): Promise<boolean> {
+  return (await lerConfig(CHAVES.premiumBonus)) === '1';
+}
+
+/**
+ * Reconcilia o Premium por BÔNUS a partir do espelho local (tabela
+ * 'bonus_premium', preenchida pelo pull). Mesmo espírito da filiação: concede
+ * enquanto vigente e só LIMPA a flag ao vencer (não rebaixa a loja/cupom aqui).
+ * Guarda o fim do último bônus para o app oferecer a renovação quando vencer.
+ */
+export async function sincronizarPremiumBonus(): Promise<void> {
+  const vigente = await bonusPremiumVigenteLocal();
+  if (vigente) {
+    const jaTinha = (await lerConfig(CHAVES.premiumBonus)) === '1';
+    await gravarConfig(CHAVES.premiumBonus, '1');
+    await gravarConfig(CHAVES.premiumBonusFim, vigente.fimEm);
+    await gravarConfig(CHAVES.premiumTipo, 'BONUS');
+    if (!jaTinha) await marcarPremium(true);
+    else aoMudarPremium?.(true);
+    return;
+  }
+  // Sem bônus vigente: limpa só a origem-bônus (o fim fica para oferecer renovar).
+  const ultimo = await ultimoBonusLocal();
+  if (ultimo) await gravarConfig(CHAVES.premiumBonusFim, ultimo.fimEm);
+  if ((await lerConfig(CHAVES.premiumBonus)) === '1') {
+    await gravarConfig(CHAVES.premiumBonus, '0');
+  }
+}
+
 /**
  * Reconcilia o Premium por FILIAÇÃO a partir do espelho local (tabela
  * 'filiacoes', preenchida pelo pull). Chamado logo após cada sincronização.
@@ -305,6 +335,7 @@ export async function consultarPremiumCache(): Promise<boolean> {
   if (FORCAR_GRATUITO) return false;
   if (await temCodigoPromocional()) return true;
   if (await temFiliacaoAtiva()) return true;
+  if (await temBonusAtivo()) return true;
   return (await lerConfig(CHAVES.premium)) === '1';
 }
 
@@ -317,6 +348,7 @@ export async function consultarTipoPremiumCache(): Promise<TipoPremium | null> {
   if (FORCAR_GRATUITO) return null;
   if (await temCodigoPromocional()) return 'CUPOM';
   if (await temFiliacaoAtiva()) return 'FILIACAO';
+  if (await temBonusAtivo()) return 'BONUS';
   const t = await lerConfig(CHAVES.premiumTipo);
   return t === 'MENSAL' || t === 'ANUAL' || t === 'ANUAL_PARCEIRO' ? t : null;
 }
@@ -333,6 +365,8 @@ export async function consultarPremium(): Promise<boolean> {
   // Filiação ativa à liga também vence o downgrade da loja (quem a revoga é o
   // servidor, via sync — não a ausência de assinatura na Apple/Google).
   if (await temFiliacaoAtiva()) return true;
+  // Bônus com validade (ex.: indicação): vence a loja enquanto vigente.
+  if (await temBonusAtivo()) return true;
   try {
     await iniciarBilling();
     if (conectado) {

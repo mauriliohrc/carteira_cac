@@ -9,7 +9,7 @@ import {
   type RegistroSync,
 } from '@/db/sync';
 import { sincronizarArquivos } from './arquivos';
-import { sincronizarPremiumFiliacao } from '@/billing';
+import { sincronizarPremiumFiliacao, sincronizarPremiumBonus } from '@/billing';
 import { importarArmasAuto } from '@/parceiro/armas';
 import { importarDocumentosAuto } from '@/parceiro/documentos';
 import { importarShootingHouse } from '@/integracoes/habitualidades';
@@ -61,6 +61,9 @@ export async function sincronizar(): Promise<ResultadoSync> {
     // Reconcilia o Premium por filiação à liga (a filiação chega como registro
     // 'filiacoes'): filiado vigente → concede Premium; vencido → limpa a origem.
     await sincronizarPremiumFiliacao();
+    // Idem para o BÔNUS de Premium (registro 'bonus_premium'): vigente → concede;
+    // vencido → limpa a origem (o app oferece a renovação).
+    await sincronizarPremiumBonus();
 
     // Arquivos (PDFs/fotos): sobe os que faltam, baixa os ausentes.
     await sincronizarArquivos(token);

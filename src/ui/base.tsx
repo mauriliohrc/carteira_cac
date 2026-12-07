@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { KeyboardAvoidingView, Platform } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -125,10 +125,12 @@ export function Tela({
   );
 
   const corpo = teclado ? (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    // `padding` nas DUAS plataformas: no Android com edge-to-edge (SDK 57) o
+    // `adjustResize` não encolhe mais a janela, então deixar o behavior `undefined`
+    // fazia o teclado cobrir os campos. Com `padding`, o próprio KAV recua o
+    // conteúdo pela altura do teclado (via eventos do teclado), independente do
+    // resize da janela — e o ScrollView interno rola o campo focado à vista.
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       {conteudo}
     </KeyboardAvoidingView>
   ) : (

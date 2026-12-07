@@ -17,6 +17,7 @@ import { DuasColunas } from '@/ui/layout/DuasColunas';
 import { useLargura } from '@/ui/layout/useLargura';
 import { useFolgaBarra } from '@/ui/BarraAbas';
 import { FichaArma } from '@/ui/detalhe/FichaArma';
+import { PaywallContextual } from '@/ui/PaywallContextual';
 import { LIMITE_GRATUITO_ARMAS, podeCadastrarArma } from '@/billing';
 import { MESES_JANELA, MINIMO_POR_GRUPO } from '@/domain/habitualidade';
 
@@ -58,6 +59,7 @@ export default function TelaAcervo() {
   const ehHabitualidade = gerenciarHabitualidade && aba === 'HABITUALIDADE';
   const podeAdicionar = podeCadastrarArma(armas.length, premium);
   const [analisando, setAnalisando] = useState(false);
+  const [paywall, setPaywall] = useState(false);
 
   // Fluxo "CRAF primeiro": escolhe o arquivo, a IA lê e abre o formulário já
   // preenchido para revisão (que anexa o CRAF ao salvar). Pular = manual.
@@ -91,7 +93,8 @@ export default function TelaAcervo() {
       return;
     }
     if (!podeAdicionar) {
-      router.push('/premium');
+      // Pico de intenção (tentou a 2ª arma): paywall contextual, não um desvio seco.
+      setPaywall(true);
       return;
     }
     void escolher(
@@ -207,6 +210,7 @@ export default function TelaAcervo() {
           detalhe={<FichaArma id={selId} embutido />}
         />
         <Sobreposicao visivel={analisando} texto="Analisando o CRAF…" />
+        <PaywallContextual visivel={paywall} motivo="acervo" aoFechar={() => setPaywall(false)} />
       </Tela>
     );
   }
@@ -220,6 +224,7 @@ export default function TelaAcervo() {
         <ConteudoAcervo aoAdicionar={adicionar} />
       )}
       <Sobreposicao visivel={analisando} texto="Analisando o CRAF…" />
+      <PaywallContextual visivel={paywall} motivo="acervo" aoFechar={() => setPaywall(false)} />
     </Tela>
   );
 }

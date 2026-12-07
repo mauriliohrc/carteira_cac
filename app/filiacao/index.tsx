@@ -5,6 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Botao, Carregando, Tela } from '@/ui/base';
+import { ProvasSociais } from '@/ui/ProvasSociais';
 import { CONTEUDO_LIGA_PADRAO, obterFiliacao, type ConfigFiliacao } from '@/filiacao/api';
 import { filiacaoVigente } from '@/db/filiacoes';
 import type { Filiacao } from '@/domain/tipos';
@@ -116,6 +117,8 @@ export default function FiliacaoApresentacao() {
             <Ionicons name="shield-checkmark" size={18} color={c.latao} />
             <Text style={s.credTexto}>{conteudo.credibilidade}</Text>
           </View>
+
+          <ProvasSociais estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }} />
 
           {config ? (
             <View style={s.precoCartao}>

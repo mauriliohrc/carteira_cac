@@ -29,6 +29,15 @@ export const CHAVES = {
    * pode revogá-lo (o sync traz a filiação vencida/cancelada e a flag cai).
    */
   premiumFiliacao: 'premium.filiacao',
+  /**
+   * Premium liberado por BÔNUS com validade (ex.: 1 mês ganho por indicação).
+   * Derivado do registro de sync 'bonus_premium': fica '1' enquanto há um bônus
+   * vigente (fim_em no futuro) e cai sozinho ao vencer — quando o app abre o
+   * onboarding de renovação. Como a filiação, vence o downgrade da loja.
+   */
+  premiumBonus: 'premium.bonus',
+  /** Fim (ISO) do último bônus visto — para saber quando venceu e oferecer renovar. */
+  premiumBonusFim: 'premium.bonusFim',
   /** Tipo do premium da loja: 'MENSAL' | 'ANUAL' | 'ANUAL_PARCEIRO' (cupom é derivado do código). */
   premiumTipo: 'premium.tipo',
   /**
@@ -71,4 +80,6 @@ export const CHAVES = {
   armasImportadasSH: 'sh.armas.importadas',
   /** Chaves de documentos já importados da Shooting House (ex.: CR). */
   docsImportadosSH: 'sh.docs.importados',
+  /** Código de indicação pendente (capturado de um deep link) para o cadastro. */
+  indicacaoCodigo: 'indicacao.codigo',
 } as const;

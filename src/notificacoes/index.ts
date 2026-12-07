@@ -67,6 +67,18 @@ export async function permissaoConcedida(): Promise<boolean> {
   return atual.granted;
 }
 
+/**
+ * Serviço de despachante que RENOVA/EMITE cada tipo de documento vinculado à
+ * arma — a ponte do loop "vencimento → contratar em 1 toque". Só vale para
+ * documentos por-arma (CRAF e Guia de Tráfego); os pessoais (CR, laudos) não
+ * têm renovação por-arma e seguem abrindo o próprio documento.
+ */
+function servicoDeRenovacao(tipo: Documento['tipo']): string | undefined {
+  if (tipo === 'CRAF') return 'RENOVACAO_CRAF';
+  if (tipo === 'GUIA_TRAFEGO') return 'EMISSAO_GUIA';
+  return undefined;
+}
+
 /** Traduz os documentos do app para o formato do planejador. */
 export function montarEntradas(documentos: Documento[], armas: Arma[]): EntradaAlerta[] {
   const porId = new Map(armas.map((a) => [a.id, a]));
@@ -81,6 +93,9 @@ export function montarEntradas(documentos: Documento[], armas: Arma[]): EntradaA
         : rotuloTipoDoc(doc.tipo),
       validade: doc.dataValidade,
       documentoId: doc.id,
+      // Só anexa o serviço quando o documento pertence a uma arma (a renovação
+      // é por-arma); CR/laudos pessoais não entram no loop de 1 toque.
+      servicoDespachante: arma ? servicoDeRenovacao(doc.tipo) : undefined,
     };
   });
 }
@@ -98,7 +113,9 @@ export async function reagendarAlertas(
   gerenciar = true,
   hora: number = HORA_PADRAO
 ): Promise<ResultadoAgendamento> {
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  // Preserva a sequência de reengajamento (ela tem ciclo de vida próprio): só
+  // limpa os alertas de vencimento antes de replanejá-los.
+  await cancelarAlertasVencimento();
 
   if (!(await permissaoConcedida())) {
     return { agendadas: 0, proxima: null, semPermissao: true };
@@ -155,6 +172,102 @@ export async function reagendarAlertas(
     proxima: plano[0]?.quando ?? null,
     semPermissao: false,
   };
+}
+
+export type VarianteReengajamento = 'documentacao' | 'presente';
+
+/** Copy e destino do push do 2º dia, por variante (ver reengajamento/index.ts). */
+const COPY_REENGAJAMENTO: Record<
+  VarianteReengajamento,
+  { titulo: string; corpo: string; tela: string }
+> = {
+  documentacao: {
+    titulo: 'Sua documentação precisa de atenção',
+    corpo: 'Faltam documentos no seu acervo. Organize tudo em minutos e nunca perca um prazo.',
+    tela: '/onboarding-fluxo',
+  },
+  presente: {
+    titulo: 'Um presente do Carteira CAC para você 🎁',
+    corpo: 'Você ganhou 10% de desconto em qualquer serviço de despachante. Toque para resgatar.',
+    tela: '/presente',
+  },
+};
+
+/**
+ * Agenda o REENGAJAMENTO do 2º dia (e um reforço no 5º) com a copy da variante.
+ * Deve ser chamado LOGO DEPOIS de {@link reagendarAlertas} (que cancela tudo):
+ * assim estes avisos sobrevivem até o próximo reagendamento, e como o app
+ * reagenda a cada abertura, o push só dispara se o usuário NÃO voltar. Quando o
+ * objetivo é cumprido, o chamador passa `variante=null` e nada fica pendente.
+ */
+/** Prefixo dos identificadores da sequência de reengajamento. */
+const REENG_PREFIXO = 'reeng-';
+/** Documentação: um lembrete por dia ATÉ uma semana. Presente: um toque só. */
+const REENG_DIAS: Record<VarianteReengajamento, number> = { documentacao: 7, presente: 1 };
+
+/**
+ * Agenda a SEQUÊNCIA de reengajamento de uma vez (no primeiro acesso): uma
+ * notificação por dia, de amanhã até `REENG_DIAS[variante]` dias. Cada dia
+ * dispara sozinho se o usuário não voltar; tocar numa delas ou cumprir o
+ * objetivo cancela o resto (ver cancelarReengajamento / reengajamento/index.ts).
+ * Identificadores estáveis — reagendar com o mesmo id apenas substitui.
+ */
+export async function agendarReengajamento(
+  variante: VarianteReengajamento | null,
+  hora: number = HORA_PADRAO
+): Promise<void> {
+  if (!variante) return;
+  if (!(await permissaoConcedida())) return;
+  const copy = COPY_REENGAJAMENTO[variante];
+  const dias = REENG_DIAS[variante];
+  for (let i = 1; i <= dias; i++) {
+    const quando = new Date();
+    quando.setDate(quando.getDate() + i);
+    quando.setHours(hora, 0, 0, 0);
+    await Notifications.scheduleNotificationAsync({
+      identifier: `${REENG_PREFIXO}${variante}-${i}`,
+      content: {
+        title: copy.titulo,
+        body: copy.corpo,
+        sound: true,
+        interruptionLevel: 'active',
+        data: { tipo: 'reengajamento', variante, tela: copy.tela, dia: i } as Record<string, unknown>,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: quando,
+        channelId: CANAL_ANDROID,
+      },
+    });
+  }
+}
+
+/** Variante da sequência de reengajamento ATUALMENTE agendada (ou null). */
+export async function reengajamentoAgendado(): Promise<VarianteReengajamento | null> {
+  const ns = await Notifications.getAllScheduledNotificationsAsync();
+  const r = ns.find((n) => (n.content.data as { tipo?: string } | undefined)?.tipo === 'reengajamento');
+  const v = (r?.content.data as { variante?: string } | undefined)?.variante;
+  return v === 'documentacao' || v === 'presente' ? v : null;
+}
+
+/** Cancela toda a sequência de reengajamento pendente (tocou ou cumpriu o objetivo). */
+export async function cancelarReengajamento(): Promise<void> {
+  const ns = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    ns
+      .filter((n) => (n.content.data as { tipo?: string } | undefined)?.tipo === 'reengajamento')
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier))
+  );
+}
+
+/** Cancela só os alertas de VENCIMENTO, preservando a sequência de reengajamento. */
+async function cancelarAlertasVencimento(): Promise<void> {
+  const ns = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    ns
+      .filter((n) => (n.content.data as { tipo?: string } | undefined)?.tipo !== 'reengajamento')
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier))
+  );
 }
 
 export async function limparAlertas(): Promise<void> {

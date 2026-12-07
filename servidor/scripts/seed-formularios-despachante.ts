@@ -5,6 +5,10 @@
  *   - Confirmação de que a verificação em duas etapas (2FA) está DESABILITADA [CHECKBOX]
  * Certidões obtidas por consulta (criminais/eleitoral) NÃO são pedidas ao usuário.
  *
+ * Também CRIA (se ainda não existir) os serviços listados em SERVICOS_CRIAR —
+ * hoje o "Quero me tornar um CAC", que conduz o registro de CAC no Exército.
+ * Serviços legados são apenas atualizados (campos + termo); nunca recriados.
+ *
  * Idempotente: REcria os campos do serviço (apaga os existentes e insere a lista
  * abaixo) e define o termo. Rode quando quiser repor os padrões:
  *   npx tsx scripts/seed-formularios-despachante.ts         # aplica
@@ -13,6 +17,33 @@
  * No servidor de produção o DATABASE_URL já é o MySQL local (sem túnel).
  */
 import { prisma } from '../src/db/cliente.js';
+
+/** Código estável do serviço de registro de CAC (o app referencia este código). */
+const COD_TORNAR_CAC = 'QUERO_SER_CAC';
+
+/**
+ * Serviços CRIADOS por este seed quando ausentes (o catálogo dinâmico não os
+ * semeia porque só semeia os legados quando a tabela está vazia). Os valores de
+ * preço/descrição são o PADRÃO — o backoffice pode editá-los sem update do app.
+ */
+const SERVICOS_CRIAR = [
+  {
+    codigo: COD_TORNAR_CAC,
+    nome: 'Quero me tornar um CAC',
+    subtitulo: 'Seu registro de CAC do início ao fim',
+    descricao:
+      'Cuidamos de todo o processo para você se tornar um CAC — Atirador desportivo, ' +
+      'Caçador ou Colecionador — e obter o seu CR (Certificado de Registro) junto ao ' +
+      'Comando do Exército. Do protocolo no SisGCAC ao acompanhamento, orientando você ' +
+      'em cada etapa e dizendo exatamente quais documentos reunir.',
+    icone: 'medal-outline',
+    // Taxa de concessão do CR de pessoa física (R$100) + honorário do serviço.
+    gruCentavos: 10000,
+    servicoCentavos: 30000,
+    unidade: 'por processo',
+    ordem: 5,
+  },
+];
 
 type Tipo = 'ARQUIVO' | 'TEXTO' | 'CHECKBOX' | 'SENHA_GOV';
 interface CampoSeed {
@@ -23,6 +54,14 @@ interface CampoSeed {
 }
 
 const dry = process.argv.includes('--dry');
+/**
+ * Por padrão, SÓ semeia o formulário de serviços que ainda NÃO têm campos (ex.:
+ * o novo "Quero me tornar um CAC") — assim rodar em produção nunca re-chaveia os
+ * campos de serviços legados (o que "perderia" o vínculo de documentos já
+ * enviados em processos em andamento, pois ValorCampo.campoId é solto, sem FK).
+ * Use --forcar para RE-aplicar (apagar e recriar) os padrões em todos.
+ */
+const forcar = process.argv.includes('--forcar');
 
 /** Campos comuns a todos os processos (acesso gov.br + 2FA + identificação). */
 const COMUNS: CampoSeed[] = [
@@ -139,6 +178,80 @@ const POR_SERVICO: Record<string, { termo: string; campos: CampoSeed[] }> = {
       txt('Motivo do transporte', 'Ex.: competição, mudança, manutenção.', false),
     ],
   },
+  // Registro de CAC (CR) no Comando do Exército — Decreto 11.615/2023 e IN
+  // 311/2025 (COLOG/DFPC). As certidões criminais (Federal, Estadual, Eleitoral,
+  // Militar) são obtidas por consulta pelo despachante e NÃO são pedidas aqui.
+  [COD_TORNAR_CAC]: {
+    termo: termoTornarCac(),
+    campos: [
+      ...COMUNS.map((c) =>
+        c.nome.startsWith('Comprovante de endereço')
+          ? {
+              ...c,
+              nome: 'Comprovante de residência (últimos 5 anos)',
+              descricao:
+                'Comprovantes que demonstrem seus domicílios nos últimos 5 anos (exigência do registro de CAC).',
+            }
+          : c
+      ),
+      txt(
+        'Categoria pretendida',
+        'Qual registro você quer: Atirador desportivo, Caçador e/ou Colecionador. Pode marcar mais de uma.',
+        true
+      ),
+      {
+        tipo: 'CHECKBOX' as const,
+        nome: 'Declaro cumprir a idade mínima da categoria',
+        descricao:
+          '18 anos para Atirador desportivo; 25 anos para Caçador e Colecionador (Decreto 11.615/2023). ' +
+          'Marque para confirmar que cumpre a idade mínima da categoria pretendida.',
+        obrigatorio: true,
+      },
+      arq(
+        'Laudo de aptidão psicológica',
+        'Laudo psicológico para manuseio de arma de fogo, por psicólogo credenciado na PF. Validade máxima de 1 ano.',
+        true
+      ),
+      arq(
+        'Comprovante de capacidade técnica',
+        'Comprovante de capacidade técnica para manuseio de arma de fogo, por instrutor credenciado na PF.',
+        true
+      ),
+      arq(
+        'Comprovante de ocupação lícita / renda',
+        'Declaração ou comprovante da sua ocupação lícita e de renda.',
+        true
+      ),
+      {
+        tipo: 'CHECKBOX' as const,
+        nome: 'Declaro ter local seguro para guarda do acervo (DSA)',
+        descricao:
+          'Cofre ou local seguro com tranca, que impeça o acesso de menores e de terceiros não autorizados ' +
+          '(Declaração de Segurança do Acervo).',
+        obrigatorio: true,
+      },
+      arq(
+        'Filiação a entidade de tiro (Atirador)',
+        'Comprovante de filiação a clube/entidade de tiro registrada no Exército. Obrigatório para Atirador desportivo.',
+        false
+      ),
+      arq(
+        'Filiação a entidade de caça (Caçador)',
+        'Comprovante de filiação a entidade de caça registrada. Para Caçador.',
+        false
+      ),
+      arq(
+        'Autorização do IBAMA (Caçador)',
+        'Documento do IBAMA que comprove a necessidade de manejo/abate de fauna exótica invasora (ex.: javali). Para Caçador.',
+        false
+      ),
+      txt(
+        'Temática da coleção (Colecionador)',
+        'Descreva a temática/projeto da sua coleção (ex.: armas de uma época, país ou fabricante). Para Colecionador.',
+        false
+      ),
+    ],
+  },
 };
 
 function arq(nome: string, descricao: string, obrigatorio: boolean): CampoSeed {
@@ -167,11 +280,70 @@ function termo(nomeServico: string): string {
   );
 }
 
+/** Termo de uso específico do serviço de registro de CAC. */
+function termoTornarCac(): string {
+  return (
+    'TERMO DE USO — Registro de CAC (Atirador, Caçador ou Colecionador)\n\n' +
+    'Este serviço conduz o processo de obtenção do CR (Certificado de Registro) de CAC junto ao ' +
+    'Comando do Exército (DFPC/SisGCAC), conforme o Decreto nº 11.615/2023 e a legislação vigente.\n\n' +
+    'O valor pago refere-se EXCLUSIVAMENTE ao serviço de despachante e às taxas administrativas ' +
+    'correspondentes. NÃO estão incluídos valores de serviços de terceiros, como laudo de aptidão ' +
+    'psicológica, comprovante de capacidade técnica, filiação a entidade de tiro/caça, taxas e ' +
+    'emolumentos de órgãos (Exército, Polícia Federal, IBAMA) ou quaisquer custos externos.\n\n' +
+    'Você declara estar ciente de que, para se tornar CAC, deve CUMPRIR TODOS OS REQUISITOS LEGAIS ' +
+    'da categoria pretendida, entre eles: idade mínima (18 anos para Atirador; 25 anos para Caçador e ' +
+    'Colecionador), idoneidade e ausência de antecedentes/processos criminais, ocupação lícita, ' +
+    'comprovação de residência, aptidão psicológica e capacidade técnica válidas, local seguro para ' +
+    'guarda do acervo e, quando for o caso, filiação a entidade de tiro/caça registrada.\n\n' +
+    'O DEFERIMENTO do processo NÃO depende de nós: a análise e a decisão cabem exclusivamente aos ' +
+    'órgãos competentes. O pagamento do serviço NÃO garante a aprovação/deferimento do pedido, que ' +
+    'depende de variáveis do próprio cliente (antecedentes, cumprimento dos requisitos, veracidade e ' +
+    'completude da documentação) e da legislação vigente, que pode mudar a qualquer tempo.\n\n' +
+    'Você é responsável por fornecer documentação verdadeira, completa e legível, e por manter os ' +
+    'requisitos exigidos pela lei. Ao marcar "Li e concordo", você declara estar ciente e de acordo ' +
+    'com todas estas condições.'
+  );
+}
+
 async function main() {
+  // 1) Cria os serviços próprios deste seed quando ainda não existem.
+  for (const s of SERVICOS_CRIAR) {
+    const existe = await prisma.servicoDespachante.findUnique({ where: { codigo: s.codigo } });
+    if (existe) {
+      console.log(`• ${s.codigo}: serviço já existe — mantendo preço/descrição`);
+      continue;
+    }
+    console.log(`+ ${s.codigo}: CRIANDO serviço "${s.nome}"`);
+    if (dry) continue;
+    await prisma.servicoDespachante.create({
+      data: {
+        codigo: s.codigo,
+        nome: s.nome,
+        subtitulo: s.subtitulo,
+        descricao: s.descricao,
+        icone: s.icone,
+        gruCentavos: s.gruCentavos,
+        servicoCentavos: s.servicoCentavos,
+        unidade: s.unidade,
+        porArma: false,
+        ativo: true,
+        ordem: s.ordem,
+      },
+    });
+  }
+
+  // 2) (Re)aplica campos + termo de cada serviço do catálogo abaixo.
   for (const [codigo, def] of Object.entries(POR_SERVICO)) {
     const servico = await prisma.servicoDespachante.findUnique({ where: { codigo } });
     if (!servico) {
       console.log(`• ${codigo}: serviço não encontrado — pulando`);
+      continue;
+    }
+    // Não-destrutivo por padrão: se já tem campos, não mexe (preserva edições do
+    // admin e o vínculo de documentos de processos em andamento). --forcar reseta.
+    const jaTemCampos = await prisma.campoServicoDespachante.count({ where: { servicoId: servico.id } });
+    if (jaTemCampos > 0 && !forcar) {
+      console.log(`• ${codigo}: já tem ${jaTemCampos} campo(s) — mantido (use --forcar para repor)`);
       continue;
     }
     console.log(`• ${codigo}: ${def.campos.length} campo(s) + termo`);

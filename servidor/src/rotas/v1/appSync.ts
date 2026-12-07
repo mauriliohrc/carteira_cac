@@ -4,6 +4,7 @@ import { prisma } from '../../db/cliente.js';
 import { exigirApp } from '../../http/guardas.js';
 import { invalido, naoEncontrado } from '../../http/erros.js';
 import { registrarEventoUsuario, type TipoEventoUsuario } from '../../dominio/eventoUsuario.js';
+import { creditarIndicacaoSePronto } from '../../dominio/crescimento.js';
 
 /** Sync tipos do acervo que viram evento na timeline (criar/editar/remover). */
 const EVENTOS_ACERVO: Record<string, { criado: TipoEventoUsuario; editado: TipoEventoUsuario; removido: TipoEventoUsuario }> = {
@@ -127,6 +128,11 @@ export async function rotasSyncAppV1(app: FastifyInstance) {
             descricao: rotuloAcervo(r.tipo, r.dados),
             meta: { registroId: r.registroId },
           });
+        }
+        // Indicação: documento novo pode cumprir a condição do indicado (subiu
+        // CR/CRAF/Guia) e creditar 1 mês ao indicador. Idempotente, best-effort.
+        if (r.tipo === 'documentos' && evento === 'DOC_CRIADO') {
+          void creditarIndicacaoSePronto(usuarioId).catch(() => {});
         }
       }
     }

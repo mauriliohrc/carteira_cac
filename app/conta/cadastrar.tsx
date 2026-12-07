@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
@@ -8,6 +8,7 @@ import { Campo } from '@/ui/formulario';
 import { useConta } from '@/conta/ContaContext';
 import { ErroConta } from '@/conta/api';
 import { emailValido, limparCPF, mascaraCPF, validarCPF } from '@/conta/cpf';
+import { CHAVES, lerConfig } from '@/db/config';
 
 /** (DD) 9XXXX-XXXX conforme o usuário digita. */
 function mascaraCelular(v: string): string {
@@ -26,9 +27,17 @@ export default function Cadastrar() {
   const [email, setEmail] = useState('');
   const [celular, setCelular] = useState('');
   const [senha, setSenha] = useState('');
+  const [codigoIndicacao, setCodigoIndicacao] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [tocado, setTocado] = useState(false);
   const [enviando, setEnviando] = useState(false);
+
+  // Pré-preenche o código de indicação capturado de um deep link (?ref=...).
+  useEffect(() => {
+    void lerConfig(CHAVES.indicacaoCodigo).then((c) => {
+      if (c) setCodigoIndicacao(c);
+    });
+  }, []);
 
   const cpfOk = validarCPF(cpf);
   const emailOk = emailValido(email);
@@ -50,6 +59,7 @@ export default function Cadastrar() {
         email: email.trim(),
         senha,
         celular: celularDigitos,
+        codigoIndicacao: codigoIndicacao.trim() || undefined,
       });
       router.back();
     } catch (e) {
@@ -109,6 +119,16 @@ export default function Cadastrar() {
         obrigatorio
         segredo
         erro={tocado && !senhaOk ? 'A senha deve ter ao menos 6 caracteres.' : null}
+      />
+
+      <Campo
+        rotulo="Código de indicação"
+        valor={codigoIndicacao}
+        aoMudar={(v) => setCodigoIndicacao(v.toUpperCase())}
+        autoCapitalize="characters"
+        placeholder="Opcional"
+        maxLength={20}
+        dica="Tem o código de quem te indicou? Vocês dois ganham Premium."
       />
 
       {erro ? <Text style={p.erro}>{erro}</Text> : null}

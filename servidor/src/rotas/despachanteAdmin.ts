@@ -17,7 +17,14 @@ import { refletirProcessoNoSync, removerProcessoDoSync } from '../dominio/despac
 import { cancelarCobranca } from '../integracoes/asaas.js';
 import { precoUnitario } from '../dominio/despachante.js';
 import { resolverConfigAsaas, urlWebhookAsaas } from '../dominio/asaasConfig.js';
-import { lerTexto, gravarTexto, CHAVE_WHATSAPP_JURIDICO } from '../config/configStore.js';
+import {
+  lerTexto,
+  gravarTexto,
+  CHAVE_WHATSAPP_JURIDICO,
+  CHAVE_APP_VERSAO_IOS,
+  CHAVE_APP_VERSAO_ANDROID,
+  CHAVE_APP_DOWNLOAD_URL,
+} from '../config/configStore.js';
 
 const TAMANHO_PAGINA = 50;
 /** Teto de um arquivo (documento) do despachante. */
@@ -397,6 +404,28 @@ export async function rotasDespachanteAdmin(app: FastifyInstance) {
   app.put('/api/admin/config/juridico', async (req) => {
     const { whatsappJuridico } = z.object({ whatsappJuridico: z.string().trim().max(30) }).parse(req.body);
     await gravarTexto(CHAVE_WHATSAPP_JURIDICO, whatsappJuridico.replace(/\D/g, ''));
+    return { ok: true };
+  });
+
+  // Versão do app disponível na loja (iOS/Android) + URL de download. O app
+  // compara com a sua versão e mostra o banner "desatualizado" quando for menor.
+  app.get('/api/admin/config/app-versao', async () => ({
+    ios: (await lerTexto(CHAVE_APP_VERSAO_IOS)) ?? '',
+    android: (await lerTexto(CHAVE_APP_VERSAO_ANDROID)) ?? '',
+    urlDownload: (await lerTexto(CHAVE_APP_DOWNLOAD_URL)) ?? '',
+  }));
+
+  app.put('/api/admin/config/app-versao', async (req) => {
+    const { ios, android, urlDownload } = z
+      .object({
+        ios: z.string().trim().max(20).optional(),
+        android: z.string().trim().max(20).optional(),
+        urlDownload: z.string().trim().max(200).optional(),
+      })
+      .parse(req.body);
+    if (ios !== undefined) await gravarTexto(CHAVE_APP_VERSAO_IOS, ios);
+    if (android !== undefined) await gravarTexto(CHAVE_APP_VERSAO_ANDROID, android);
+    if (urlDownload !== undefined) await gravarTexto(CHAVE_APP_DOWNLOAD_URL, urlDownload);
     return { ok: true };
   });
 

@@ -19,6 +19,7 @@ import {
 } from '../../dominio/despachanteCatalogo.js';
 import { aoCriarProcesso, aoEnviarDocumento } from '../../dominio/despachanteNotificacoes.js';
 import { registrarEventoUsuario } from '../../dominio/eventoUsuario.js';
+import { aplicarDescontoDisponivel, descontoDisponivel, marcarDescontoConsumido } from '../../dominio/crescimento.js';
 import { lerTexto, CHAVE_WHATSAPP_JURIDICO } from '../../config/configStore.js';
 
 /** Teto de um documento enviado pelo usuário. */
@@ -123,11 +124,14 @@ export async function rotasDespachanteAppV1(app: FastifyInstance) {
 
   // Catálogo dinâmico (preços resolvidos + campos de formulário + status).
   app.get('/app/despachante/servicos', async (req) => {
-    const [servicos, status, whatsappJuridico, filiado] = await Promise.all([
+    const [servicos, status, whatsappJuridico, filiado, desconto] = await Promise.all([
       resolverServicosDinamicos(true),
       listarStatus(),
       lerTexto(CHAVE_WHATSAPP_JURIDICO),
       usuarioFiliado(req.usuario!.id),
+      // Defensivo: se a tabela de descontos ainda não existir (migration não
+      // aplicada), o catálogo — chamado por apps antigos — NÃO pode cair.
+      descontoDisponivel(req.usuario!.id).catch(() => null),
     ]);
     return {
       servicos: servicos.map(apresentarServico),
@@ -137,6 +141,11 @@ export async function rotasDespachanteAppV1(app: FastifyInstance) {
       // Se o usuário é filiado da liga (define qual preço a tela destaca e se
       // mostra o convite para filiar). Fonte da verdade da cobrança é o servidor.
       filiado,
+      // Desconto pessoal ("presente") aplicado no total ao contratar. O app só
+      // EXIBE; o servidor aplica de fato na criação do pedido.
+      desconto: desconto
+        ? { percentual: desconto.percentual, origem: desconto.origem, expiraEm: desconto.expiraEm?.toISOString() ?? null }
+        : null,
     };
   });
 
@@ -208,7 +217,13 @@ export async function rotasDespachanteAppV1(app: FastifyInstance) {
     // Sem faixas cadastradas, cai no preço legado (= servico.precoCentavos).
     const filiado = await usuarioFiliado(usuario.id);
     const precoUnitarioCentavos = precoUnitario(servico, itens.length, filiado);
-    const totalCentavos = precoTotalPedido(servico, itens.length, filiado);
+    const totalBrutoCentavos = precoTotalPedido(servico, itens.length, filiado);
+    // Desconto pessoal ("presente"): reduz o TOTAL cobrado (Asaas). O preço por
+    // processo fica o de lista; o quanto foi descontado é auditado no registro
+    // do desconto. Consumido só depois que o pedido é criado com sucesso.
+    const { totalCentavos, desconto } = await aplicarDescontoDisponivel(usuario.id, totalBrutoCentavos).catch(
+      () => ({ totalCentavos: totalBrutoCentavos, desconto: null as null })
+    );
 
     let asaasCustomerId = usuario.asaasCustomerId;
     if (!asaasCustomerId) {
@@ -260,6 +275,11 @@ export async function rotasDespachanteAppV1(app: FastifyInstance) {
     }
     // Um único "pedido criado" (evita N notificações).
     void aoCriarProcesso(atualizados[0]!, servico.nome).catch(() => {});
+
+    // Consome o desconto (se houve), ligando-o ao pedido para auditoria.
+    if (desconto) {
+      await marcarDescontoConsumido(desconto.id, criados[0]!.id, desconto.valorCentavos).catch(() => {});
+    }
 
     // Devolve os processos COMPLETOS — o app grava cada um no SQLite local.
     const full = (p: ProcessoDespachante) => ({

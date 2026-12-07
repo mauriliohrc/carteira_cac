@@ -122,6 +122,8 @@ export const cadastroAppSchema = z.object({
   senha: z.string().min(6, 'A senha deve ter ao menos 6 caracteres'),
   /** Obrigatório — número para contato, suporte e cobranças (Despachante/Liga). */
   celular: celularObrigatorio,
+  /** Código de indicação de quem convidou (opcional). */
+  codigoIndicacao: z.string().trim().max(20).optional().nullable(),
 });
 
 /** Atualização de perfil pelo app (hoje só o celular). */

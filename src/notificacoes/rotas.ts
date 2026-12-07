@@ -10,11 +10,20 @@
 
 export interface DadosNotificacao {
   /** Classe da notificação — ajuda no roteamento e em métricas. */
-  tipo?: 'vencimento' | 'habitualidade' | 'noticia' | 'competicao';
+  tipo?: 'vencimento' | 'habitualidade' | 'noticia' | 'competicao' | 'reengajamento';
+  /** Variante do reengajamento do 2º dia ('documentacao' | 'presente'). */
+  variante?: string;
   documentoId?: string;
   armaId?: string;
   noticiaId?: string;
   competicaoId?: string;
+  /**
+   * Código do serviço de despachante a contratar direto do aviso (ex.:
+   * 'RENOVACAO_CRAF' num vencimento de CRAF). Quando presente, o toque abre a
+   * tela de pedido já com o serviço (e a arma, via `armaId`) pré-selecionados —
+   * o loop "vencimento → renovação em 1 toque".
+   */
+  servicoDespachante?: string;
   /** Rota literal (fallback de telas sem id, ex.: a caixa de avisos). */
   tela?: string;
 }
@@ -26,6 +35,12 @@ export type DestinoRota =
 
 export function hrefDeDados(dados: DadosNotificacao | null | undefined): DestinoRota | null {
   if (!dados) return null;
+  // Vencimento com serviço: abre o pedido já com o serviço (e a arma) prontos.
+  if (dados.servicoDespachante) {
+    const params: Record<string, string> = { tipo: String(dados.servicoDespachante) };
+    if (dados.armaId) params.armaId = String(dados.armaId);
+    return { pathname: '/despachante/pedido', params };
+  }
   if (dados.noticiaId) return { pathname: '/noticias/[id]', params: { id: String(dados.noticiaId) } };
   if (dados.competicaoId)
     return { pathname: '/competicoes/[id]', params: { id: String(dados.competicaoId) } };

@@ -26,6 +26,7 @@ import {
 } from '../../integracoes/email.js';
 import { dispararBoasVindas } from '../../whatsapp/automacoes.js';
 import { registrarEventoUsuario } from '../../dominio/eventoUsuario.js';
+import { registrarIndicacaoNoCadastro } from '../../dominio/crescimento.js';
 import { registrarLogEmail } from '../../log/auditoriaEmail.js';
 
 const VALIDADE_RESET_MS = 60 * 60 * 1000; // 1 hora
@@ -52,7 +53,7 @@ export async function rotasAppV1(app: FastifyInstance) {
     '/app/auth/cadastro',
     { preHandler: limitarTaxa({ nome: 'cadastro', max: 10, janelaMs: 60 * 60 * 1000 }) },
     async (req, reply) => {
-    const { nome, cpf, email, senha, celular } = cadastroAppSchema.parse(req.body);
+    const { nome, cpf, email, senha, celular, codigoIndicacao } = cadastroAppSchema.parse(req.body);
     const senhaHash = await gerarHash(senha);
     try {
       const usuario = await prisma.$transaction(async (tx) => {
@@ -87,6 +88,8 @@ export async function rotasAppV1(app: FastifyInstance) {
         origem: 'APP',
         descricao: usuario.email,
       });
+      // Indicação (referral): vincula ao indicador se veio um código. Best-effort.
+      void registrarIndicacaoNoCadastro(usuario.id, codigoIndicacao);
       const token = assinarTokenApp(usuario.id);
       reply.code(201);
       return { token, usuario: apresentarUsuarioApp(usuario) };

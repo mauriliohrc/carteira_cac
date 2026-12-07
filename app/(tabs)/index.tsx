@@ -8,11 +8,13 @@ import { useApp } from '@/estado/AppContext';
 import { Botao, Secao, Tela, Vazio } from '@/ui/base';
 import { CartaoDocumento } from '@/ui/cartoes';
 import { CartaoConta } from '@/conta/CartaoConta';
+import { BannerAtualizacao } from '@/ui/BannerAtualizacao';
 import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { SecaoNoticiasPainel } from '@/noticias/SecaoNoticiasPainel';
 import { SecaoCompeticoesPainel } from '@/competicoes/SecaoCompeticoesPainel';
 import { ResumoHabitualidade } from '@/ui/habitualidade';
 import { obterFiliacao, filiacaoVigente } from '@/db/filiacoes';
+import { CHAVES, lerConfig } from '@/db/config';
 import type { Filiacao } from '@/domain/tipos';
 
 export default function Painel() {
@@ -33,6 +35,23 @@ export default function Painel() {
 
   const semNada = armas.length === 0 && documentos.length === 0;
 
+  // Bônus de Premium (ex.: indicação) que VENCEU: oferece renovar. `fim` no
+  // passado + sem bônus ativo + sem Premium = acabou o mês de presente.
+  const [bonusVenceu, setBonusVenceu] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        const [fim, ativo] = await Promise.all([
+          lerConfig(CHAVES.premiumBonusFim),
+          lerConfig(CHAVES.premiumBonus),
+        ]);
+        setBonusVenceu(
+          !!fim && ativo !== '1' && !premium && new Date(fim).getTime() < Date.now()
+        );
+      })().catch(() => {});
+    }, [premium])
+  );
+
   return (
     <Tela
       sobBarra
@@ -50,6 +69,8 @@ export default function Painel() {
         />
       }
     >
+      <BannerAtualizacao />
+
       <CartaoConta />
 
       {/* Filiação ativa pendente de documento: um toque leva para completar. */}
@@ -94,6 +115,38 @@ export default function Painel() {
             </Text>
           </View>
           <Ionicons name="arrow-forward-circle" size={26} color={c.latao} />
+        </Pressable>
+      ) : null}
+
+      {/* Bônus de Premium acabou: convida a renovar (assinar/filiar). */}
+      {bonusVenceu ? (
+        <Pressable style={p.bonus} onPress={() => router.push('/premium')}>
+          <View style={p.bonusIcone}>
+            <Ionicons name="hourglass-outline" size={20} color={c.latao} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={p.bonusTitulo}>Seu mês de Premium acabou</Text>
+            <Text style={p.bonusSub}>
+              Continue com backup, acervo ilimitado e tudo liberado — assine ou filie-se à liga.
+            </Text>
+          </View>
+          <Ionicons name="arrow-forward-circle" size={24} color={c.latao} />
+        </Pressable>
+      ) : null}
+
+      {/* Indicação — pós-aha: só depois que a pessoa já tem acervo (teve valor). */}
+      {!semNada ? (
+        <Pressable style={p.indicacao} onPress={() => router.push('/indicacao' as never)}>
+          <View style={p.indicacaoIcone}>
+            <Ionicons name="gift" size={20} color={c.primario} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={p.indicacaoTitulo}>Indique e ganhe 1 mês de Premium</Text>
+            <Text style={p.indicacaoSub}>
+              Convide outros CACs: quando cadastrarem o primeiro documento, você ganha.
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.textoFraco} />
         </Pressable>
       ) : null}
 
@@ -198,4 +251,48 @@ const folha = (c: Paleta) =>
     ligaSelo: { ...tipo.etiqueta, fontSize: 9, color: c.latao, marginBottom: 2 },
     ligaTitulo: { ...tipo.subtitulo, color: c.texto },
     ligaSub: { ...tipo.corpoPequeno, color: c.textoMedio, marginTop: 2 },
+
+    bonus: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
+      marginTop: espaco.md,
+      padding: espaco.lg,
+      borderRadius: raio.md,
+      backgroundColor: c.lataoFraco,
+      borderWidth: 1,
+      borderColor: `${c.latao}88`,
+    },
+    bonusIcone: {
+      width: 40,
+      height: 40,
+      borderRadius: raio.sm,
+      backgroundColor: `${c.latao}22`,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    bonusTitulo: { ...tipo.subtitulo, color: c.texto },
+    bonusSub: { ...tipo.corpoPequeno, color: c.textoMedio, marginTop: 2 },
+
+    indicacao: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
+      marginTop: espaco.md,
+      padding: espaco.lg,
+      borderRadius: raio.md,
+      backgroundColor: c.primarioFraco,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${c.primario}66`,
+    },
+    indicacaoIcone: {
+      width: 40,
+      height: 40,
+      borderRadius: raio.sm,
+      backgroundColor: `${c.primario}22`,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    indicacaoTitulo: { ...tipo.subtitulo, color: c.texto },
+    indicacaoSub: { ...tipo.corpoPequeno, color: c.textoMedio, marginTop: 2 },
   });

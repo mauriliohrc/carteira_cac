@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,14 +15,19 @@ import { registrarOfertaExibida } from '@/liga/oferta';
 import { registrarEvento, type PassoOnb } from '@/metricas';
 
 /**
- * Fluxo guiado único: conta → validar e-mail → CR/Posse/Porte → CRAF → premium.
+ * Fluxo guiado único: conta → validar e-mail → qualificação → CR/Posse/Porte →
+ * CRAF → filiação → liga.
  *
- * Os passos são DERIVADOS do estado (está logado? e-mail confirmado? tem
- * documento? tem arma?), não uma máquina manual. Assim ele "retoma" sozinho ao
- * voltar das telas de conta e serve tanto ao novo usuário quanto a quem já tem
- * conta mas ainda não cadastrou nada. Nada é obrigatório: dá para pular cada
- * passo. A captura de documento/CRAF NÃO abre formulário: sobe o arquivo, a IA
- * lê e a gente cria o esqueleto do acervo na hora.
+ * Os passos são DERIVADOS do estado (está logado? e-mail confirmado? já é CAC?
+ * tem equipamento? tem documento? tem arma? é filiado?), não uma máquina manual.
+ * Assim ele "retoma" sozinho ao voltar das telas de conta e serve tanto ao novo
+ * usuário quanto a quem já tem conta mas ainda não cadastrou nada. Nada é
+ * obrigatório: dá para pular cada passo.
+ *
+ * A QUALIFICAÇÃO roteia quem ainda não é do mundo CAC: quem não é CAC nem tem
+ * equipamento é convidado a se tornar CAC (serviço de despachante); quem não tem
+ * interesse entra no app sem pressão. A captura de documento/CRAF NÃO abre
+ * formulário: sobe o arquivo, a IA lê e a gente cria o esqueleto do acervo.
  */
 export default function OnboardingFluxo() {
   const c = useCores();
@@ -38,16 +43,45 @@ export default function OnboardingFluxo() {
   const [analisando, setAnalisando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  const etapa: 'conta' | 'validar' | 'cr' | 'craf' | 'premium' =
-    !logado && !pulouConta
-      ? 'conta'
-      : logado && usuario && !usuario.emailVerificado && !pulouValidar
-        ? 'validar'
-        : documentos.length === 0 && !pulouCR
-          ? 'cr'
-          : !pulouCRAF
-            ? 'craf'
-            : 'premium';
+  // Qualificação (respostas efêmeras, como os "pulou*"): já é CAC? tem
+  // equipamento (posse/porte)? recusou se tornar CAC? já é filiado a um clube?
+  const [ehCac, setEhCac] = useState<boolean | null>(null);
+  const [temEquip, setTemEquip] = useState<boolean | null>(null);
+  const [recusouCac, setRecusouCac] = useState(false);
+  const [filiado, setFiliado] = useState<boolean | null>(null);
+
+  type Etapa =
+    | 'conta'
+    | 'validar'
+    | 'q-cac'
+    | 'q-equip'
+    | 'q-interesse'
+    | 'despedida'
+    | 'cr'
+    | 'craf'
+    | 'q-filiado'
+    | 'premium';
+
+  const etapa: Etapa = !logado && !pulouConta
+    ? 'conta'
+    : logado && usuario && !usuario.emailVerificado && !pulouValidar
+      ? 'validar'
+      : ehCac === null
+        ? 'q-cac'
+        : ehCac === false && temEquip === null
+          ? 'q-equip'
+          : ehCac === false && temEquip === false && !recusouCac
+            ? 'q-interesse'
+            : ehCac === false && temEquip === false && recusouCac
+              ? 'despedida'
+              : // A partir daqui a pessoa está qualificada (é CAC ou tem equipamento).
+                documentos.length === 0 && !pulouCR
+                ? 'cr'
+                : !pulouCRAF
+                  ? 'craf'
+                  : filiado === null
+                    ? 'q-filiado'
+                    : 'premium';
 
   // Métricas do funil: 'onb_iniciou' uma vez e 'onb_passo_entrou' na 1ª vez que
   // cada passo aparece. O passo 'premium' vira 'liga' (nome do funil no server).
@@ -61,8 +95,8 @@ export default function OnboardingFluxo() {
       iniciouRegistrado.current = true;
       void registrarEvento('onb_iniciou');
     }
-    const passo: PassoOnb = etapa === 'premium' ? 'liga' : etapa;
-    if (!passosVistos.current.has(passo)) {
+    const passo = passoDoFunil(etapa);
+    if (passo && !passosVistos.current.has(passo)) {
       passosVistos.current.add(passo);
       void registrarEvento('onb_passo_entrou', { passo });
     }
@@ -73,6 +107,23 @@ export default function OnboardingFluxo() {
     }
   }, [etapa]);
 
+  // Animação de entrada: cada troca de passo entra com um leve fade + subida.
+  // Sutil de propósito — dá vida ao fluxo sem roubar a atenção do conteúdo.
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [etapa, anim]);
+  const animEstilo = {
+    opacity: anim,
+    transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+  };
+
   // O passo do CRAF é um laço: enviou um, perguntamos "mais um?" e só saímos
   // quando ele disser que não quer mais. Assim ele cadastra o acervo inteiro já
   // no onboarding — e vê, logo em seguida, quanta coisa o Premium destrava.
@@ -82,6 +133,15 @@ export default function OnboardingFluxo() {
     void registrarEvento('onb_concluiu');
     await gravarConfig(CHAVES.onboardingFluxo, '1').catch(() => {});
     router.back();
+  };
+
+  // "Quero me tornar um CAC": encerra o onboarding e cai DIRETO no teste de
+  // perfil (checklist). De lá a pessoa escolhe seguir para o serviço ou não.
+  // `replace` para o fluxo não ficar embaixo.
+  const irParaChecklistCac = async () => {
+    void registrarEvento('onb_tornar_cac');
+    await gravarConfig(CHAVES.onboardingFluxo, '1').catch(() => {});
+    router.replace('/checklist-cac' as never);
   };
 
   const enviarCR = async () => {
@@ -115,82 +175,155 @@ export default function OnboardingFluxo() {
   return (
     <View style={[p.fundo, { paddingTop: inset.top + espaco.lg, paddingBottom: inset.bottom + espaco.lg }]}>
       <ScrollView contentContainerStyle={p.conteudo} showsVerticalScrollIndicator={false}>
-        {etapa === 'conta' ? (
-          <Passo
-            p={p}
-            c={c}
-            selo="SUA CONTA NA NUVEM"
-            icone="cloud-upload"
-            titulo={'Seu acervo seguro\nem qualquer aparelho'}
-            sub="Com uma conta grátis, seu acervo sincroniza na nuvem e você acessa de qualquer celular. Sem conta, tudo fica só neste aparelho."
-            itens={[
-              { icone: 'cloud-done-outline', texto: 'Backup automático — nada se perde' },
-              { icone: 'phone-portrait-outline', texto: 'Troque de celular sem perder o acervo' },
-              { icone: 'document-attach-outline', texto: 'Documentos e fotos sincronizados' },
-            ]}
-          />
-        ) : null}
+        <Animated.View style={animEstilo}>
+          {etapa === 'conta' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="SUA CONTA NA NUVEM"
+              icone="cloud-upload"
+              titulo={'Seu acervo seguro\nem qualquer aparelho'}
+              sub="Com uma conta grátis, seu acervo sincroniza na nuvem e você acessa de qualquer celular. Sem conta, tudo fica só neste aparelho."
+              itens={[
+                { icone: 'cloud-done-outline', texto: 'Backup automático — nada se perde' },
+                { icone: 'phone-portrait-outline', texto: 'Troque de celular sem perder o acervo' },
+                { icone: 'document-attach-outline', texto: 'Documentos e fotos sincronizados' },
+              ]}
+            />
+          ) : null}
 
-        {etapa === 'validar' ? (
-          <Passo
-            p={p}
-            c={c}
-            selo="CONFIRME SEU E-MAIL"
-            icone="mail-unread"
-            titulo={'Falta confirmar\nseu e-mail'}
-            sub={`Sua conta foi criada, mas ainda não está ativa. Enviamos um código para ${usuario?.email ?? 'seu e-mail'}. Confirmar ativa a conta e protege seus dados.`}
-          />
-        ) : null}
+          {etapa === 'validar' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="CONFIRME SEU E-MAIL"
+              icone="mail-unread"
+              titulo={'Falta confirmar\nseu e-mail'}
+              sub={`Sua conta foi criada, mas ainda não está ativa. Enviamos um código para ${usuario?.email ?? 'seu e-mail'}. Confirmar ativa a conta e protege seus dados.`}
+            />
+          ) : null}
 
-        {etapa === 'cr' ? (
-          <Passo
-            p={p}
-            c={c}
-            selo="PASSO 1 · SEU REGISTRO"
-            icone="ribbon"
-            titulo={'Envie seu CR,\nPosse ou Porte'}
-            sub="Só tire uma foto ou escolha o PDF — a IA lê o documento e preenche tudo pra você. Nada de formulário: o que faltar, você completa depois."
-          />
-        ) : null}
+          {etapa === 'q-cac' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="VAMOS COMEÇAR"
+              icone="shield-checkmark"
+              titulo={'Você já é CAC?'}
+              sub="Colecionador, Atirador desportivo ou Caçador com registro no Exército."
+            />
+          ) : null}
 
-        {etapa === 'craf' && !jaInseriuCraf ? (
-          <Passo
-            p={p}
-            c={c}
-            selo="PASSO 2 · SUA ARMA"
-            icone="shield-checkmark"
-            titulo={'Envie o CRAF\nde uma arma'}
-            sub="Suba o CRAF e a IA cria a ficha da arma automaticamente, com o documento já anexado. Você revisa e ajusta quando quiser."
-          />
-        ) : null}
+          {etapa === 'q-equip' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="QUASE LÁ"
+              icone="documents"
+              titulo={'Você já tem\nalgum equipamento?'}
+              sub="Arma de fogo registrada em posse ou porte — de defesa pessoal ou de qualquer natureza."
+            />
+          ) : null}
 
-        {etapa === 'craf' && jaInseriuCraf ? (
-          <Passo
-            p={p}
-            c={c}
-            selo={`${armas.length} ARMA${armas.length > 1 ? 'S' : ''} NO ACERVO`}
-            icone="checkmark-circle"
-            titulo={'Deseja inserir\nmais um CRAF?'}
-            sub="Tem mais de uma arma? Adicione o CRAF de cada uma agora — a IA monta a ficha de todas. Pare quando terminar."
-          />
-        ) : null}
+          {etapa === 'q-interesse' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="DÊ O PRIMEIRO PASSO"
+              icone="medal"
+              titulo={'Quer se tornar\num CAC?'}
+              sub="Atirador esportivo, caçador ou colecionador. A gente cuida de todo o processo do seu registro no Exército, do início ao fim."
+            />
+          ) : null}
 
-        {etapa === 'premium' ? (
-          <Passo
-            p={p}
-            c={c}
-            selo="FILIE-SE À LIGA"
-            icone="ribbon"
-            titulo={'Faça parte da\nliga esportiva'}
-            sub="A filiação à liga garante um ano de vínculo associativo, com validade na Polícia Federal para provas de nível nacional, assessoria jurídica — e libera o Premium completo do app. Prefere só o app? Dá pra usar de graça com uma arma, ou assinar a mensalidade."
-            itens={[
-              { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },
-              { icone: 'ribbon-outline', texto: 'Liga formalizada · responsáveis +10 anos no mercado' },
-              { icone: 'card-outline', texto: 'Carteirinha e certificado de filiação' },
-              { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
-            ]}
-          />
-        ) : null}
+          {etapa === 'despedida' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="TUDO CERTO"
+              icone="happy"
+              titulo={'O app fica aqui\nquando você precisar'}
+              sub="Quando quiser dar entrada no seu registro ou cadastrar um equipamento, é só voltar. Sem pressa."
+            />
+          ) : null}
+
+          {etapa === 'cr' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="PASSO 1 · SEU REGISTRO"
+              icone="ribbon"
+              titulo={'Envie seu CR,\nPosse ou Porte'}
+              sub="Só tire uma foto ou escolha o PDF — a IA lê o documento e preenche tudo pra você. Nada de formulário: o que faltar, você completa depois."
+            />
+          ) : null}
+
+          {etapa === 'craf' && !jaInseriuCraf ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="PASSO 2 · SUA ARMA"
+              icone="shield-checkmark"
+              titulo={'Envie o CRAF\nde uma arma'}
+              sub="Suba o CRAF e a IA cria a ficha da arma automaticamente, com o documento já anexado. Você revisa e ajusta quando quiser."
+            />
+          ) : null}
+
+          {etapa === 'craf' && jaInseriuCraf ? (
+            <Passo
+              p={p}
+              c={c}
+              selo={`${armas.length} ARMA${armas.length > 1 ? 'S' : ''} NO ACERVO`}
+              icone="checkmark-circle"
+              titulo={'Deseja inserir\nmais um CRAF?'}
+              sub="Tem mais de uma arma? Adicione o CRAF de cada uma agora — a IA monta a ficha de todas. Pare quando terminar."
+            />
+          ) : null}
+
+          {etapa === 'q-filiado' ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="SOBRE SUA ENTIDADE"
+              icone="people"
+              titulo={'Você é filiado a um\nclube de tiro hoje?'}
+              sub="A lei exige vínculo com uma entidade de tiro para o atirador manter o registro ativo."
+            />
+          ) : null}
+
+          {etapa === 'premium' && filiado === false ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="VOCÊ PRECISA DE UMA ENTIDADE"
+              icone="ribbon"
+              titulo={'Filie-se a uma\nentidade de tiro'}
+              sub="Sem vínculo com uma entidade de tiro você não mantém o registro ativo nem comprova habitualidade. Filie-se à nossa liga e resolva isso agora — com validade na Polícia Federal e assessoria jurídica."
+              itens={[
+                { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },
+                { icone: 'ribbon-outline', texto: 'Liga formalizada · responsáveis +10 anos no mercado' },
+                { icone: 'card-outline', texto: 'Carteirinha e certificado de filiação' },
+                { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
+              ]}
+            />
+          ) : null}
+
+          {etapa === 'premium' && filiado !== false ? (
+            <Passo
+              p={p}
+              c={c}
+              selo="FILIE-SE À LIGA"
+              icone="ribbon"
+              titulo={'Leve sua filiação\npara a nossa liga'}
+              sub="Você já tem uma entidade — some a nossa liga quando quiser: vínculo válido na PF, assessoria jurídica, preço de filiado nos serviços e o Premium completo do app."
+              itens={[
+                { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },
+                { icone: 'pricetags-outline', texto: 'Preço de filiado em todos os serviços' },
+                { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
+              ]}
+            />
+          ) : null}
+        </Animated.View>
       </ScrollView>
 
       <View style={p.rodape}>
@@ -227,6 +360,51 @@ export default function OnboardingFluxo() {
           </>
         ) : null}
 
+        {etapa === 'q-cac' ? (
+          <>
+            <Botao titulo="Sim, já sou CAC" icone="checkmark" aoTocar={() => setEhCac(true)} />
+            <Botao
+              titulo="Ainda não"
+              variante="secundario"
+              aoTocar={() => setEhCac(false)}
+              estilo={{ marginTop: espaco.sm }}
+            />
+          </>
+        ) : null}
+
+        {etapa === 'q-equip' ? (
+          <>
+            <Botao titulo="Sim, tenho (posse ou porte)" icone="checkmark" aoTocar={() => setTemEquip(true)} />
+            <Botao
+              titulo="Não tenho equipamento"
+              variante="secundario"
+              aoTocar={() => setTemEquip(false)}
+              estilo={{ marginTop: espaco.sm }}
+            />
+          </>
+        ) : null}
+
+        {etapa === 'q-interesse' ? (
+          <>
+            <Botao
+              titulo="Quero me tornar um CAC"
+              icone="medal-outline"
+              aoTocar={() => void irParaChecklistCac()}
+            />
+            <Pular
+              titulo="Não tenho interesse"
+              aoTocar={() => {
+                void registrarEvento('onb_sem_interesse');
+                setRecusouCac(true);
+              }}
+            />
+          </>
+        ) : null}
+
+        {etapa === 'despedida' ? (
+          <Botao titulo="Entrar no app" icone="arrow-forward" aoTocar={() => void concluir()} />
+        ) : null}
+
         {etapa === 'cr' ? (
           <>
             <Botao titulo="Enviar documento" icone="scan-outline" aoTocar={enviarCR} carregando={ocupado} />
@@ -260,10 +438,22 @@ export default function OnboardingFluxo() {
           </>
         ) : null}
 
+        {etapa === 'q-filiado' ? (
+          <>
+            <Botao titulo="Sim, já sou filiado" icone="checkmark" aoTocar={() => setFiliado(true)} />
+            <Botao
+              titulo="Ainda não sou filiado"
+              variante="secundario"
+              aoTocar={() => setFiliado(false)}
+              estilo={{ marginTop: espaco.sm }}
+            />
+          </>
+        ) : null}
+
         {etapa === 'premium' ? (
           <>
             <Botao
-              titulo="Quero me filiar à liga"
+              titulo={filiado === false ? 'Quero me filiar agora' : 'Quero me filiar à liga'}
               icone="ribbon"
               aoTocar={() => {
                 void registrarEvento('liga_filiou');
@@ -281,7 +471,7 @@ export default function OnboardingFluxo() {
               estilo={{ marginTop: espaco.sm }}
             />
             <Pular
-              titulo="Continuar grátis com 1 arma"
+              titulo={filiado === false ? 'Depois eu me filio' : 'Continuar grátis com 1 arma'}
               aoTocar={() => {
                 void registrarEvento('liga_recusou');
                 void concluir();
@@ -296,6 +486,30 @@ export default function OnboardingFluxo() {
       <AnalisandoDocumento visivel={analisando} />
     </View>
   );
+}
+
+/** Passo do onboarding → passo do funil (métrica). `despedida` não conta. */
+function passoDoFunil(etapa: string): PassoOnb | null {
+  switch (etapa) {
+    case 'conta':
+      return 'conta';
+    case 'validar':
+      return 'validar';
+    case 'q-cac':
+    case 'q-equip':
+    case 'q-interesse':
+      return 'qualificacao';
+    case 'cr':
+      return 'cr';
+    case 'craf':
+      return 'craf';
+    case 'q-filiado':
+      return 'filiado';
+    case 'premium':
+      return 'liga';
+    default:
+      return null;
+  }
 }
 
 function Passo({

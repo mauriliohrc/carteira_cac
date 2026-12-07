@@ -12,6 +12,8 @@ import {
   type ServicoDespachante,
 } from '@/despachante/api';
 import { reais } from '@/despachante/formato';
+import { SERVICO_TORNAR_CAC } from '@/despachante/api';
+import { ProvasSociais } from '@/ui/ProvasSociais';
 import type { TipoServicoDespachante } from '@/domain/tipos';
 
 /** Passos genéricos (serviços novos usam estes). */
@@ -44,7 +46,12 @@ const PASSOS: Partial<Record<
 export default function ServicoDespachanteTela() {
   const c = useCores();
   const p = useEstilos(folha);
-  const { tipo: tipoParam } = useLocalSearchParams<{ tipo: TipoServicoDespachante }>();
+  // `verificado=1` chega quando a pessoa passou no checklist do CAC: o botão
+  // deixa de ser "Verificar…" e vira "Contratar".
+  const { tipo: tipoParam, verificado } = useLocalSearchParams<{
+    tipo: TipoServicoDespachante;
+    verificado?: string;
+  }>();
 
   const [servico, setServico] = useState<ServicoDespachante | null>(null);
   const [filiado, setFiliado] = useState(false);
@@ -161,6 +168,8 @@ export default function ServicoDespachanteTela() {
             </View>
           )}
 
+          <ProvasSociais />
+
           <View style={p.termos}>
             <Text style={p.termosTitulo}>Antes de contratar, fique ciente:</Text>
             {[
@@ -175,15 +184,27 @@ export default function ServicoDespachanteTela() {
             ))}
           </View>
 
-          <Botao
-            titulo="Contratar"
-            icone="arrow-forward"
-            aoTocar={() =>
-              router.push({ pathname: '/despachante/pedido', params: { tipo: tipoParam } })
-            }
-            desabilitado={!servico}
-            estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
-          />
+          {(servico?.codigo ?? tipoParam) === SERVICO_TORNAR_CAC && verificado !== '1' ? (
+            // CAC ainda não verificado: primeiro confere os requisitos. O
+            // checklist, se aprovar, volta a esta tela com verificado=1.
+            <Botao
+              titulo="Verificar se posso me tornar um CAC"
+              icone="shield-checkmark-outline"
+              aoTocar={() => router.push('/checklist-cac' as never)}
+              desabilitado={!servico}
+              estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
+            />
+          ) : (
+            <Botao
+              titulo="Contratar"
+              icone="arrow-forward"
+              aoTocar={() =>
+                router.push({ pathname: '/despachante/pedido', params: { tipo: tipoParam } })
+              }
+              desabilitado={!servico}
+              estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
+            />
+          )}
         </>
       )}
     </Tela>
