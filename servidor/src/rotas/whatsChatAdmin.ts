@@ -27,10 +27,10 @@ async function nomeOperador(req: FastifyRequest): Promise<string | null> {
   return a?.nome ?? null;
 }
 
-/** Prefixa a mensagem manual com o nome do operador: "Nome:\n<texto>". */
+/** Prefixa a mensagem manual com o nome do operador: "Nome:\n\n<texto>". */
 function assinar(nome: string | null, texto: string): string {
   const n = nome?.trim();
-  return n ? `${n}:\n${texto}` : texto;
+  return n ? `${n}:\n\n${texto}` : texto;
 }
 
 /** Converte áudio (ex.: webm/opus do navegador) para ogg/opus que o WhatsApp toca. */
