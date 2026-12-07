@@ -386,6 +386,19 @@ export interface AppVersoes {
   versoes: { versao: string | null; usuarios: number }[];
   desatualizados: number;
   desconhecidos: number;
+  /** Contagem por plataforma vs. a versão de referência cadastrada no backoffice. */
+  plataformas: {
+    ios: VersaoPlataforma;
+    android: VersaoPlataforma;
+  };
+}
+
+/** `ref` = versão de referência (config app-versao); null se não cadastrada. */
+export interface VersaoPlataforma {
+  ref: string | null;
+  naUltima: number;
+  desatualizados: number;
+  total: number;
 }
 
 export interface EnvioPush {

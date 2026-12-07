@@ -92,20 +92,33 @@ function Conteudo() {
   // Cards agrupados por tópico (Usuários, Liga, Premium, Despachante, Demais).
   type Card = { titulo: string; valor: number; dica: string; href?: string };
 
-  const demais: Card[] = versoes
+  // 4 contadores por plataforma, usando a versão de REFERÊNCIA cadastrada no
+  // backoffice (Ajustes › App). Sem versão cadastrada → mostra "—" na dica.
+  const demais: Card[] = versoes?.plataformas
     ? [
         {
-          titulo: `Na última${versoes.latest ? ` · ${versoes.latest}` : ''}`,
-          valor: versoes.versoes.find((v) => v.versao === versoes.latest)?.usuarios ?? 0,
-          dica: 'Na versão mais nova',
-          href: versoes.latest ? `/dashboard/${encodeURIComponent(`versao:${versoes.latest}`)}` : undefined,
+          titulo: `Na última iOS${versoes.plataformas.ios.ref ? ` · ${versoes.plataformas.ios.ref}` : ''}`,
+          valor: versoes.plataformas.ios.naUltima,
+          dica: versoes.plataformas.ios.ref
+            ? `Usuários iOS na versão ${versoes.plataformas.ios.ref} (ou mais nova)`
+            : 'Defina a versão iOS em Ajustes › App',
         },
         {
-          titulo: 'Desatualizados',
-          // Quem não reporta versão (app antigo) também conta como desatualizado.
-          valor: versoes.desatualizados + versoes.desconhecidos,
-          dica: 'Abaixo da última ou sem versão',
-          href: '/dashboard/desatualizados',
+          titulo: `Na última Android${versoes.plataformas.android.ref ? ` · ${versoes.plataformas.android.ref}` : ''}`,
+          valor: versoes.plataformas.android.naUltima,
+          dica: versoes.plataformas.android.ref
+            ? `Usuários Android na versão ${versoes.plataformas.android.ref} (ou mais nova)`
+            : 'Defina a versão Android em Ajustes › App',
+        },
+        {
+          titulo: 'Desatualizados iOS',
+          valor: versoes.plataformas.ios.desatualizados,
+          dica: 'Abaixo da versão iOS de referência (ou sem versão)',
+        },
+        {
+          titulo: 'Desatualizados Android',
+          valor: versoes.plataformas.android.desatualizados,
+          dica: 'Abaixo da versão Android de referência (ou sem versão)',
         },
       ]
     : [];

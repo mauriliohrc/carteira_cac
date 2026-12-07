@@ -13,6 +13,7 @@ import { progressoHabitualidade } from '../dominio/habitualidadeProgresso.js';
 import { conflito, naoEncontrado } from '../http/erros.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { buscarArmas } from '../integracoes/shootinghouse.js';
+import { lerTexto, CHAVE_APP_VERSAO_IOS, CHAVE_APP_VERSAO_ANDROID } from '../config/configStore.js';
 
 /** Público como filtros combináveis (AND). Ver `publicoPushSchema`. */
 type Publico = {
@@ -531,7 +532,7 @@ export async function rotasPushAdmin(app: FastifyInstance) {
   app.get('/api/admin/app-versoes', async () => {
     const disp = await prisma.dispositivoPush.findMany({
       where: { ativo: true, usuarioId: { not: null } },
-      select: { usuarioId: true, appVersao: true },
+      select: { usuarioId: true, appVersao: true, plataforma: true },
     });
 
     const porUsuario = new Map<string, string | null>();
@@ -543,6 +544,37 @@ export async function rotasPushAdmin(app: FastifyInstance) {
         porUsuario.set(d.usuarioId!, d.appVersao);
       }
     }
+
+    // Contagem POR PLATAFORMA contra a versão de REFERÊNCIA cadastrada no
+    // backoffice (config app-versao). Por (usuário, plataforma), usa a maior
+    // versão vista. "Na última" = versão >= referência; "desatualizado" = versão
+    // menor que a referência OU desconhecida (app antigo que não reporta).
+    const [refIos, refAndroid] = await Promise.all([
+      lerTexto(CHAVE_APP_VERSAO_IOS),
+      lerTexto(CHAVE_APP_VERSAO_ANDROID),
+    ]);
+    const porUsuarioPlat = new Map<string, string | null>(); // `${usuarioId}|${plataforma}`
+    for (const d of disp) {
+      const k = `${d.usuarioId}|${d.plataforma}`;
+      const atual = porUsuarioPlat.get(k);
+      if (atual === undefined) porUsuarioPlat.set(k, d.appVersao);
+      else if (d.appVersao && (!atual || compararVersao(d.appVersao, atual) > 0))
+        porUsuarioPlat.set(k, d.appVersao);
+    }
+    function tally(plat: 'IOS' | 'ANDROID', ref: string | null) {
+      let naUltima = 0;
+      let desatualizados = 0;
+      let total = 0;
+      for (const [k, v] of porUsuarioPlat) {
+        if (!k.endsWith(`|${plat}`)) continue;
+        total += 1;
+        if (!ref) continue;
+        if (v && compararVersao(v, ref) >= 0) naUltima += 1;
+        else desatualizados += 1;
+      }
+      return { ref: ref || null, naUltima, desatualizados, total };
+    }
+    const plataformas = { ios: tally('IOS', refIos), android: tally('ANDROID', refAndroid) };
 
     const contagem = new Map<string, number>(); // '' = desconhecida
     for (const v of porUsuario.values()) {
@@ -566,7 +598,7 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       if (k !== '' && latest && compararVersao(k, latest) < 0) desatualizados += n;
     }
 
-    return { latest, totalUsuarios: porUsuario.size, versoes, desatualizados, desconhecidos };
+    return { latest, totalUsuarios: porUsuario.size, versoes, desatualizados, desconhecidos, plataformas };
   });
 
   // ---------------------------------------------------------- enviar push
