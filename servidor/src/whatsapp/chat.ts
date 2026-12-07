@@ -1,6 +1,8 @@
 import {
   downloadMediaMessage,
   jidNormalizedUser,
+  getContentType,
+  proto,
   type WASocket,
   type WAMessage,
   type WAMessageContent,
@@ -52,13 +54,45 @@ function paraNumero(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Remove camadas de embrulho (ephemeral, viewOnce, documentWithCaption). */
+/** Remove camadas de embrulho (ephemeral, viewOnce, documentWithCaption, edição). */
 function desembrulhar(m: WAMessageContent | null | undefined): WAMessageContent | null | undefined {
   let x = m;
   x = x?.ephemeralMessage?.message ?? x;
   x = x?.viewOnceMessage?.message ?? x?.viewOnceMessageV2?.message ?? x?.viewOnceMessageV2Extension?.message ?? x;
   x = x?.documentWithCaptionMessage?.message ?? x;
+  // Edição chega embrulhada em editedMessage (ou direto como protocolMessage).
+  x = x?.editedMessage?.message ?? x;
   return x;
+}
+
+/**
+ * contextInfo do nó de conteúdo (extendedText/image/video/…). Carrega a citação
+ * (quotedMessage/stanzaId) e o marcador de encaminhamento (isForwarded).
+ */
+function obterContextInfo(m: WAMessageContent | null | undefined): proto.IContextInfo | null | undefined {
+  if (!m) return null;
+  const tipo = getContentType(m);
+  if (!tipo) return null;
+  const node = (m as Record<string, unknown>)[tipo] as { contextInfo?: proto.IContextInfo } | undefined;
+  return node?.contextInfo;
+}
+
+interface ContextoMsg {
+  encaminhada: boolean;
+  resposta: { id: string | null; texto: string | null } | null;
+}
+
+/** Extrai encaminhamento e citação (resposta) de uma mensagem recebida. */
+function extrairContexto(message: WAMessageContent | null | undefined): ContextoMsg {
+  const ci = obterContextInfo(desembrulhar(message));
+  if (!ci) return { encaminhada: false, resposta: null };
+  const encaminhada = !!ci.isForwarded || (ci.forwardingScore ?? 0) > 0;
+  let resposta: ContextoMsg['resposta'] = null;
+  if (ci.quotedMessage) {
+    const c = extrairConteudo(ci.quotedMessage);
+    resposta = { id: ci.stanzaId ?? null, texto: c ? previewDe(c) : null };
+  }
+  return { encaminhada, resposta };
 }
 
 function extrairConteudo(message: WAMessageContent | null | undefined): Conteudo | null {
@@ -250,6 +284,12 @@ export function mensagemDTO(m: MensagemWhats) {
     midiaNome: m.midiaNome,
     status: m.status,
     remetente: m.remetente,
+    apagada: m.apagada,
+    editada: m.editada,
+    encaminhada: m.encaminhada,
+    respostaId: m.respostaId,
+    respostaTexto: m.respostaTexto,
+    respostaRemetente: m.respostaRemetente,
     timestamp: m.timestamp,
   };
 }
@@ -289,6 +329,37 @@ async function jidCanonico(sock: WASocket, msg: WAMessage): Promise<string | nul
   return null; // @g.us, @newsletter, @broadcast, status@broadcast…
 }
 
+/**
+ * Trata uma mensagem de protocolo que altera outra já existente: REVOKE marca a
+ * mensagem como apagada (sem removê-la); MESSAGE_EDIT atualiza o texto. Idempotente.
+ */
+async function tratarProtocolo(
+  pm: proto.Message.IProtocolMessage,
+  jid: string,
+  opts: { historico?: boolean }
+): Promise<void> {
+  const alvoId = pm.key?.id;
+  if (!alvoId) return;
+  const conversa = await prisma.conversaWhats.findUnique({ where: { jid }, select: { id: true } });
+  if (!conversa) return;
+  const alvo = await prisma.mensagemWhats.findFirst({ where: { conversaId: conversa.id, waId: alvoId } });
+  if (!alvo) return;
+
+  let dados: { apagada?: boolean; editada?: boolean; texto?: string | null } | null = null;
+  if (pm.type === proto.Message.ProtocolMessage.Type.REVOKE) {
+    dados = { apagada: true };
+  } else if (pm.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT) {
+    const novo = extrairConteudo(pm.editedMessage);
+    dados = { editada: true, texto: novo?.texto ?? alvo.texto };
+  }
+  if (!dados) return;
+
+  const atual = await prisma.mensagemWhats.update({ where: { id: alvo.id }, data: dados });
+  if (!opts.historico) {
+    emitirEventoChat({ tipo: 'mensagem-alterada', conversaId: conversa.id, mensagem: mensagemDTO(atual) });
+  }
+}
+
 async function processarMensagem(
   sock: WASocket,
   msg: WAMessage,
@@ -302,6 +373,14 @@ async function processarMensagem(
     if (!jid) return;
     if (!msg.message) return;
 
+    // Edição/exclusão chegam no upsert como protocolMessage (MESSAGE_EDIT/REVOKE).
+    // Sem isto, a edição vira uma linha "OUTRO" → "[mensagem não suportada]".
+    const pm = desembrulhar(msg.message)?.protocolMessage;
+    if (pm && (pm.type === proto.Message.ProtocolMessage.Type.REVOKE || pm.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT)) {
+      await tratarProtocolo(pm, jid, opts);
+      return;
+    }
+
     const waId = msg.key.id ?? null;
     if (waId) {
       // Eco do nosso próprio envio (backoffice/automação): o guard em memória
@@ -314,6 +393,7 @@ async function processarMensagem(
 
     const conteudo = extrairConteudo(msg.message);
     if (!conteudo) return;
+    const contexto = extrairContexto(msg.message);
 
     const fromMe = !!msg.key.fromMe;
     const ts = new Date(paraNumero(msg.messageTimestamp) * 1000 || Date.now());
@@ -346,6 +426,16 @@ async function processarMensagem(
           update: {},
         });
 
+    // Nome legível de quem escreveu a mensagem citada (quando a achamos no banco).
+    let respostaRemetente: string | null = null;
+    if (contexto.resposta?.id) {
+      const citada = await prisma.mensagemWhats.findFirst({
+        where: { conversaId: conversa.id, waId: contexto.resposta.id },
+        select: { direcao: true, remetente: true },
+      });
+      if (citada) respostaRemetente = citada.direcao === 'SAIDA' ? 'Você' : citada.remetente ?? (nome ?? null);
+    }
+
     const criada = await prisma.mensagemWhats.create({
       data: {
         conversaId: conversa.id,
@@ -358,6 +448,10 @@ async function processarMensagem(
         midiaNome: conteudo.nome ?? null,
         status: fromMe ? 'ENVIADA' : null,
         remetente,
+        encaminhada: contexto.encaminhada,
+        respostaId: contexto.resposta?.id ?? null,
+        respostaTexto: contexto.resposta?.texto ?? null,
+        respostaRemetente,
         timestamp: ts,
       },
     });
@@ -415,11 +509,20 @@ export function conectarListenersChat(sock: WASocket): void {
  * Persiste e emite uma mensagem de TEXTO enviada pelo backoffice OU por
  * campanha/automação. `nome` (quando conhecido) nomeia a conversa.
  */
+/** Metadados opcionais de saída: resposta (quoted) e encaminhamento. */
+export interface ExtraEnvio {
+  encaminhada?: boolean;
+  respostaId?: string | null;
+  respostaTexto?: string | null;
+  respostaRemetente?: string | null;
+}
+
 export async function registrarMensagemEnviada(
   jid: string,
   texto: string,
   waId: string | null,
-  nome?: string | null
+  nome?: string | null,
+  extra?: ExtraEnvio
 ) {
   const ts = new Date();
   const conversa = await upsertConversa(jid, {
@@ -436,6 +539,10 @@ export async function registrarMensagemEnviada(
       tipo: 'TEXTO',
       texto,
       status: 'ENVIADA',
+      encaminhada: extra?.encaminhada ?? false,
+      respostaId: extra?.respostaId ?? null,
+      respostaTexto: extra?.respostaTexto ?? null,
+      respostaRemetente: extra?.respostaRemetente ?? null,
       timestamp: ts,
     },
   });
@@ -467,7 +574,8 @@ export async function registrarMidiaEnviada(
   jid: string,
   m: { tipo: TipoMsg; buffer: Buffer; mime: string; nome?: string | null; caption?: string | null },
   waId: string | null,
-  nome?: string | null
+  nome?: string | null,
+  extra?: ExtraEnvio
 ) {
   const ts = new Date();
   const preview = previewDe({ tipo: m.tipo, texto: m.caption ?? null, nome: m.nome ?? null });
@@ -483,6 +591,10 @@ export async function registrarMidiaEnviada(
       midiaMime: m.mime,
       midiaNome: m.nome ?? null,
       status: 'ENVIADA',
+      encaminhada: extra?.encaminhada ?? false,
+      respostaId: extra?.respostaId ?? null,
+      respostaTexto: extra?.respostaTexto ?? null,
+      respostaRemetente: extra?.respostaRemetente ?? null,
       timestamp: ts,
     },
   });

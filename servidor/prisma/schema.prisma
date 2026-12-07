@@ -1304,6 +1304,16 @@ model MensagemWhats {
   status     String?
   /// pushName do remetente (entrada), quando disponível.
   remetente  String?
+  /// Apagada pelo remetente (revoke). Mantemos a linha e só sinalizamos.
+  apagada    Boolean  @default(false)
+  /// Editada pelo remetente (o texto acima já é a última versão).
+  editada    Boolean  @default(false)
+  /// Mensagem encaminhada (forwardingScore/isForwarded).
+  encaminhada Boolean @default(false)
+  /// Resposta (quoted): snapshot da mensagem citada, para exibir a referência.
+  respostaId       String? /// waId (stanzaId) da mensagem citada
+  respostaTexto    String? @db.Text
+  respostaRemetente String?
   /// Horário da mensagem (do WhatsApp).
   timestamp  DateTime
   criadoEm   DateTime @default(now())

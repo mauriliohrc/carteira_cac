@@ -7,6 +7,8 @@ import {
   Browsers,
   jidNormalizedUser,
   type WASocket,
+  type WAMessage,
+  type WAMessageKey,
   type AnyMessageContent,
 } from 'baileys';
 import pino from 'pino';
@@ -291,17 +293,42 @@ export function ehEcoDeEnvioProprio(waId: string): boolean {
 }
 
 /**
- * Envia um texto para um JID já resolvido (usado pelo chat do backoffice).
- * Retorna o id da mensagem no WhatsApp (para dedupe do eco). Lança se off-line.
+ * Referência à mensagem que está sendo respondida (quoted). Reconstruímos um
+ * WAMessage mínimo com o id (stanzaId) e um texto de amostra — o suficiente para
+ * o WhatsApp exibir a citação ligada à mensagem original.
  */
-export async function enviarTextoJid(jid: string, texto: string): Promise<string | null> {
+export interface RefResposta {
+  waId: string;
+  texto: string | null;
+  fromMe: boolean;
+}
+
+function montarQuoted(jid: string, ref: RefResposta): WAMessage {
+  return {
+    key: { remoteJid: jid, fromMe: ref.fromMe, id: ref.waId },
+    message: { conversation: ref.texto ?? '' },
+  } as WAMessage;
+}
+
+/**
+ * Envia um texto para um JID já resolvido (usado pelo chat do backoffice).
+ * `quoted` cita uma mensagem (responder). Retorna o id no WhatsApp (dedupe do eco).
+ */
+export async function enviarTextoJid(jid: string, texto: string, quoted?: RefResposta): Promise<string | null> {
   if (!sock || estado !== 'CONECTADO') {
     throw new Error('WhatsApp não conectado');
   }
-  const enviada = await sock.sendMessage(jid, { text: texto });
+  const enviada = await sock.sendMessage(jid, { text: texto }, quoted ? { quoted: montarQuoted(jid, quoted) } : undefined);
   const id = enviada?.key?.id ?? null;
   marcarEnvioProprio(id);
   return id;
+}
+
+/** Apaga uma mensagem para todos (revoke). `fromMe` indica se a mensagem é nossa. */
+export async function apagarMensagem(jid: string, waId: string, fromMe: boolean): Promise<void> {
+  if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
+  const key: WAMessageKey = { remoteJid: jid, fromMe, id: waId };
+  await sock.sendMessage(jid, { delete: key });
 }
 
 /** Resolve um celular para JID do WhatsApp (ou null). Exposto para o chat. */
@@ -327,7 +354,8 @@ export async function enviarMidiaJid(
     // recusa tocar (o Web é tolerante). Ver rotas/whatsChatAdmin.ts.
     seconds?: number;
     waveform?: Uint8Array;
-  }
+  },
+  quoted?: RefResposta
 ): Promise<string | null> {
   if (!sock || estado !== 'CONECTADO') throw new Error('WhatsApp não conectado');
   let conteudo: AnyMessageContent;
@@ -343,7 +371,7 @@ export async function enviarMidiaJid(
     };
   else if (m.tipo === 'STICKER') conteudo = { sticker: m.buffer };
   else conteudo = { document: m.buffer, mimetype: m.mime || 'application/octet-stream', fileName: m.nome || 'arquivo', caption: m.caption };
-  const enviada = await sock.sendMessage(jid, conteudo);
+  const enviada = await sock.sendMessage(jid, conteudo, quoted ? { quoted: montarQuoted(jid, quoted) } : undefined);
   const id = enviada?.key?.id ?? null;
   marcarEnvioProprio(id);
   return id;

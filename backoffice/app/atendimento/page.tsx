@@ -30,6 +30,12 @@ interface Mensagem {
   midiaNome: string | null;
   status: string | null;
   remetente: string | null;
+  apagada: boolean;
+  editada: boolean;
+  encaminhada: boolean;
+  respostaId: string | null;
+  respostaTexto: string | null;
+  respostaRemetente: string | null;
   timestamp: string;
 }
 
@@ -135,6 +141,8 @@ function Atendimento() {
   const [soNaoLidas, setSoNaoLidas] = useState(false);
   const [aba, setAba] = useState<'diretos' | 'grupos'>('diretos');
   const [fotoExpandida, setFotoExpandida] = useState<string | null>(null);
+  const [respondendo, setRespondendo] = useState<Mensagem | null>(null);
+  const [encaminhar, setEncaminhar] = useState<Mensagem | null>(null);
 
   const selRef = useRef<Conversa | null>(null);
   const abaRef = useRef(aba);
@@ -179,6 +187,13 @@ function Atendimento() {
     },
     [rolarFim]
   );
+
+  // Mensagem editada/apagada: substitui no lugar (sem rolar).
+  const atualizarMensagem = useCallback((m: Mensagem) => {
+    if (selRef.current && m.conversaId === selRef.current.id) {
+      setMensagens((prev) => prev.map((x) => (x.id === m.id ? m : x)));
+    }
+  }, []);
 
   const carregarConversas = useCallback(
     async (b: string, pagina = 1, append = false, naoLidas = false, tipo: 'diretos' | 'grupos' = 'diretos') => {
@@ -232,6 +247,7 @@ function Atendimento() {
         try {
           const d = JSON.parse(ev.data as string);
           if (d.tipo === 'mensagem') adicionarMensagem(d.mensagem);
+          else if (d.tipo === 'mensagem-alterada') atualizarMensagem(d.mensagem);
           else if (d.tipo === 'conversa') upsertConversa(d.conversa);
         } catch {
           /* ignore */
@@ -251,12 +267,13 @@ function Atendimento() {
       clearTimeout(timer);
       ws?.close();
     };
-  }, [adicionarMensagem, upsertConversa]);
+  }, [adicionarMensagem, atualizarMensagem, upsertConversa]);
 
   const selecionar = useCallback(
     async (c: Conversa) => {
       setModoNovo(false);
       setEmojiAberto(false);
+      setRespondendo(null);
       setSel(c);
       selRef.current = c;
       setMensagens([]);
@@ -311,10 +328,11 @@ function Atendimento() {
     try {
       const r = await api<{ mensagem: Mensagem; conversa: Conversa }>(`/api/admin/whatsapp/conversas/${sel.id}/enviar`, {
         metodo: 'POST',
-        corpo: { texto: corpo },
+        corpo: { texto: corpo, responderA: respondendo ? { mensagemId: respondendo.id } : undefined },
       });
       setTexto('');
       setEmojiAberto(false);
+      setRespondendo(null);
       adicionarMensagem(r.mensagem);
       upsertConversa(r.conversa);
     } catch (e) {
@@ -331,9 +349,17 @@ function Atendimento() {
       const b64 = await fileToBase64(file);
       const r = await api<{ mensagem: Mensagem; conversa: Conversa }>(`/api/admin/whatsapp/conversas/${sel.id}/enviar-midia`, {
         metodo: 'POST',
-        corpo: { dadosBase64: b64, mime: file.type || 'application/octet-stream', nome: file.name, caption: texto.trim() || undefined, ptt },
+        corpo: {
+          dadosBase64: b64,
+          mime: file.type || 'application/octet-stream',
+          nome: file.name,
+          caption: texto.trim() || undefined,
+          ptt,
+          responderA: respondendo ? { mensagemId: respondendo.id } : undefined,
+        },
       });
       setTexto('');
+      setRespondendo(null);
       adicionarMensagem(r.mensagem);
       upsertConversa(r.conversa);
     } catch (e) {
@@ -417,6 +443,35 @@ function Atendimento() {
       setGravando(true);
     } catch {
       alert('Não foi possível acessar o microfone.');
+    }
+  }
+
+  async function apagarMsg(m: Mensagem) {
+    if (!sel) return;
+    if (!confirm('Apagar esta mensagem para todos?')) return;
+    try {
+      const r = await api<{ mensagem: Mensagem }>(`/api/admin/whatsapp/conversas/${sel.id}/mensagens/${m.id}/apagar`, {
+        metodo: 'POST',
+      });
+      atualizarMensagem(r.mensagem);
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao apagar');
+    }
+  }
+
+  // Encaminha a mensagem selecionada para outra conversa (escolhida no modal).
+  async function encaminharMsg(destino: Conversa) {
+    if (!encaminhar) return;
+    const origemId = encaminhar.conversaId;
+    try {
+      await api(`/api/admin/whatsapp/conversas/${origemId}/encaminhar`, {
+        metodo: 'POST',
+        corpo: { mensagemId: encaminhar.id, paraConversaId: destino.id },
+      });
+      setEncaminhar(null);
+      alert(`Encaminhada para ${tituloConversa(destino)}.`);
+    } catch (e) {
+      alert(e instanceof ErroApi ? e.message : 'Falha ao encaminhar');
     }
   }
 
@@ -566,7 +621,15 @@ function Atendimento() {
                 onDrop={aoSoltar}
               >
                 {carregandoAntigas && <div className="at-antigas">carregando histórico…</div>}
-                <Thread mensagens={mensagens} contato={sel} meuFoto={meuFoto} grupo={sel.grupo} />
+                <Thread
+                  mensagens={mensagens}
+                  contato={sel}
+                  meuFoto={meuFoto}
+                  grupo={sel.grupo}
+                  onResponder={(m) => setRespondendo(m)}
+                  onEncaminhar={(m) => setEncaminhar(m)}
+                  onApagar={apagarMsg}
+                />
                 <div ref={fimRef} />
                 {arrastando && (
                   <div className="at-drop">
@@ -582,6 +645,20 @@ function Atendimento() {
                       {e}
                     </button>
                   ))}
+                </div>
+              )}
+
+              {respondendo && (
+                <div className="at-resp-bar">
+                  <div className="at-resp-info">
+                    <span className="at-resp-autor">
+                      {respondendo.direcao === 'SAIDA' ? 'Você' : respondendo.remetente || tituloConversa(sel)}
+                    </span>
+                    <span className="at-resp-txt">{resumoMsg(respondendo)}</span>
+                  </div>
+                  <button className="at-resp-x" onClick={() => setRespondendo(null)} aria-label="Cancelar resposta" title="Cancelar">
+                    ✕
+                  </button>
                 </div>
               )}
 
@@ -632,11 +709,98 @@ function Atendimento() {
           <img src={fotoExpandida} alt="Foto do contato" className="at-foto-grande" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
+
+      {encaminhar && (
+        <EncaminharModal mensagem={encaminhar} onFechar={() => setEncaminhar(null)} onEscolher={encaminharMsg} />
+      )}
     </div>
   );
 }
 
-function Thread({ mensagens, contato, meuFoto, grupo }: { mensagens: Mensagem[]; contato: Conversa; meuFoto: string | null; grupo: boolean }) {
+/** Resumo curto de uma mensagem (para a barra de resposta/citação). */
+function resumoMsg(m: Mensagem) {
+  if (m.apagada) return 'mensagem apagada';
+  if (m.texto?.trim()) return m.texto.length > 90 ? m.texto.slice(0, 90) + '…' : m.texto;
+  const r: Record<string, string> = { IMAGEM: '📷 Foto', AUDIO: '🎤 Áudio', VIDEO: '🎥 Vídeo', DOCUMENTO: '📄 Documento', STICKER: 'Figurinha' };
+  return r[m.tipo] ?? 'Mensagem';
+}
+
+/** Modal para escolher a conversa de destino ao encaminhar uma mensagem. */
+function EncaminharModal({
+  mensagem,
+  onFechar,
+  onEscolher,
+}: {
+  mensagem: Mensagem;
+  onFechar: () => void;
+  onEscolher: (c: Conversa) => void;
+}) {
+  const [busca, setBusca] = useState('');
+  const [lista, setLista] = useState<Conversa[]>([]);
+  const [carregando, setCarregando] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    const t = setTimeout(() => {
+      api<{ conversas: Conversa[] }>(`/api/admin/whatsapp/conversas?busca=${encodeURIComponent(busca)}&limite=40&tipo=todos`)
+        .then((r) => vivo && setLista(r.conversas))
+        .catch(() => {})
+        .finally(() => vivo && setCarregando(false));
+    }, 250);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [busca]);
+
+  return (
+    <div className="at-fwd-overlay" onClick={onFechar} role="dialog" aria-modal="true">
+      <div className="at-fwd" onClick={(e) => e.stopPropagation()}>
+        <header className="at-fwd-topo">
+          <strong>Encaminhar para…</strong>
+          <button className="at-resp-x" onClick={onFechar} aria-label="Fechar">
+            ✕
+          </button>
+        </header>
+        <div className="at-fwd-preview">{resumoMsg(mensagem)}</div>
+        <input className="at-busca" placeholder="Buscar conversa…" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus />
+        <div className="at-fwd-lista">
+          {carregando && lista.length === 0 ? (
+            <div className="at-vazio-lista">Carregando…</div>
+          ) : lista.length === 0 ? (
+            <div className="at-vazio-lista">Nenhuma conversa encontrada.</div>
+          ) : (
+            lista.map((c) => (
+              <button key={c.id} className="at-fwd-item" onClick={() => onEscolher(c)}>
+                <AvatarBase foto={c.fotoUrl} seed={c.jid} label={iniciaisDe(tituloConversa(c))} tamanho={38} />
+                <span className="at-fwd-nome">{tituloConversa(c)}</span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Thread({
+  mensagens,
+  contato,
+  meuFoto,
+  grupo,
+  onResponder,
+  onEncaminhar,
+  onApagar,
+}: {
+  mensagens: Mensagem[];
+  contato: Conversa;
+  meuFoto: string | null;
+  grupo: boolean;
+  onResponder: (m: Mensagem) => void;
+  onEncaminhar: (m: Mensagem) => void;
+  onApagar: (m: Mensagem) => void;
+}) {
   const blocos = useMemo(() => {
     const out: { dia: string; itens: Mensagem[] }[] = [];
     for (const m of mensagens) {
@@ -662,6 +826,9 @@ function Thread({ mensagens, contato, meuFoto, grupo }: { mensagens: Mensagem[];
               contato={contato}
               meuFoto={meuFoto}
               grupo={grupo}
+              onResponder={onResponder}
+              onEncaminhar={onEncaminhar}
+              onApagar={onApagar}
               // Avatar só na 1ª mensagem de cada sequência do mesmo lado (igual
               // ao WhatsApp): deixa o visual mais limpo em rajadas de mensagens.
               mostrarAvatar={i === 0 || b.itens[i - 1].direcao !== m.direcao}
@@ -679,14 +846,32 @@ function Balao({
   meuFoto,
   mostrarAvatar,
   grupo,
+  onResponder,
+  onEncaminhar,
+  onApagar,
 }: {
   m: Mensagem;
   contato: Conversa;
   meuFoto: string | null;
   mostrarAvatar: boolean;
   grupo: boolean;
+  onResponder: (m: Mensagem) => void;
+  onEncaminhar: (m: Mensagem) => void;
+  onApagar: (m: Mensagem) => void;
 }) {
   const saida = m.direcao === 'SAIDA';
+  const [menu, setMenu] = useState(false);
+
+  // Fecha o menu ao clicar em qualquer lugar (um menu aberto por vez).
+  useEffect(() => {
+    if (!menu) return;
+    const fechar = () => setMenu(false);
+    document.addEventListener('click', fechar);
+    return () => document.removeEventListener('click', fechar);
+  }, [menu]);
+
+  const temCitacao = !m.apagada && (m.respostaTexto || m.respostaRemetente);
+
   return (
     <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}${mostrarAvatar ? '' : ' agrupada'}`}>
       {!saida &&
@@ -695,16 +880,54 @@ function Balao({
         ) : (
           <span className="at-av-vazio" />
         ))}
-      <div className={`at-balao ${saida ? 'saida' : 'entrada'}`}>
+      <div className={`at-balao ${saida ? 'saida' : 'entrada'}${m.apagada ? ' apagada' : ''}`}>
         {grupo && !saida && mostrarAvatar && m.remetente && (
           <span className="at-remetente" style={{ color: corDe(m.remetente) }}>
             {m.remetente}
           </span>
         )}
-        <Conteudo m={m} />
+
+        {!m.apagada && (
+          <div className={`at-acoes ${saida ? 'esq' : 'dir'}`}>
+            <button
+              className="at-acoes-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenu((v) => !v);
+              }}
+              aria-label="Ações da mensagem"
+            >
+              ⌄
+            </button>
+            {menu && (
+              <div className="at-acoes-menu" onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => { setMenu(false); onResponder(m); }}>↩︎ Responder</button>
+                <button onClick={() => { setMenu(false); onEncaminhar(m); }}>↪︎ Encaminhar</button>
+                <button className="perigo" onClick={() => { setMenu(false); onApagar(m); }}>🗑 Apagar p/ todos</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {m.encaminhada && !m.apagada && <div className="at-encaminhada">↪︎ Encaminhada</div>}
+
+        {temCitacao && (
+          <div className="at-citacao">
+            <span className="at-citacao-autor">{m.respostaRemetente || 'Mensagem'}</span>
+            <span className="at-citacao-txt">{m.respostaTexto || ''}</span>
+          </div>
+        )}
+
+        {m.apagada ? (
+          <div className="at-texto at-apagada-txt">🚫 Esta mensagem foi apagada</div>
+        ) : (
+          <Conteudo m={m} />
+        )}
+
         <span className="at-balao-meta">
+          {m.editada && !m.apagada && <span className="at-editada">editada</span>}
           {hora(m.timestamp)}
-          {saida && (m.status === 'FALHOU' ? ' ⚠' : ' ✓')}
+          {saida && !m.apagada && (m.status === 'FALHOU' ? ' ⚠' : ' ✓')}
         </span>
       </div>
       {saida &&
@@ -864,6 +1087,51 @@ const CSS = `
 .at-video{max-width:260px;border-radius:8px;display:block}
 .at-doc{color:inherit;text-decoration:underline;display:inline-block}
 .at-indisponivel{opacity:.8}
+.at-balao{position:relative}
+
+/* Marcadores de mensagem */
+.at-balao.apagada{opacity:.85}
+.at-apagada-txt{font-style:italic;opacity:.8}
+.at-editada{font-style:italic;opacity:.75;margin-right:6px}
+.at-encaminhada{font-size:12px;font-style:italic;opacity:.7;margin-bottom:2px;display:flex;align-items:center;gap:3px}
+.at-citacao{border-left:3px solid rgba(255,255,255,.45);background:rgba(0,0,0,.18);border-radius:5px;padding:4px 8px;margin-bottom:4px;display:flex;flex-direction:column;gap:1px;max-width:100%}
+:root[data-theme='light'] .at-citacao{border-left-color:#06cf9c;background:rgba(0,0,0,.05)}
+.at-citacao-autor{font-size:12px;font-weight:700;color:#53bdeb}
+:root[data-theme='light'] .at-citacao-autor{color:#027eb5}
+.at-citacao-txt{font-size:12.5px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Menu de ações (responder/encaminhar/apagar) */
+.at-acoes{position:absolute;top:2px;z-index:3}
+.at-acoes.dir{right:2px}
+.at-acoes.esq{left:2px}
+.at-acoes-btn{opacity:0;border:none;background:rgba(0,0,0,.25);color:#e9edef;width:22px;height:20px;border-radius:5px;cursor:pointer;font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;transition:opacity .12s}
+.at-balao:hover .at-acoes-btn{opacity:.9}
+.at-acoes-btn:hover{background:rgba(0,0,0,.45)}
+.at-acoes-menu{position:absolute;top:24px;min-width:172px;background:var(--superficie);border:1px solid var(--borda);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:5px;display:flex;flex-direction:column;gap:1px;z-index:10}
+.at-acoes.dir .at-acoes-menu{right:0}
+.at-acoes.esq .at-acoes-menu{left:0}
+.at-acoes-menu button{border:none;background:transparent;color:var(--texto);text-align:left;padding:8px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:13.5px}
+.at-acoes-menu button:hover{background:var(--superficie-2)}
+.at-acoes-menu button.perigo{color:var(--perigo)}
+
+/* Barra de resposta acima do compositor */
+.at-resp-bar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--borda);background:var(--superficie-2)}
+.at-resp-info{flex:1;min-width:0;border-left:3px solid var(--acento);padding-left:8px;display:flex;flex-direction:column;gap:1px}
+.at-resp-autor{font-size:12.5px;font-weight:700;color:var(--acento)}
+.at-resp-txt{font-size:13px;color:var(--texto-suave);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.at-resp-x{border:none;background:transparent;color:var(--texto-suave);cursor:pointer;font-size:16px;padding:4px 8px;border-radius:6px;flex-shrink:0}
+.at-resp-x:hover{background:var(--superficie)}
+
+/* Modal de encaminhar */
+.at-fwd-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:70;padding:20px}
+.at-fwd{width:420px;max-width:100%;max-height:80vh;background:var(--superficie);border:1px solid var(--borda);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+.at-fwd-topo{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--borda)}
+.at-fwd-preview{padding:8px 16px;font-size:13px;color:var(--texto-suave);border-bottom:1px solid var(--borda);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.at-fwd .at-busca{margin:10px 16px}
+.at-fwd-lista{overflow-y:auto;flex:1;padding:0 8px 10px}
+.at-fwd-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:9px 10px;border:none;border-radius:8px;background:transparent;cursor:pointer;color:inherit;font:inherit}
+.at-fwd-item:hover{background:var(--superficie-2)}
+.at-fwd-nome{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .at-emojis{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;border-top:1px solid var(--borda);max-height:150px;overflow-y:auto;background:var(--superficie)}
 .at-emoji{border:none;background:transparent;cursor:pointer;font-size:22px;padding:5px;border-radius:8px;line-height:1}

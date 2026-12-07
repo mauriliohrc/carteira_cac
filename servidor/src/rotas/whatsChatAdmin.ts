@@ -8,8 +8,50 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db/cliente.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { naoEncontrado, conflito } from '../http/erros.js';
-import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil, pedirHistorico } from '../whatsapp/cliente.js';
-import { conversaDTO, registrarMensagemEnviada, registrarMidiaEnviada, abrirConversa } from '../whatsapp/chat.js';
+import { enviarTextoJid, enviarMidiaJid, numeroParaJid, estaConectado, meuPerfil, pedirHistorico, apagarMensagem } from '../whatsapp/cliente.js';
+import { conversaDTO, mensagemDTO, registrarMensagemEnviada, registrarMidiaEnviada, abrirConversa } from '../whatsapp/chat.js';
+import { emitirEventoChat } from '../whatsapp/barramento.js';
+
+/** Referência de resposta (quoted) vinda do backoffice: id da mensagem citada. */
+interface ResponderA {
+  mensagemId?: string;
+}
+
+const ROTULO_PREVIEW: Record<string, string> = {
+  IMAGEM: '📷 Foto',
+  AUDIO: '🎤 Áudio',
+  VIDEO: '🎥 Vídeo',
+  DOCUMENTO: '📄 Documento',
+  STICKER: 'Figurinha',
+};
+
+/** Resumo curto de uma mensagem para a citação (resposta). */
+function previewMsg(m: { tipo: string; texto: string | null }): string {
+  if (m.texto?.trim()) return m.texto.slice(0, 120);
+  return ROTULO_PREVIEW[m.tipo] ?? 'Mensagem';
+}
+
+/**
+ * Resolve a citação (quoted) e os metadados de resposta a partir do id da
+ * mensagem citada, dentro da mesma conversa. Retorna undefined se não resolver.
+ */
+async function resolverResposta(conversaId: string, responderA?: ResponderA) {
+  if (!responderA?.mensagemId) return undefined;
+  const ref = await prisma.mensagemWhats.findFirst({
+    where: { id: responderA.mensagemId, conversaId },
+    select: { waId: true, texto: true, tipo: true, direcao: true, remetente: true },
+  });
+  if (!ref?.waId) return undefined;
+  const preview = previewMsg(ref);
+  return {
+    quoted: { waId: ref.waId, texto: preview, fromMe: ref.direcao === 'SAIDA' },
+    extra: {
+      respostaId: ref.waId,
+      respostaTexto: preview,
+      respostaRemetente: ref.direcao === 'SAIDA' ? 'Você' : ref.remetente ?? null,
+    },
+  };
+}
 
 const TETO_ENVIO = 16 * 1024 * 1024;
 function tipoMidia(mime: string): 'IMAGEM' | 'AUDIO' | 'VIDEO' | 'DOCUMENTO' {
@@ -100,6 +142,7 @@ function analisarVoz(ogg: Buffer): Promise<{ seconds: number; waveform: Uint8Arr
 const SELECT_MSG = {
   id: true,
   conversaId: true,
+  waId: true,
   direcao: true,
   tipo: true,
   texto: true,
@@ -107,6 +150,12 @@ const SELECT_MSG = {
   midiaNome: true,
   status: true,
   remetente: true,
+  apagada: true,
+  editada: true,
+  encaminhada: true,
+  respostaId: true,
+  respostaTexto: true,
+  respostaRemetente: true,
   timestamp: true,
 } as const;
 
@@ -124,6 +173,12 @@ function msgDTO(m: MsgSelecionada) {
     midiaNome: m.midiaNome,
     status: m.status,
     remetente: m.remetente,
+    apagada: m.apagada,
+    editada: m.editada,
+    encaminhada: m.encaminhada,
+    respostaId: m.respostaId,
+    respostaTexto: m.respostaTexto,
+    respostaRemetente: m.respostaRemetente,
     timestamp: m.timestamp,
   };
 }
@@ -198,16 +253,17 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
   // Envia uma mensagem de texto para a conversa.
   app.post('/api/admin/whatsapp/conversas/:id/enviar', async (req) => {
     const { id } = req.params as { id: string };
-    const { texto } = (req.body ?? {}) as { texto?: string };
+    const { texto, responderA } = (req.body ?? {}) as { texto?: string; responderA?: ResponderA };
     const corpo = (texto ?? '').trim();
     if (!corpo) throw conflito('Mensagem vazia');
     const conversa = await prisma.conversaWhats.findUnique({ where: { id } });
     if (!conversa) throw naoEncontrado('Conversa não encontrada');
     if (!estaConectado()) throw conflito('WhatsApp não conectado');
 
+    const resp = await resolverResposta(id, responderA);
     const corpoAssinado = assinar(await nomeOperador(req), corpo);
-    const waId = await enviarTextoJid(conversa.jid, corpoAssinado);
-    const r = await registrarMensagemEnviada(conversa.jid, corpoAssinado, waId);
+    const waId = await enviarTextoJid(conversa.jid, corpoAssinado, resp?.quoted);
+    const r = await registrarMensagemEnviada(conversa.jid, corpoAssinado, waId, undefined, resp?.extra);
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
 
@@ -244,12 +300,13 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
   // Envia mídia (foto/áudio/vídeo/documento) para a conversa.
   app.post('/api/admin/whatsapp/conversas/:id/enviar-midia', async (req) => {
     const { id } = req.params as { id: string };
-    const { dadosBase64, mime, nome, caption, ptt } = (req.body ?? {}) as {
+    const { dadosBase64, mime, nome, caption, ptt, responderA } = (req.body ?? {}) as {
       dadosBase64?: string;
       mime?: string;
       nome?: string;
       caption?: string;
       ptt?: boolean;
+      responderA?: ResponderA;
     };
     if (!dadosBase64 || !mime) throw conflito('Mídia inválida');
     const conversa = await prisma.conversaWhats.findUnique({ where: { id } });
@@ -282,8 +339,9 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     }
     // Legenda assinada com o nome do operador (mensagem manual).
     const cap = caption?.trim() ? assinar(await nomeOperador(req), caption.trim()) : caption;
-    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap, ptt, seconds, waveform });
-    const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap }, waId);
+    const resp = await resolverResposta(id, responderA);
+    const waId = await enviarMidiaJid(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap, ptt, seconds, waveform }, resp?.quoted);
+    const r = await registrarMidiaEnviada(conversa.jid, { tipo, buffer, mime: mimeFinal, nome, caption: cap }, waId, undefined, resp?.extra);
     return { ok: true, mensagem: r.mensagem, conversa: r.conversa };
   });
 
@@ -320,13 +378,59 @@ export async function rotasWhatsChatAdmin(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Marca a conversa como lida (zera o contador de não-lidas).
+  // Marca a conversa como lida (zera o contador de não-lidas). Emite o evento
+  // para o stream — o badge do menu some ao vivo em todas as abas abertas.
   app.post('/api/admin/whatsapp/conversas/:id/lida', async (req) => {
     const { id } = req.params as { id: string };
     const conversa = await prisma.conversaWhats.findUnique({ where: { id }, select: { id: true } });
     if (!conversa) throw naoEncontrado('Conversa não encontrada');
-    await prisma.conversaWhats.update({ where: { id }, data: { naoLidas: 0 } });
+    const atual = await prisma.conversaWhats.update({ where: { id }, data: { naoLidas: 0 } });
+    emitirEventoChat({ tipo: 'conversa', conversa: conversaDTO(atual) });
     return { ok: true };
+  });
+
+  // Apaga uma mensagem para todos (revoke no WhatsApp) e sinaliza na conversa.
+  app.post('/api/admin/whatsapp/conversas/:id/mensagens/:msgId/apagar', async (req) => {
+    const { id, msgId } = req.params as { id: string; msgId: string };
+    const conversa = await prisma.conversaWhats.findUnique({ where: { id }, select: { id: true, jid: true } });
+    if (!conversa) throw naoEncontrado('Conversa não encontrada');
+    const msg = await prisma.mensagemWhats.findFirst({ where: { id: msgId, conversaId: id }, select: { id: true, waId: true, direcao: true } });
+    if (!msg) throw naoEncontrado('Mensagem não encontrada');
+    if (!msg.waId) throw conflito('Mensagem sem referência no WhatsApp');
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    await apagarMensagem(conversa.jid, msg.waId, msg.direcao === 'SAIDA');
+    const atual = await prisma.mensagemWhats.update({ where: { id: msg.id }, data: { apagada: true }, select: SELECT_MSG });
+    emitirEventoChat({ tipo: 'mensagem-alterada', conversaId: id, mensagem: msgDTO(atual) });
+    return { ok: true, mensagem: msgDTO(atual) };
+  });
+
+  // Encaminha uma mensagem (texto ou mídia) para outra conversa.
+  app.post('/api/admin/whatsapp/conversas/:id/encaminhar', async (req) => {
+    const { id } = req.params as { id: string };
+    const { mensagemId, paraConversaId } = (req.body ?? {}) as { mensagemId?: string; paraConversaId?: string };
+    if (!mensagemId || !paraConversaId) throw conflito('Dados incompletos');
+    if (!estaConectado()) throw conflito('WhatsApp não conectado');
+    const origem = await prisma.mensagemWhats.findFirst({ where: { id: mensagemId, conversaId: id } });
+    if (!origem) throw naoEncontrado('Mensagem não encontrada');
+    if (origem.apagada) throw conflito('Mensagem apagada não pode ser encaminhada');
+    const destino = await prisma.conversaWhats.findUnique({ where: { id: paraConversaId } });
+    if (!destino) throw naoEncontrado('Conversa de destino não encontrada');
+
+    if (origem.tipo === 'TEXTO') {
+      const corpo = origem.texto ?? '';
+      if (!corpo.trim()) throw conflito('Mensagem vazia');
+      const waId = await enviarTextoJid(destino.jid, corpo);
+      const r = await registrarMensagemEnviada(destino.jid, corpo, waId, undefined, { encaminhada: true });
+      return { ok: true, conversa: r.conversa, mensagem: r.mensagem };
+    }
+
+    // Mídia: reenvia os bytes guardados no banco (sem depender do proto original).
+    if (!origem.midiaDados || !origem.midiaMime) throw conflito('Mídia indisponível para encaminhar');
+    const tipo = tipoMidia(origem.midiaMime);
+    const buffer = Buffer.from(origem.midiaDados);
+    const waId = await enviarMidiaJid(destino.jid, { tipo, buffer, mime: origem.midiaMime, nome: origem.midiaNome ?? undefined, caption: origem.texto ?? undefined });
+    const r = await registrarMidiaEnviada(destino.jid, { tipo, buffer, mime: origem.midiaMime, nome: origem.midiaNome, caption: origem.texto }, waId, undefined, { encaminhada: true });
+    return { ok: true, conversa: r.conversa, mensagem: r.mensagem };
   });
   // A entrega da mídia (/midia/:id) fica em whatsStream.ts: é autenticada por
   // ?token= na query para poder ser carregada por <img>/<audio>/<video>.

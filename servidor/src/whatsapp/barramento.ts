@@ -12,6 +12,7 @@ barramentoChat.setMaxListeners(0);
 
 export type EventoChat =
   | { tipo: 'mensagem'; conversaId: string; mensagem: unknown }
+  | { tipo: 'mensagem-alterada'; conversaId: string; mensagem: unknown }
   | { tipo: 'conversa'; conversa: unknown };
 
 export function emitirEventoChat(evento: EventoChat): void {

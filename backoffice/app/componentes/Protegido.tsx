@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSessao } from '@/lib/sessao';
-import { api } from '@/lib/api';
+import { api, urlWs } from '@/lib/api';
 
 // Itens de primeiro nível do menu. O restante vai para o submenu "Recursos".
 const NAV = [
@@ -58,6 +58,8 @@ export function Protegido({ children }: { children: React.ReactNode }) {
   const [naoLidas, setNaoLidas] = useState(0);
 
   // Badge de mensagens de WhatsApp não lidas no menu "Atendimento".
+  // Poll a cada 20s como rede de segurança + socket ao vivo (abaixo) para refletir
+  // na hora, sem refresh, mensagens novas e conversas marcadas como lidas.
   useEffect(() => {
     if (!admin) return;
     let vivo = true;
@@ -72,6 +74,52 @@ export function Protegido({ children }: { children: React.ReactNode }) {
       clearInterval(t);
     };
   }, [admin, pathname]);
+
+  // Socket global: qualquer mensagem/conversa no stream reavalia o contador na
+  // hora — em qualquer página do backoffice, inclusive ao abrir o Atendimento.
+  useEffect(() => {
+    if (!admin) return;
+    let ws: WebSocket | null = null;
+    let fechado = false;
+    let tentativa = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let deb: ReturnType<typeof setTimeout>;
+    const refetch = () =>
+      api<{ total: number }>('/api/admin/whatsapp/nao-lidas')
+        .then((r) => !fechado && setNaoLidas(r.total))
+        .catch(() => {});
+    function conectar() {
+      try {
+        ws = new WebSocket(urlWs('/api/admin/whatsapp/stream'));
+      } catch {
+        return;
+      }
+      ws.onmessage = (ev) => {
+        try {
+          const d = JSON.parse(ev.data as string);
+          if (d.tipo === 'conversa' || d.tipo === 'mensagem') {
+            clearTimeout(deb);
+            deb = setTimeout(refetch, 300);
+          }
+        } catch {
+          /* ignore */
+        }
+      };
+      ws.onclose = () => {
+        if (fechado) return;
+        tentativa += 1;
+        timer = setTimeout(conectar, Math.min(1000 * tentativa, 10000));
+      };
+      ws.onerror = () => ws?.close();
+    }
+    conectar();
+    return () => {
+      fechado = true;
+      clearTimeout(timer);
+      clearTimeout(deb);
+      ws?.close();
+    };
+  }, [admin]);
 
   // Busca global de usuários: leva para /usuarios já filtrado (nome/e-mail/CPF).
   function buscarUsuario(e: React.FormEvent) {
