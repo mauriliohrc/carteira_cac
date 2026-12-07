@@ -3,6 +3,7 @@ import {
   jidNormalizedUser,
   getContentType,
   proto,
+  WAMessageStubType,
   type WASocket,
   type WAMessage,
   type WAMessageContent,
@@ -330,33 +331,31 @@ async function jidCanonico(sock: WASocket, msg: WAMessage): Promise<string | nul
 }
 
 /**
- * Trata uma mensagem de protocolo que altera outra já existente: REVOKE marca a
- * mensagem como apagada (sem removê-la); MESSAGE_EDIT atualiza o texto. Idempotente.
+ * Marca uma alteração (apagada/editada) numa mensagem já persistida, localizada
+ * pelo waId (id da mensagem no WhatsApp). Emite o evento ao vivo. Idempotente —
+ * chamada tanto pelo upsert (protocolMessage) quanto pelo messages.update.
  */
-async function tratarProtocolo(
-  pm: proto.Message.IProtocolMessage,
-  jid: string,
-  opts: { historico?: boolean }
+async function marcarAlteracao(
+  waId: string | null | undefined,
+  dados: { apagada?: boolean; editada?: boolean; texto?: string | null }
 ): Promise<void> {
-  const alvoId = pm.key?.id;
-  if (!alvoId) return;
-  const conversa = await prisma.conversaWhats.findUnique({ where: { jid }, select: { id: true } });
-  if (!conversa) return;
-  const alvo = await prisma.mensagemWhats.findFirst({ where: { conversaId: conversa.id, waId: alvoId } });
+  if (!waId) return;
+  const alvo = await prisma.mensagemWhats.findFirst({ where: { waId }, orderBy: { criadoEm: 'desc' }, select: { id: true } });
   if (!alvo) return;
+  const atual = await prisma.mensagemWhats.update({ where: { id: alvo.id }, data: dados });
+  emitirEventoChat({ tipo: 'mensagem-alterada', conversaId: atual.conversaId, mensagem: mensagemDTO(atual) });
+}
 
-  let dados: { apagada?: boolean; editada?: boolean; texto?: string | null } | null = null;
+/**
+ * Trata uma mensagem de protocolo (vinda do upsert): REVOKE marca a mensagem como
+ * apagada (sem removê-la); MESSAGE_EDIT atualiza o texto.
+ */
+async function tratarProtocolo(pm: proto.Message.IProtocolMessage): Promise<void> {
   if (pm.type === proto.Message.ProtocolMessage.Type.REVOKE) {
-    dados = { apagada: true };
+    await marcarAlteracao(pm.key?.id, { apagada: true });
   } else if (pm.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT) {
     const novo = extrairConteudo(pm.editedMessage);
-    dados = { editada: true, texto: novo?.texto ?? alvo.texto };
-  }
-  if (!dados) return;
-
-  const atual = await prisma.mensagemWhats.update({ where: { id: alvo.id }, data: dados });
-  if (!opts.historico) {
-    emitirEventoChat({ tipo: 'mensagem-alterada', conversaId: conversa.id, mensagem: mensagemDTO(atual) });
+    await marcarAlteracao(pm.key?.id, { editada: true, texto: novo?.texto ?? undefined });
   }
 }
 
@@ -377,7 +376,7 @@ async function processarMensagem(
     // Sem isto, a edição vira uma linha "OUTRO" → "[mensagem não suportada]".
     const pm = desembrulhar(msg.message)?.protocolMessage;
     if (pm && (pm.type === proto.Message.ProtocolMessage.Type.REVOKE || pm.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT)) {
-      await tratarProtocolo(pm, jid, opts);
+      if (!opts.historico) await tratarProtocolo(pm);
       return;
     }
 
@@ -481,6 +480,29 @@ async function processarMensagem(
 
 /** Liga o listener de mensagens recebidas ao socket (chamado em cada iniciar()). */
 export function conectarListenersChat(sock: WASocket): void {
+  // Exclusão/edição chegam pelo messages.update (caminho canônico do Baileys): o
+  // REVOKE vira { message:null, messageStubType:REVOKE }; a edição traz o novo
+  // conteúdo em update.message.editedMessage. (O upsert também cobre a edição.)
+  sock.ev.on('messages.update', async (updates) => {
+    for (const u of updates) {
+      try {
+        const waId = u.key?.id;
+        if (!waId) continue;
+        const upd = u.update as { message?: WAMessageContent | null; messageStubType?: number };
+        if (upd.messageStubType === WAMessageStubType.REVOKE || upd.message === null) {
+          await marcarAlteracao(waId, { apagada: true });
+        } else if (upd.message) {
+          const novo = extrairConteudo(desembrulhar(upd.message));
+          if (novo && (novo.tipo === 'TEXTO' || novo.texto)) {
+            await marcarAlteracao(waId, { editada: true, texto: novo.texto ?? undefined });
+          }
+        }
+      } catch (e) {
+        console.error('[chat] erro no messages.update', e);
+      }
+    }
+  });
+
   sock.ev.on('messages.upsert', async (ev) => {
     if (ev.type !== 'notify' && ev.type !== 'append') return;
     for (const msg of ev.messages) await processarMensagem(sock, msg);

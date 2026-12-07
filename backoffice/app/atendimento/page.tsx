@@ -873,7 +873,7 @@ function Balao({
   const temCitacao = !m.apagada && (m.respostaTexto || m.respostaRemetente);
 
   return (
-    <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}${mostrarAvatar ? '' : ' agrupada'}`}>
+    <div className={`at-balao-linha ${saida ? 'saida' : 'entrada'}${mostrarAvatar ? '' : ' agrupada'}${menu ? ' menu-aberto' : ''}`}>
       {!saida &&
         (mostrarAvatar ? (
           <AvatarBase foto={contato.fotoUrl} seed={contato.jid} label={iniciaisDe(tituloConversa(contato))} tamanho={26} />
@@ -1100,17 +1100,21 @@ const CSS = `
 :root[data-theme='light'] .at-citacao-autor{color:#027eb5}
 .at-citacao-txt{font-size:12.5px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* Menu de ações (responder/encaminhar/apagar) */
+/* Menu de ações (responder/encaminhar/apagar). O balão com menu aberto sobe no
+   empilhamento para o menu não ficar atrás das mensagens seguintes. */
+.at-balao-linha.menu-aberto{position:relative;z-index:20}
 .at-acoes{position:absolute;top:2px;z-index:3}
 .at-acoes.dir{right:2px}
 .at-acoes.esq{left:2px}
-.at-acoes-btn{opacity:0;border:none;background:rgba(0,0,0,.25);color:#e9edef;width:22px;height:20px;border-radius:5px;cursor:pointer;font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;transition:opacity .12s}
-.at-balao:hover .at-acoes-btn{opacity:.9}
-.at-acoes-btn:hover{background:rgba(0,0,0,.45)}
-.at-acoes-menu{position:absolute;top:24px;min-width:172px;background:var(--superficie);border:1px solid var(--borda);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:5px;display:flex;flex-direction:column;gap:1px;z-index:10}
+.at-acoes-btn{opacity:.45;border:none;background:rgba(0,0,0,.28);color:#e9edef;width:24px;height:21px;border-radius:5px;cursor:pointer;font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center;transition:opacity .12s}
+.at-balao:hover .at-acoes-btn{opacity:1}
+.at-acoes-btn:hover{background:rgba(0,0,0,.5)}
+:root[data-theme='light'] .at-acoes-btn{background:rgba(0,0,0,.14);color:#111b21}
+/* Abre para CIMA: evita o menu ser cortado pelo rodapé da área de mensagens. */
+.at-acoes-menu{position:absolute;bottom:26px;min-width:184px;background:var(--superficie);border:1px solid var(--borda);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:5px;display:flex;flex-direction:column;gap:1px;z-index:30}
 .at-acoes.dir .at-acoes-menu{right:0}
 .at-acoes.esq .at-acoes-menu{left:0}
-.at-acoes-menu button{border:none;background:transparent;color:var(--texto);text-align:left;padding:8px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:13.5px}
+.at-acoes-menu button{border:none;background:transparent;color:var(--texto);text-align:left;padding:9px 11px;border-radius:6px;cursor:pointer;font:inherit;font-size:13.5px;white-space:nowrap}
 .at-acoes-menu button:hover{background:var(--superficie-2)}
 .at-acoes-menu button.perigo{color:var(--perigo)}
 
