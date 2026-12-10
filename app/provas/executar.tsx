@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as FS from 'expo-file-system/legacy';
@@ -7,7 +7,14 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Botao, Cartao, Tela, Vazio } from '@/ui/base';
-import { avisar } from '@/ui/dialogo';
+import { avisar, confirmar } from '@/ui/dialogo';
+import {
+  descartarCaptura,
+  marcarVideoEnviado,
+  obterCaptura,
+  salvarAlvoCaptura,
+  salvarVideoCaptura,
+} from '@/provas/capturaLocal';
 import { fotografar } from '@/arquivos/cofre';
 import { ErroConta } from '@/conta/api';
 import {
@@ -46,6 +53,22 @@ export default function ExecutarProva() {
   const cameraRef = useRef<CameraView>(null);
   const [permCam, pedirCam] = useCameraPermissions();
   const [permMic, pedirMic] = useMicrophonePermissions();
+  const restaurado = useRef(false);
+
+  // OFFLINE-FIRST: ao abrir, retoma uma captura pendente desta inscrição (vídeo
+  // gravado antes de um crash/reinício fica salvo em disco até enviar/descartar).
+  useEffect(() => {
+    if (restaurado.current) return;
+    restaurado.current = true;
+    void (async () => {
+      const cap = await obterCaptura(String(inscricaoId));
+      if (!cap) return;
+      setVideoUri(cap.videoUri);
+      setExecucaoId(cap.execucaoId ?? null);
+      if (cap.alvoUri) setAlvoUri(cap.alvoUri);
+      setEtapa(cap.videoEnviado && cap.execucaoId ? 'alvo' : 'revisar');
+    })();
+  }, [inscricaoId]);
 
   const carregar = useCallback(async () => {
     try {
@@ -81,7 +104,14 @@ export default function ExecutarProva() {
     try {
       const r = await cameraRef.current.recordAsync({ maxDuration: 180 });
       if (r?.uri) {
-        setVideoUri(r.uri);
+        // Salva em disco durável IMEDIATAMENTE (não perde se o app cair depois).
+        const cap = await salvarVideoCaptura(
+          String(inscricaoId),
+          String(provaId),
+          r.uri,
+          mimeDoVideo(r.uri)
+        );
+        setVideoUri(cap.videoUri);
         setEtapa('revisar');
       }
     } catch {
@@ -93,6 +123,21 @@ export default function ExecutarProva() {
 
   function pararGravacao() {
     cameraRef.current?.stopRecording();
+  }
+
+  async function descartar() {
+    const ok = await confirmar({
+      titulo: 'Descartar gravação?',
+      mensagem: 'O vídeo salvo neste aparelho será apagado. Esta ação não pode ser desfeita.',
+      rotuloConfirmar: 'Descartar',
+      destrutivo: true,
+    });
+    if (!ok) return;
+    await descartarCaptura(String(inscricaoId));
+    setVideoUri(null);
+    setAlvoUri(null);
+    setExecucaoId(null);
+    setEtapa('intro');
   }
 
   async function enviarVideo() {
@@ -120,6 +165,7 @@ export default function ExecutarProva() {
         // Plano B: envia o arquivo direto para o servidor.
         await enviarVideoServidor(inicio.execucao.id, videoUri, mime);
       }
+      await marcarVideoEnviado(String(inscricaoId), inicio.execucao.id);
       setEtapa('alvo');
     } catch (e) {
       const detalhe = e instanceof Error ? e.message : '';
@@ -134,7 +180,10 @@ export default function ExecutarProva() {
 
   async function fotografarAlvo() {
     const foto = await fotografar();
-    if (foto) setAlvoUri(foto.uri);
+    if (!foto) return;
+    // Persiste em disco durável e usa o caminho durável para enviar/retomar.
+    const duravel = await salvarAlvoCaptura(String(inscricaoId), foto.uri);
+    setAlvoUri(duravel ?? foto.uri);
   }
 
   async function enviarAlvoFoto() {
@@ -144,6 +193,8 @@ export default function ExecutarProva() {
       const base64 = await FS.readAsStringAsync(alvoUri, { encoding: FS.EncodingType.Base64 });
       const mime = alvoUri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
       await enviarAlvo(execucaoId, { base64, mime });
+      // Enviou tudo: pode limpar a captura local.
+      await descartarCaptura(String(inscricaoId));
       setEtapa('concluido');
     } catch (e) {
       const msg = e instanceof ErroConta && e.offline ? 'Sem conexão. Tente novamente com internet.' : 'Não foi possível enviar a foto.';
@@ -221,11 +272,18 @@ export default function ExecutarProva() {
       {etapa === 'revisar' ? (
         <Cartao>
           <Text style={p.titulo}>Vídeo gravado</Text>
-          <Text style={p.texto}>Confira se o vídeo ficou bom. Você pode regravar ou enviar para a liga.</Text>
+          <Text style={p.texto}>
+            Seu vídeo está salvo neste aparelho e não se perde se o app fechar. Envie para a liga ou
+            regrave, se precisar.
+          </Text>
           <View style={p.linhaBotoes}>
-            <Botao titulo="Regravar" variante="secundario" icone="refresh-outline" aoTocar={() => setEtapa('gravar')} />
             <Botao titulo="Enviar vídeo" icone="cloud-upload-outline" aoTocar={enviarVideo} />
+            <Botao titulo="Regravar" variante="secundario" icone="refresh-outline" aoTocar={() => setEtapa('gravar')} />
           </View>
+          <Pressable onPress={descartar} style={p.descartar} hitSlop={8}>
+            <Ionicons name="trash-outline" size={15} color={c.perigo} />
+            <Text style={p.descartarTexto}>Descartar gravação</Text>
+          </Pressable>
         </Cartao>
       ) : null}
 
@@ -318,6 +376,15 @@ const folha = (c: Paleta) =>
     },
     dicaTexto: { ...tipo.corpoPequeno, color: c.textoMedio, flex: 1, lineHeight: 18 },
     linhaBotoes: { flexDirection: 'row', gap: espaco.md, flexWrap: 'wrap' },
+    descartar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: espaco.lg,
+      paddingVertical: espaco.sm,
+    },
+    descartarTexto: { ...tipo.corpoPequeno, color: c.perigo, fontWeight: '600' },
     previa: {
       width: '100%',
       height: 220,
