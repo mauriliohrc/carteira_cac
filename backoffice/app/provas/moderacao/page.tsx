@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { abrirArquivoApi, api, ErroApi, urlApi } from '@/lib/api';
+import { abrirArquivoApi, api, ErroApi, lerToken, urlApi } from '@/lib/api';
 import { dataHora } from '@/lib/formato';
 import {
   ROTULO_CATEGORIA_ARMAMENTO,
@@ -164,6 +164,27 @@ function CartaoModeracao({
                 style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
               />
             </div>
+          ) : e.temVideoServidor ? (
+            <>
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+              <video
+                controls
+                preload="metadata"
+                src={`${urlApi(`/api/admin/execucoes/${e.id}/video`)}?token=${encodeURIComponent(lerToken() ?? '')}`}
+                style={{
+                  width: '100%',
+                  maxHeight: 280,
+                  borderRadius: 10,
+                  border: '1px solid var(--borda)',
+                  background: '#000',
+                }}
+              />
+              {e.videoCompactado && (
+                <p className="subtitulo" style={{ margin: '6px 0 0' }}>
+                  Vídeo arquivado (compactado após a moderação).
+                </p>
+              )}
+            </>
           ) : (
             <div className="vazio" style={{ borderRadius: 10, border: '1px dashed var(--borda)' }}>
               Vídeo ainda não disponível.

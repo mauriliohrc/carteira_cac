@@ -11,6 +11,11 @@ import { usuarioFiliado } from '../../dominio/filiacao.js';
 import { criarCliente, criarCobranca, cancelarCobranca } from '../../integracoes/asaas.js';
 import { analisarAlvo } from '../../integracoes/geminiAlvo.js';
 import { adicionarNaPlaylist, criarSessaoUpload, urlDoVideo } from '../../integracoes/youtube.js';
+import {
+  MAX_VIDEO_BYTES,
+  removerVideo,
+  salvarVideoPendente,
+} from '../../integracoes/videoProvas.js';
 import { invalido, naoAutorizado, naoEncontrado } from '../../http/erros.js';
 import { exigirApp } from '../../http/guardas.js';
 import {
@@ -42,6 +47,13 @@ const CRAF_MAX_BYTES = 8 * 1024 * 1024;
  */
 export async function rotasProvasAppV1(app: FastifyInstance) {
   app.addHook('preHandler', exigirApp());
+
+  // Upload do vídeo (plano B, sem YouTube) chega como corpo binário cru: não
+  // bufferizamos — devolvemos o próprio stream para gravar direto em disco.
+  app.addContentTypeParser(
+    ['application/octet-stream', 'video/mp4', 'video/quicktime', 'video/webm'],
+    (_req, payload, done) => done(null, payload)
+  );
 
   /** Entidades às quais o usuário está vinculado (para provas específicas). */
   async function entidadesDoUsuario(usuarioId: string): Promise<string[]> {
@@ -369,6 +381,49 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     );
     return { execucao: apresentarExecucao(execucao) };
   });
+
+  // Plano B (sem YouTube): o app sobe o vídeo em bytes crus (Content-Type
+  // video/mp4). Grava em disco no servidor (pasta pendentes) até a moderação.
+  app.post(
+    '/app/provas/execucoes/:id/video-arquivo',
+    { bodyLimit: MAX_VIDEO_BYTES },
+    async (req) => {
+      const usuarioId = req.usuario!.id;
+      const { id } = req.params as { id: string };
+      const exec = await execucaoDoUsuario(id, usuarioId);
+
+      const stream = req.body as import('node:stream').Readable | undefined;
+      if (!stream || typeof stream.pipe !== 'function') throw invalido('video_ausente');
+      const mime = (req.headers['content-type'] ?? 'video/mp4').split(';')[0].trim();
+
+      let salvo: { arquivo: string; tamanho: number };
+      try {
+        salvo = await salvarVideoPendente(exec.id, stream, mime);
+      } catch (e) {
+        if (e instanceof Error && e.message === 'video_muito_grande') {
+          throw invalido('video_muito_grande');
+        }
+        throw e;
+      }
+
+      // Reenvio: descarta o arquivo anterior.
+      if (exec.videoArquivo && exec.videoArquivo !== salvo.arquivo) {
+        await removerVideo(exec.videoArquivo);
+      }
+
+      const atualizada = await prisma.execucaoProva.update({
+        where: { id: exec.id },
+        data: {
+          videoArquivo: salvo.arquivo,
+          videoTamanho: salvo.tamanho,
+          videoMime: mime,
+          statusUpload: 'CONCLUIDO',
+          videoCompactado: false,
+        },
+      });
+      return { execucao: apresentarExecucao(atualizada) };
+    }
+  );
 
   // Envia a foto do alvo: guarda a imagem, roda a contagem por IA (sugestão) e
   // deixa a execução pendente de moderação.

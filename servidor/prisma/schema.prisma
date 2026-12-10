@@ -384,6 +384,13 @@ model ExecucaoProva {
   youtubeUrl             String?   @db.Text
   /// PENDENTE | ENVIANDO | CONCLUIDO | ERRO (upload do vídeo).
   statusUpload           String    @default("PENDENTE")
+  /// Plano B (sem YouTube): nome do arquivo do vídeo guardado em disco no
+  /// servidor, relativo a dados/provas-videos (ex.: "pendentes/<id>.mp4").
+  videoArquivo           String?   @db.Text
+  videoTamanho           Int?
+  videoMime              String?
+  /// true depois que o ffmpeg re-encodou o vídeo (pós-moderação) para arquivar menor.
+  videoCompactado        Boolean   @default(false)
   /// Upload (foto do alvo) servido em GET /uploads/:id.
   alvoUploadId           String?
   /// JSON com a análise do Gemini (disparos, região, pontuação sugerida).

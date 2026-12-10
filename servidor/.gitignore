@@ -5,3 +5,6 @@ prisma/dados/
 *.db
 *.db-journal
 .whatsapp-auth/
+# Storage em disco (vídeos das provas) e binários estáticos (ffmpeg) — nunca versionar.
+dados/
+bin/

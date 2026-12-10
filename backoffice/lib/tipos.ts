@@ -1104,6 +1104,9 @@ export interface ExecucaoProva {
   youtubeVideoId: string | null;
   youtubeUrl: string | null;
   statusUpload: StatusUploadExecucao;
+  /** Plano B: há vídeo guardado no servidor (servido por /api/admin/execucoes/:id/video). */
+  temVideoServidor: boolean;
+  videoCompactado: boolean;
   alvoUploadId: string | null;
   geminiContagem: unknown | null;
   geminiPontuacao: number | null;

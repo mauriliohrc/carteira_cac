@@ -9,6 +9,7 @@ import {
 } from '../dominio/validacao.js';
 import { naoEncontrado } from '../http/erros.js';
 import { exigirAdmin } from '../http/guardas.js';
+import { compactarVideo } from '../integracoes/videoProvas.js';
 import {
   apresentarExecucao,
   apresentarInscricao,
@@ -263,6 +264,26 @@ export async function rotasAdminProvas(app: FastifyInstance) {
         moderadoEm: new Date(),
       },
     });
+
+    // Plano B: com o vídeo já revisado, re-encoda menor e arquiva (em segundo
+    // plano, sem travar a resposta). Só para vídeo no servidor ainda não compactado.
+    if (atual.videoArquivo && !atual.videoCompactado) {
+      const origem = atual.videoArquivo;
+      void (async () => {
+        try {
+          const r = await compactarVideo(id, origem);
+          if (r) {
+            await prisma.execucaoProva.update({
+              where: { id },
+              data: { videoArquivo: r.arquivo, videoTamanho: r.tamanho, videoCompactado: true },
+            });
+          }
+        } catch (e) {
+          req.log.error({ err: e }, '[provas] falha ao compactar vídeo pós-moderação');
+        }
+      })();
+    }
+
     return { execucao: apresentarExecucao(execucao) };
   });
 

@@ -107,6 +107,9 @@ export function apresentarExecucao(e: ExecucaoProva) {
     youtubeVideoId: e.youtubeVideoId,
     youtubeUrl: e.youtubeUrl,
     statusUpload: e.statusUpload,
+    /** Plano B: vídeo guardado no servidor (não expõe o caminho em disco). */
+    temVideoServidor: Boolean(e.videoArquivo),
+    videoCompactado: e.videoCompactado,
     alvoUploadId: e.alvoUploadId,
     geminiContagem: e.geminiContagem ? safeParse(e.geminiContagem) : null,
     geminiPontuacao: e.geminiPontuacao,

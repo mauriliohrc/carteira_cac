@@ -10,6 +10,7 @@ import { rotasEntidade } from './rotas/entidade.js';
 import { rotasEntidadeCompeticoes } from './rotas/entidadeCompeticoes.js';
 import { rotasAdminCompeticoes } from './rotas/adminCompeticoes.js';
 import { rotasAdminProvas } from './rotas/adminProvas.js';
+import { rotasProvasMidia } from './rotas/provasMidia.js';
 import { rotasUploads } from './rotas/uploads.js';
 import { rotasPublicoCompeticoes } from './rotas/publicoCompeticoes.js';
 import { rotasPublicoNoticias } from './rotas/publicoNoticias.js';
@@ -112,6 +113,7 @@ export function construirApp() {
   app.register(rotasEntidadeCompeticoes);
   app.register(rotasAdminCompeticoes);
   app.register(rotasAdminProvas);
+  app.register(rotasProvasMidia);
   app.register(rotasUploads);
   app.register(rotasPublicoCompeticoes);
   app.register(rotasPublicoNoticias);
