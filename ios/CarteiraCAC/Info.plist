@@ -57,6 +57,8 @@
 	<string>A Carteira CAC usa o Face ID para desbloquear o app sem digitar o PIN, mantendo seu acervo privado.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>A Carteira CAC se conecta ao servidor na sua rede local para sincronizar sua conta durante os testes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A Carteira CAC usa o microfone para gravar o áudio junto do vídeo de auditoria das Provas da Liga.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>A Carteira CAC usa suas fotos para você anexar imagens dos seus documentos — CRAF, guia de tráfego, laudo e CR — à carteira. As imagens ficam salvas só neste aparelho.</string>
 	<key>NSSupportsLiveActivities</key>
