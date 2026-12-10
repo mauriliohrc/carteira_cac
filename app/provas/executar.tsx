@@ -28,6 +28,34 @@ import type { Inscricao, Prova } from '@/provas/tipos';
 
 type Etapa = 'intro' | 'gravar' | 'revisar' | 'enviandoVideo' | 'alvo' | 'enviandoAlvo' | 'concluido';
 
+/** Sub-etapas DENTRO da gravação única e contínua (só overlays mudam). */
+type SubGravacao = 'alvo' | 'arma' | 'posicionar' | 'prova';
+
+/** Duração da prova em segundos (tempo de execução dos disparos). */
+const TEMPO_PROVA_SEG = 300; // 5 min
+
+const PASSOS: Record<SubGravacao, { n: number; titulo: string; dica: string; dur?: number }> = {
+  alvo: { n: 1, titulo: 'Aponte para o alvo', dica: 'Enquadre o alvo por alguns segundos.', dur: 3 },
+  arma: {
+    n: 2,
+    titulo: 'Mostre a arma',
+    dica: 'Arma na bancada, DESMUNICIADA, com o número de série visível.',
+    dur: 3,
+  },
+  posicionar: {
+    n: 3,
+    titulo: 'Posicione o celular',
+    dica: 'Deixe o celular firme, filmando a linha de tiro e o alvo. Quando estiver pronto, inicie a prova.',
+  },
+  prova: { n: 4, titulo: 'Prova em andamento', dica: 'Faça seus disparos — o tempo está correndo.' },
+};
+
+function mmss(seg: number): string {
+  const m = Math.floor(seg / 60);
+  const s = seg % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 /** mime a partir da extensão do arquivo de vídeo gravado. */
 function mimeDoVideo(uri: string): string {
   const u = uri.toLowerCase();
@@ -45,7 +73,9 @@ export default function ExecutarProva() {
   const [inscricao, setInscricao] = useState<Inscricao | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [etapa, setEtapa] = useState<Etapa>('intro');
-  const [gravando, setGravando] = useState(false);
+  const [subetapa, setSubetapa] = useState<SubGravacao>('alvo');
+  const [segundos, setSegundos] = useState(0);
+  const [contando, setContando] = useState(false);
   const [videoUri, setVideoUri] = useState<string | null>(null);
   const [execucaoId, setExecucaoId] = useState<string | null>(null);
   const [alvoUri, setAlvoUri] = useState<string | null>(null);
@@ -55,6 +85,30 @@ export default function ExecutarProva() {
   const [permCam, pedirCam] = useCameraPermissions();
   const [permMic, pedirMic] = useMicrophonePermissions();
   const restaurado = useRef(false);
+  // Controle da gravação contínua (refs evitam closures obsoletas no timer).
+  const iniciado = useRef(false);
+  const canceladoRef = useRef(false);
+  const subRef = useRef<SubGravacao>('alvo');
+  const segRef = useRef(0);
+  const contandoRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const porSub = (s: SubGravacao) => {
+    subRef.current = s;
+    setSubetapa(s);
+  };
+  const porSeg = (n: number) => {
+    segRef.current = n;
+    setSegundos(n);
+  };
+  const porContando = (v: boolean) => {
+    contandoRef.current = v;
+    setContando(v);
+  };
+
+  useEffect(() => () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+  }, []);
 
   // OFFLINE-FIRST: ao abrir, retoma uma captura pendente desta inscrição (vídeo
   // gravado antes de um crash/reinício fica salvo em disco até enviar/descartar).
@@ -89,6 +143,11 @@ export default function ExecutarProva() {
     }, [carregar])
   );
 
+  function limparTimer() {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+  }
+
   async function comecarGravacao() {
     const cam = permCam?.granted ? permCam : await pedirCam();
     const mic = permMic?.granted ? permMic : await pedirMic();
@@ -96,33 +155,99 @@ export default function ExecutarProva() {
       await avisar('Permissões necessárias', 'Autorize a câmera e o microfone para gravar o vídeo da prova.');
       return;
     }
+    // Reinicia o controle (vale também para "Regravar").
+    iniciado.current = false;
+    canceladoRef.current = false;
+    limparTimer();
+    porContando(false);
+    porSub('alvo');
+    porSeg(0);
     setEtapa('gravar');
   }
 
-  async function gravar() {
-    if (!cameraRef.current || gravando) return;
-    setGravando(true);
-    try {
-      const r = await cameraRef.current.recordAsync({ maxDuration: 180 });
-      if (r?.uri) {
-        // Salva em disco durável IMEDIATAMENTE (não perde se o app cair depois).
-        const cap = await salvarVideoCaptura(
-          String(inscricaoId),
-          String(provaId),
-          r.uri,
-          mimeDoVideo(r.uri)
-        );
-        setVideoUri(cap.videoUri);
-        setEtapa('revisar');
-      }
-    } catch {
-      await avisar('Falha na gravação', 'Não foi possível gravar o vídeo. Tente novamente.');
-    } finally {
-      setGravando(false);
+  /** Começa a gravação ÚNICA e contínua assim que a câmera fica pronta. */
+  function iniciarFluxo() {
+    if (iniciado.current || !cameraRef.current) return;
+    iniciado.current = true;
+    porSub('alvo');
+    porSeg(0);
+    porContando(false);
+    cameraRef.current
+      .recordAsync({ maxDuration: 900 })
+      .then(async (r) => {
+        if (canceladoRef.current) {
+          setEtapa('intro');
+          return;
+        }
+        if (r?.uri) {
+          const cap = await salvarVideoCaptura(
+            String(inscricaoId),
+            String(provaId),
+            r.uri,
+            mimeDoVideo(r.uri)
+          );
+          setVideoUri(cap.videoUri);
+          setEtapa('revisar');
+        }
+      })
+      .catch(() => avisar('Falha na gravação', 'Não foi possível gravar o vídeo. Tente novamente.'));
+    // Um único timer corre a sessão toda; só decrementa quando "contando".
+    limparTimer();
+    timerRef.current = setInterval(tick, 1000);
+  }
+
+  /** Tick do cronômetro: avança as etapas timadas (3s) e a prova (5 min). */
+  function tick() {
+    if (!contandoRef.current) return;
+    const s = segRef.current - 1;
+    const sub = subRef.current;
+    if (s > 0) {
+      porSeg(s);
+      return;
+    }
+    porSeg(0);
+    if (sub === 'alvo') {
+      porContando(false);
+      porSub('arma');
+    } else if (sub === 'arma') {
+      porContando(false);
+      porSub('posicionar');
+    } else if (sub === 'prova') {
+      encerrar();
     }
   }
 
-  function pararGravacao() {
+  /** Confirma a etapa atual (alvo/arma) e dispara a contagem de 3s. */
+  function confirmarEtapa() {
+    const dur = PASSOS[subRef.current].dur ?? 3;
+    porSeg(dur);
+    porContando(true);
+  }
+
+  /** Inicia a prova (começa a contagem de 5 min). */
+  function iniciarProva() {
+    porSub('prova');
+    porSeg(TEMPO_PROVA_SEG);
+    porContando(true);
+  }
+
+  /** Encerra a gravação (fim do tempo ou "Encerrar"): para o vídeo e salva. */
+  function encerrar() {
+    porContando(false);
+    limparTimer();
+    cameraRef.current?.stopRecording();
+  }
+
+  async function cancelarGravacao() {
+    const ok = await confirmar({
+      titulo: 'Cancelar gravação?',
+      mensagem: 'A gravação atual será descartada.',
+      rotuloConfirmar: 'Cancelar gravação',
+      destrutivo: true,
+    });
+    if (!ok) return;
+    canceladoRef.current = true;
+    limparTimer();
     cameraRef.current?.stopRecording();
   }
 
@@ -222,8 +347,9 @@ export default function ExecutarProva() {
     );
   }
 
-  // Tela cheia da câmera enquanto grava.
+  // Tela cheia da câmera: um ÚNICO vídeo contínuo, com etapas guiadas por cima.
   if (etapa === 'gravar') {
+    const passo = PASSOS[subetapa];
     return (
       <View style={p.camRaiz}>
         <CameraView
@@ -233,16 +359,55 @@ export default function ExecutarProva() {
           mode="video"
           videoQuality="720p"
           videoBitrate={2500000}
+          onCameraReady={iniciarFluxo}
         />
-        <View style={p.camBarra}>
-          <Text style={p.camDica}>
-            {gravando
-              ? 'Gravando… toque para parar'
-              : 'Mostre a arma e o nº de série na bancada, depois toque para iniciar'}
-          </Text>
-          <Pressable onPress={gravando ? pararGravacao : gravar} style={p.gatilho}>
-            <View style={[p.gatilhoInterno, gravando && p.gatilhoGravando]} />
+
+        {/* Topo: gravando + etapa + cancelar */}
+        <View style={p.camTopo}>
+          <View style={p.gravandoChip}>
+            <View style={p.gravandoPonto} />
+            <Text style={p.gravandoTexto}>REC</Text>
+          </View>
+          <Text style={p.etapaTexto}>Etapa {passo.n} de 4</Text>
+          <Pressable onPress={cancelarGravacao} hitSlop={8}>
+            <Ionicons name="close" size={24} color="#fff" />
           </Pressable>
+        </View>
+
+        {/* Contagem grande no centro (timer de foto / tempo da prova) */}
+        {contando ? (
+          <View style={p.contagemCentro} pointerEvents="none">
+            <Text style={p.contagemNumero}>
+              {subetapa === 'prova' ? mmss(segundos) : segundos}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Rodapé: instrução + ação da etapa */}
+        <View style={p.camBarra}>
+          <Text style={p.passoTitulo}>{passo.titulo}</Text>
+          <Text style={p.camDica}>{passo.dica}</Text>
+
+          {!contando && (subetapa === 'alvo' || subetapa === 'arma') ? (
+            <Pressable onPress={confirmarEtapa} style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}>
+              <Ionicons name="timer-outline" size={18} color="#05160C" />
+              <Text style={p.botaoCamTexto}>Estou pronto — contar {passo.dur ?? 3}s</Text>
+            </Pressable>
+          ) : null}
+
+          {subetapa === 'posicionar' ? (
+            <Pressable onPress={iniciarProva} style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}>
+              <Ionicons name="play" size={18} color="#05160C" />
+              <Text style={p.botaoCamTexto}>Iniciar prova ({mmss(TEMPO_PROVA_SEG)})</Text>
+            </Pressable>
+          ) : null}
+
+          {subetapa === 'prova' ? (
+            <Pressable onPress={encerrar} style={({ pressed }) => [p.botaoCamPerigo, pressed && { opacity: 0.85 }]}>
+              <Ionicons name="stop" size={18} color="#fff" />
+              <Text style={p.botaoCamPerigoTexto}>Encerrar prova</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     );
@@ -256,18 +421,18 @@ export default function ExecutarProva() {
         <Cartao>
           <Text style={p.titulo}>{inscricao.modalidadeNome ?? prova.nome}</Text>
           <Text style={p.texto}>
-            Você vai gravar um vídeo contínuo (até 3 min) e, ao final, fotografar o alvo. A liga
-            analisa e aprova sua pontuação.
+            A gravação é <Text style={{ fontWeight: '700' }}>um vídeo único e contínuo</Text>, feito
+            em etapas guiadas. Tenha a arma <Text style={{ fontWeight: '700' }}>desmuniciada</Text> na
+            bancada e o alvo à vista antes de começar.
           </Text>
           <View style={p.dicaBox}>
             <Ionicons name="information-circle-outline" size={18} color={c.primario} />
             <Text style={p.dicaTexto}>
-              Comece o vídeo mostrando o equipamento sobre a bancada, com o{' '}
-              <Text style={{ fontWeight: '700' }}>número de série visível</Text> para conferência.
-              Depois, grave os disparos sem cortes.
+              1. Aponte para o alvo (3s) · 2. Mostre a arma e o nº de série (3s) · 3. Posicione o
+              celular · 4. Faça a prova ({mmss(TEMPO_PROVA_SEG)}). Não feche o app durante a gravação.
             </Text>
           </View>
-          <Botao titulo="Gravar vídeo da prova" icone="videocam-outline" aoTocar={comecarGravacao} />
+          <Botao titulo="Iniciar gravação" icone="videocam-outline" aoTocar={comecarGravacao} />
         </Cartao>
       ) : null}
 
@@ -280,7 +445,7 @@ export default function ExecutarProva() {
           </Text>
           <View style={p.linhaBotoes}>
             <Botao titulo="Enviar vídeo" icone="cloud-upload-outline" aoTocar={enviarVideo} />
-            <Botao titulo="Regravar" variante="secundario" icone="refresh-outline" aoTocar={() => setEtapa('gravar')} />
+            <Botao titulo="Regravar" variante="secundario" icone="refresh-outline" aoTocar={comecarGravacao} />
           </View>
           <Pressable onPress={descartar} style={p.descartar} hitSlop={8}>
             <Ionicons name="trash-outline" size={15} color={c.perigo} />
@@ -441,6 +606,57 @@ const folha = (c: Paleta) =>
     passoTexto: { ...tipo.legenda, color: c.textoFraco },
 
     camRaiz: { flex: 1, backgroundColor: '#000' },
+    camTopo: {
+      position: 'absolute',
+      top: 52,
+      left: espaco.lg,
+      right: espaco.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    gravandoChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    gravandoPonto: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#E5484D' },
+    gravandoTexto: { ...tipo.etiqueta, fontSize: 11, color: '#fff', fontWeight: '700' },
+    etapaTexto: { ...tipo.corpoPequeno, color: '#fff', fontWeight: '600' },
+    contagemCentro: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+    contagemNumero: {
+      fontSize: 96,
+      fontWeight: '800',
+      color: '#fff',
+      textShadowColor: 'rgba(0,0,0,0.6)',
+      textShadowRadius: 12,
+      textShadowOffset: { width: 0, height: 2 },
+    },
+    passoTitulo: { ...tipo.titulo, fontSize: 18, color: '#fff', textAlign: 'center' },
+    botaoCam: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: '#93AD65',
+      paddingHorizontal: espaco.xl,
+      paddingVertical: 13,
+      borderRadius: 999,
+    },
+    botaoCamTexto: { ...tipo.subtitulo, fontSize: 15, fontWeight: '700', color: '#05160C' },
+    botaoCamPerigo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: '#CB5B45',
+      paddingHorizontal: espaco.xl,
+      paddingVertical: 13,
+      borderRadius: 999,
+    },
+    botaoCamPerigoTexto: { ...tipo.subtitulo, fontSize: 15, fontWeight: '700', color: '#fff' },
     camBarra: {
       position: 'absolute',
       left: 0,
