@@ -39,6 +39,26 @@ export function urlWs(caminho: string): string {
   return u.toString();
 }
 
+/**
+ * Baixa um arquivo de uma rota autenticada (Bearer) e abre numa nova aba via
+ * blob URL — para endpoints que devolvem bytes crus e não aceitam `?token=`
+ * (ex.: a cópia do CRAF da inscrição). Lança em caso de falha.
+ */
+export async function abrirArquivoApi(caminho: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const t = lerToken();
+  if (t) headers['Authorization'] = `Bearer ${t}`;
+  const resp = await fetch(`${BASE}${caminho}`, { headers });
+  if (!resp.ok) {
+    const dados = await resp.json().catch(() => ({}));
+    throw new ErroApi(resp.status, dados?.erro ?? 'Arquivo indisponível');
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 export class ErroApi extends Error {
   constructor(
     public status: number,
