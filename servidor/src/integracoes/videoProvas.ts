@@ -18,8 +18,8 @@ import { pipeline } from 'node:stream/promises';
 const RAIZ = path.join(process.cwd(), 'dados', 'provas-videos');
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
 
-/** Teto de segurança do upload (vídeo 720p ~3 min cabe folgado). */
-export const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
+/** Teto de segurança do upload (alinhado ao limite do nginx = 500 MB). */
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 
 function extDoMime(mime?: string | null): string {
   const m = (mime ?? '').toLowerCase();

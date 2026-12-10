@@ -173,7 +173,9 @@ export default function ExecutarProva() {
     porSeg(0);
     porContando(false);
     cameraRef.current
-      .recordAsync({ maxDuration: 900 })
+      // Teto duro de tamanho: o próprio aparelho encerra a gravação em ~480 MB
+      // (bem abaixo dos 500 MB), mantendo o arquivo pequeno (720p, bitrate baixo).
+      .recordAsync({ maxDuration: 900, maxFileSize: 480 * 1024 * 1024 })
       .then(async (r) => {
         if (canceladoRef.current) {
           setEtapa('intro');
@@ -358,7 +360,7 @@ export default function ExecutarProva() {
           facing="back"
           mode="video"
           videoQuality="720p"
-          videoBitrate={2500000}
+          videoBitrate={900000}
           onCameraReady={iniciarFluxo}
         />
 
