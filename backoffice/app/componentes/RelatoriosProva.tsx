@@ -58,7 +58,10 @@ function Barras({ titulo, dados }: { titulo: string; dados: { rotulo: string; va
 
 export function RelatoriosProva({ inscricoes }: { inscricoes: InscricaoProva[] }) {
   const r = useMemo(() => {
-    const pagas = inscricoes.filter((i) => i.status === 'PAGA');
+    // "Paga" para fins financeiros = confirmada E com valor > 0 (grátis entra
+    // como PAGA no sistema, mas não representa arrecadação nem pagamento real).
+    const pagas = inscricoes.filter((i) => i.status === 'PAGA' && i.valorCentavos > 0);
+    const gratuitas = inscricoes.filter((i) => i.status === 'PAGA' && i.valorCentavos === 0).length;
     const arrecadado = pagas.reduce((s, i) => s + i.valorCentavos, 0);
     const realizadas = inscricoes.filter((i) => i.execucao?.realizadaEm).length;
     const aprovadas = inscricoes.filter((i) => i.execucao?.statusModeracao === 'ACEITO').length;
@@ -96,6 +99,7 @@ export function RelatoriosProva({ inscricoes }: { inscricoes: InscricaoProva[] }
     return {
       total: inscricoes.length,
       pagas: pagas.length,
+      gratuitas,
       arrecadado,
       realizadas,
       aprovadas,
@@ -114,9 +118,10 @@ export function RelatoriosProva({ inscricoes }: { inscricoes: InscricaoProva[] }
         className="grade"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}
       >
-        <Tile rotulo="Arrecadado (pagas)" valor={reais(r.arrecadado)} cor="var(--latao)" />
+        <Tile rotulo="Arrecadado" valor={reais(r.arrecadado)} cor="var(--latao)" />
         <Tile rotulo="Inscritos" valor={String(r.total)} />
-        <Tile rotulo="Inscrições pagas" valor={String(r.pagas)} cor="var(--ok)" />
+        <Tile rotulo="Pagamentos confirmados" valor={String(r.pagas)} cor="var(--ok)" />
+        <Tile rotulo="Inscrições gratuitas" valor={String(r.gratuitas)} />
         <Tile rotulo="Provas realizadas" valor={String(r.realizadas)} />
         <Tile rotulo="Aprovadas" valor={String(r.aprovadas)} cor="var(--ok)" />
         <Tile rotulo="Aguardando moderação" valor={String(r.pendentesModeracao)} cor="var(--latao)" />

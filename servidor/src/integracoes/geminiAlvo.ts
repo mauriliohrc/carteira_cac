@@ -20,6 +20,9 @@ export interface DisparoAlvo {
   regiao: string;
   /** Pontuação atribuída ao disparo. */
   pontos: number;
+  /** Posição do furo na imagem, normalizada 0..1 (x=esq→dir, y=topo→baixo). */
+  x: number;
+  y: number;
 }
 
 /** Resultado da análise do alvo (sugestão da IA). */
@@ -48,8 +51,10 @@ export async function analisarAlvo(base64: string, mime: string): Promise<Analis
     `Você é um juiz de tiro esportivo. A imagem é a foto de um ALVO de papel após uma série de disparos. ` +
     `Identifique cada furo de projétil, em qual anel/região do alvo ele caiu e a pontuação correspondente ` +
     `(convenção usual: anel central vale mais; fora do alvo vale 0). ` +
+    `Para CADA furo, informe a posição na imagem normalizada de 0 a 1: "x" (0=esquerda, 1=direita) ` +
+    `e "y" (0=topo, 1=base), apontando o centro do furo. ` +
     `Responda APENAS um JSON (sem markdown) no formato: ` +
-    `{"disparos":[{"regiao":"10","pontos":10}], "quantidade":N, "pontuacaoTotal":S, "observacao":"..."}. ` +
+    `{"disparos":[{"x":0.5,"y":0.5,"regiao":"10","pontos":10}], "quantidade":N, "pontuacaoTotal":S, "observacao":"..."}. ` +
     `"quantidade" = número de furos; "pontuacaoTotal" = soma dos pontos. ` +
     `Se a foto estiver ruim (borrada, mal iluminada, alvo cortado), diga isso em "observacao" e conte o que der.`;
 
@@ -75,11 +80,18 @@ export async function analisarAlvo(base64: string, mime: string): Promise<Analis
   }
 
   const disparosRaw = Array.isArray(obj.disparos) ? obj.disparos : [];
+  const clamp01 = (v: unknown) => {
+    const n = Number(v);
+    if (Number.isNaN(n)) return 0;
+    return Math.min(1, Math.max(0, n));
+  };
   const disparos: DisparoAlvo[] = disparosRaw
     .map((d) => d as Record<string, unknown>)
     .map((d) => ({
       regiao: typeof d.regiao === 'string' ? d.regiao : String(d.regiao ?? ''),
       pontos: Number(d.pontos) || 0,
+      x: clamp01(d.x),
+      y: clamp01(d.y),
     }));
 
   const quantidade =

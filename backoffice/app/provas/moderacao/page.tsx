@@ -82,8 +82,8 @@ function CartaoModeracao({
 
   async function moderar(status: 'ACEITO' | 'REJEITADO') {
     setErro('');
-    if (justificativa.trim().length < 3) {
-      setErro('Escreva uma justificativa (vale para aprovar e para rejeitar).');
+    if (status === 'REJEITADO' && justificativa.trim().length < 3) {
+      setErro('Escreva o motivo da rejeição.');
       return;
     }
     if (status === 'ACEITO' && (pontuacao.trim() === '' || Number.isNaN(Number(pontuacao)))) {
@@ -275,13 +275,13 @@ function CartaoModeracao({
           />
         </div>
         <div className="campo" style={{ margin: 0 }}>
-          <label>Justificativa *</label>
+          <label>Justificativa (obrigatória só ao rejeitar)</label>
           <textarea
             value={justificativa}
             onChange={(ev) => setJustificativa(ev.target.value)}
             maxLength={2000}
             style={{ minHeight: 60 }}
-            placeholder="Registre o motivo da decisão (obrigatório em ambos os casos)."
+            placeholder="Opcional ao aprovar; obrigatória ao rejeitar (o atirador vê o motivo)."
           />
         </div>
       </div>

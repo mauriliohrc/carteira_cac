@@ -445,7 +445,12 @@ export const criarModalidadeSchema = z.object({
   categoriaArmamento: z.enum(CATEGORIAS_ARMAMENTO as [string, ...string[]]),
   /** Lista de calibres aceitos; vazio/ausente = qualquer calibre. */
   calibresPermitidos: z.array(z.string().trim().min(1)).optional().nullable(),
-  valorCentavos: z.coerce.number().int().min(0).optional(),
+  valorCentavos: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .refine((v) => v === 0 || v >= 500, 'Valor pago mínimo é R$ 5,00 (cobrança do Asaas); use 0 para grátis')
+    .optional(),
   permiteMultiplasInscricoes: z.boolean().optional(),
   dataInicio: z.coerce.date().optional().nullable(),
   dataFim: z.coerce.date().optional().nullable(),
@@ -489,17 +494,22 @@ export const enviarAlvoSchema = z.object({
   mime: z.string().trim().min(1).max(100),
 });
 
-/** Moderação de uma execução: aceitar/rejeitar com justificativa obrigatória.
- *  Ao ACEITAR, a pontuação final é exigida (entra no ranking). */
+/** Moderação de uma execução. Ao ACEITAR, a pontuação final é exigida (entra no
+ *  ranking) e a justificativa é opcional. Ao REJEITAR, a justificativa é
+ *  obrigatória (o atirador precisa saber o motivo). */
 export const moderarExecucaoSchema = z
   .object({
     status: z.enum(STATUS_MODERACAO_PROVA.filter((s) => s !== 'PENDENTE') as [string, ...string[]]),
-    justificativa: z.string().trim().min(3, 'Informe a justificativa').max(2000),
+    justificativa: z.string().trim().max(2000).optional().nullable(),
     pontuacaoFinal: z.coerce.number().finite().optional().nullable(),
   })
   .refine((d) => d.status !== 'ACEITO' || typeof d.pontuacaoFinal === 'number', {
     message: 'Pontuação final é obrigatória ao aceitar',
     path: ['pontuacaoFinal'],
+  })
+  .refine((d) => d.status !== 'REJEITADO' || (d.justificativa ?? '').trim().length >= 3, {
+    message: 'Informe o motivo da rejeição',
+    path: ['justificativa'],
   });
 
 // --------------------------------------------------------------- uploads
