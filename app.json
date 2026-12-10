@@ -71,6 +71,14 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "A Carteira CAC usa a câmera para você gravar o vídeo de auditoria e fotografar o alvo nas Provas da Liga. As capturas ficam no aparelho até serem enviadas.",
+          "microphonePermission": "A Carteira CAC usa o microfone para gravar o áudio junto do vídeo de auditoria das Provas da Liga.",
+          "recordAudioAndroid": true
+        }
+      ],
       "expo-font",
       "expo-secure-store",
       [

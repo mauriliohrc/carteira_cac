@@ -329,6 +329,12 @@ function Raiz() {
       <Stack.Screen name="conta/perfil" />
       <Stack.Screen name="noticias/index" />
       <Stack.Screen name="noticias/[id]" />
+      {/* Provas da Liga: inscrever/checkout abrem diálogos e empilham — não-modais. */}
+      <Stack.Screen name="provas/index" />
+      <Stack.Screen name="provas/[id]" />
+      <Stack.Screen name="provas/inscrever" />
+      <Stack.Screen name="provas/checkout" />
+      <Stack.Screen name="provas/executar" />
       <Stack.Screen name="despachante/servico" options={{ presentation: 'modal' }} />
       {/* pedido abre diálogos (avisar) e checkout/meus empilham — não-modais,
           pelo mesmo motivo das telas acima (iOS não mostra diálogo sobre modal). */}

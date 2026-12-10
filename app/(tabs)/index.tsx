@@ -12,6 +12,7 @@ import { BannerAtualizacao } from '@/ui/BannerAtualizacao';
 import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { SecaoNoticiasPainel } from '@/noticias/SecaoNoticiasPainel';
 import { SecaoCompeticoesPainel } from '@/competicoes/SecaoCompeticoesPainel';
+import { SecaoProvasPainel } from '@/provas/SecaoProvasPainel';
 import { ResumoHabitualidade } from '@/ui/habitualidade';
 import { obterFiliacao, filiacaoVigente } from '@/db/filiacoes';
 import { CHAVES, lerConfig } from '@/db/config';
@@ -162,6 +163,8 @@ export default function Painel() {
           ))}
         </Secao>
       ) : null}
+
+      <SecaoProvasPainel />
 
       <SecaoCompeticoesPainel />
 
