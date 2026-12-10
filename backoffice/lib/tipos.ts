@@ -1010,3 +1010,138 @@ export interface ConfigAsaasAdmin {
   webhookTokenDica: string;
   webhookUrl: string;
 }
+
+// --------------------------------------------------------- provas da liga
+export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA';
+
+export const ROTULO_ABRANGENCIA: Record<AbrangenciaProva, string> = {
+  NACIONAL: 'Nacional (todo filiado ativo)',
+  ESPECIFICA: 'Entidades específicas',
+};
+
+export type CategoriaArmamento = 'PISTOLA' | 'REVOLVER' | 'CARABINA' | 'FUZIL' | 'ESPINGARDA';
+
+export const ROTULO_CATEGORIA_ARMAMENTO: Record<CategoriaArmamento, string> = {
+  PISTOLA: 'Pistola',
+  REVOLVER: 'Revólver',
+  CARABINA: 'Carabina',
+  FUZIL: 'Fuzil',
+  ESPINGARDA: 'Espingarda',
+};
+
+export type StatusInscricaoProva = 'PENDENTE_PAGAMENTO' | 'PAGA' | 'CANCELADA';
+
+export const ROTULO_STATUS_INSCRICAO: Record<StatusInscricaoProva, { rotulo: string; classe: string }> = {
+  PENDENTE_PAGAMENTO: { rotulo: 'Aguardando pagamento', classe: 'rascunho' },
+  PAGA: { rotulo: 'Paga', classe: 'ok' },
+  CANCELADA: { rotulo: 'Cancelada', classe: 'inativo' },
+};
+
+export type StatusUploadExecucao = 'PENDENTE' | 'ENVIANDO' | 'CONCLUIDO' | 'ERRO';
+
+export const ROTULO_STATUS_UPLOAD: Record<StatusUploadExecucao, string> = {
+  PENDENTE: 'Upload pendente',
+  ENVIANDO: 'Enviando vídeo…',
+  CONCLUIDO: 'Vídeo enviado',
+  ERRO: 'Erro no upload',
+};
+
+export type StatusModeracaoProva = 'PENDENTE' | 'ACEITO' | 'REJEITADO';
+
+export const ROTULO_STATUS_MODERACAO: Record<StatusModeracaoProva, { rotulo: string; classe: string }> = {
+  PENDENTE: { rotulo: 'Em moderação', classe: 'rascunho' },
+  ACEITO: { rotulo: 'Aprovada', classe: 'ok' },
+  REJEITADO: { rotulo: 'Rejeitada', classe: 'inativo' },
+};
+
+export interface ProvaLiga {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  bannerUrl: string | null;
+  regras: string | null;
+  abrangencia: AbrangenciaProva;
+  valorPacoteCentavos: number | null;
+  dataInicio: string;
+  dataFim: string;
+  ativo: boolean;
+  entidadeIds: string[];
+  totalModalidades: number;
+  totalInscricoes: number;
+  modalidades?: ModalidadeProva[];
+  criadoEm: string;
+}
+
+export interface ModalidadeProva {
+  id: string;
+  provaId: string;
+  nome: string;
+  descricao: string | null;
+  regras: string | null;
+  ordenamento: Ordenamento;
+  categoriaArmamento: CategoriaArmamento;
+  calibresPermitidos: string[];
+  valorCentavos: number;
+  permiteMultiplasInscricoes: boolean;
+  dataInicio: string | null;
+  dataFim: string | null;
+  totalInscricoes: number;
+}
+
+export interface ExecucaoProva {
+  id: string;
+  inscricaoId: string;
+  identificadorAuditoria: string;
+  realizadaEm: string | null;
+  youtubeVideoId: string | null;
+  youtubeUrl: string | null;
+  statusUpload: StatusUploadExecucao;
+  alvoUploadId: string | null;
+  geminiContagem: unknown | null;
+  geminiPontuacao: number | null;
+  statusModeracao: StatusModeracaoProva;
+  pontuacaoFinal: number | null;
+  justificativa: string | null;
+  moderadorId: string | null;
+  moderadoEm: string | null;
+  criadoEm: string;
+}
+
+export interface InscricaoProva {
+  id: string;
+  provaId: string;
+  modalidadeId: string;
+  modalidadeNome: string;
+  usuarioId: string;
+  usuarioNome: string;
+  armaId: string;
+  armaEspecie: string | null;
+  armaCalibre: string | null;
+  armaNumeroSerie: string | null;
+  crafNumero: string | null;
+  status: StatusInscricaoProva;
+  valorCentavos: number;
+  invoiceUrl: string | null;
+  pagoEm: string | null;
+  criadoEm: string;
+  execucao: ExecucaoProva | null;
+}
+
+/** Item da fila de moderação: execução + contexto da prova/inscrição. */
+export interface ExecucaoModeracao extends ExecucaoProva {
+  provaNome: string;
+  modalidadeNome: string;
+  ordenamento: Ordenamento;
+  usuarioNome: string;
+  armaEspecie: string | null;
+  armaCalibre: string | null;
+  crafNumero: string | null;
+  inscricaoId: string;
+}
+
+export interface LinhaRankingModalidade {
+  usuarioId: string;
+  nome: string;
+  pontuacao: number;
+  posicao: number;
+}

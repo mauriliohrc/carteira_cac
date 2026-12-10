@@ -9,6 +9,16 @@ export function dataHora(iso: string | null): string {
   });
 }
 
+/** Centavos -> "R$ 1.234,56". Zero vira "Grátis" quando `gratisSeZero`. */
+export function reais(centavos: number | null | undefined, gratisSeZero = false): string {
+  const v = centavos ?? 0;
+  if (gratisSeZero && v === 0) return 'Grátis';
+  return (v / 100).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
 /** "agora há pouco", "há 3 min", "há 2 h", "há 5 d". */
 export function tempoRelativo(iso: string | null): string {
   if (!iso) return 'nunca';
