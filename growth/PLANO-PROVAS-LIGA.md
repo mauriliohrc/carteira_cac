@@ -24,14 +24,14 @@
 
 ## Fases
 1. **Schema + migrations (servidor)** — ✅ FEITO (schema.prisma + migration 20261210120000_provas_liga). Zod em validacao.ts.
-2. **Backoffice: cadastro** — ⬜ PENDENTE (espelhar competicoes/GestaoCompeticao/FormularioCompeticao/FormularioCategoria): criar prova, abrangência, modalidades, banner.
+2. **Backoffice: cadastro** — ✅ FEITO (`/provas`, `/provas/nova`, `/provas/[id]`): `FormularioProva` (banner, abrangência c/ seletor de entidades, pacote), `GestaoProva` (editar/excluir + CRUD inline de modalidades + ranking por modalidade + inscritos), `FormularioModalidade` (tipo de arma, calibres, valor, múltiplas). Item "Provas" no menu top-level. Build Next limpo.
 3. **Servidor: elegibilidade + inscrição + Asaas** — ✅ FEITO (`v1/appProvas.ts`, `provasComum.ts`, webhookAsaas.ts).
 4. **App: listar + inscrever + pagar** — ⬜ PENDENTE (padrão src/competicoes/, pré-filtro de arma por espécie/calibre, deep-link CRAF em app/arma/editar.tsx, checkout webview padrão app/despachante/checkout.tsx).
 5. **App: execução offline (câmera + alvo)** — ⬜ PENDENTE (deps novas expo-camera + expo-video → novo build local Release; grava no device, ExecucaoProva local).
 6. **Servidor: YouTube + Gemini** — ✅ FEITO (`youtube.ts` resumable+playlist, `geminiAlvo.ts` contagem). No-op sem credenciais (GEMINI_API_KEY, YOUTUBE_*).
-7. **Backoffice: moderação → ranking** — ✅ servidor pronto (`adminProvas.ts` fila + moderar + serve CRAF); ⬜ UI pendente.
-8. **Ranking (app + público)** — servidor pronto; ⬜ UI (reuso app competicoes/[id], público competicao/[id]).
-9. **Relatórios no backoffice** — ⬜ PENDENTE: financeiro (soma inscrições pagas), qtd inscritos, inscritos × realizadas, datas/horários.
+7. **Backoffice: moderação → ranking** — ✅ FEITO (`/provas/moderacao`): embed do vídeo, foto do alvo, sugestão Gemini, pontuação final (ao aprovar) + justificativa obrigatória; badge de pendentes na lista. Ranking por modalidade dentro de `GestaoProva`.
+8. **Ranking (app + público)** — servidor pronto; ⬜ UI (reuso app competicoes/[id], público competicao/[id]). Ranking do backoffice já exibido em `GestaoProva`.
+9. **Relatórios no backoffice** — ✅ FEITO (`RelatoriosProva`, dentro de `GestaoProva`): arrecadado (pagas), inscritos, pagas, realizadas, aprovadas, aguardando moderação + barras por dia e por faixa de horário (tudo calculado das inscrições).
 
 ## Estado na hora da queda
 Todo o **servidor/API** pronto e com typecheck limpo (validado por tsc + prisma validate + smoke dos Zod + diff da migration — MySQL local estava fora). **Nada commitado.** Ia começar a **Fase 2b (backoffice visual)** — mapeando os padrões de competições pra fazer "bonito e intuitivo para leigos" (usar skill frontend-design).
