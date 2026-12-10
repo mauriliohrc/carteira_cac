@@ -1,89 +1,61 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // O expo-router carrega sua própria cópia do bottom-tabs; este é o caminho público.
 import type { BottomTabBarProps } from 'expo-router/tabs';
 
-import { espaco, tipo, useCores, useEstilos, type Paleta } from '@/tema';
-import { GrupoVidro, Vidro, VIDRO_NATIVO } from './Vidro';
-import { useLargura } from './layout/useLargura';
+import { espaco, useEstilos, type Paleta } from '@/tema';
+import { compactoAbas } from './barraAbasScroll';
 
 /** Altura útil da barra, sem a área segura. */
-export const ALTURA_BARRA = 60;
-const MARGEM_LATERAL = 14;
-const RAIO = 26;
+export const ALTURA_BARRA = 56;
+const RAIO = ALTURA_BARRA / 2;
 const FOLGA_INTERNA = 5;
-/** Diâmetro do círculo da aba central ("Serviços"), centrado DENTRO da barra. */
-const CIRCULO = 56;
-/** Largura máxima da barra flutuante — impede esticar na tela larga (Duo/iPad). */
-const MAXW_BARRA = 520;
+/** Largura de cada aba na pílula (só ícones): define a largura total, de conteúdo. */
+const LARGURA_ABA = 54;
 
 /**
- * Barra de abas flutuante em vidro.
+ * Barra de abas flutuante, estilo Instagram (redesign Liquid Glass): uma pílula
+ * translúcida, SÓ ÍCONES, que não ocupa a largura toda — fica centrada e some
+ * pouco espaço, deixando mais conteúdo à mostra. A aba ativa vive numa "bolha"
+ * (cápsula de vidro) que desliza entre as posições.
  *
- * A aba ativa ganha uma cápsula própria que desliza entre as posições. No iOS
- * 26 as duas peças de vidro ficam dentro de um GrupoVidro, então a cápsula se
- * funde à barra ao se aproximar das bordas — é o gesto do Liquid Glass, não
- * uma imitação em CSS.
- *
- * A barra flutua sobre o conteúdo (a tela rola por baixo) porque vidro sem
- * nada atrás não refrata nada: precisa ver a lista passando para ter graça.
+ * Ao rolar para baixo a barra encolhe e esmaece (mais conteúdo); ao rolar para
+ * cima volta ao tamanho — dirigido por `compactoAbas` (ver barraAbasScroll).
+ * Todas as abas são iguais: não há mais destaque central.
  */
+/** Ícone de uma aba: `ion` (Ionicons, preenche quando ativo) ou `mci`
+ *  (MaterialCommunityIcons, ex.: a pistola — só a cor muda entre ativo/inativo). */
+export interface IconeAba {
+  lib: 'ion' | 'mci';
+  nome: string;
+}
+
 export interface PropsBarraAbas extends BottomTabBarProps {
-  /** Nome da rota → ícone Ionicons na variante "-outline". */
-  icones: Record<string, string>;
+  /** Nome da rota → ícone da aba. */
+  icones: Record<string, IconeAba>;
 }
 
 export function BarraAbas({ state, descriptors, navigation, icones }: PropsBarraAbas) {
-  const c = useCores();
   const b = useEstilos(folha);
   const insets = useSafeAreaInsets();
   const inferior = insets.bottom;
-  const { duasColunas } = useLargura();
-  const [larguraUtil, setLarguraUtil] = useState(0);
 
-  // Em tela larga (iPad/Duo) o vidro translúcido fica sobre MUITO conteúdo e
-  // perde legibilidade — damos um reforço opaco à barra.
-  const tomBarra = duasColunas
-    ? c.nome === 'claro'
-      ? 'rgba(255,255,255,0.62)'
-      : 'rgba(23,27,22,0.62)'
-    : undefined;
-
-  // Só mostramos na barra as rotas que têm ícone declarado em `icones` — que é
-  // exatamente o conjunto de abas visíveis. Rotas ocultas (ex.: Avisos, que
-  // virou o sino do cabeçalho, com href:null) seguem no state do navegador mas
-  // ficam de fora daqui. Filtrar por `icones` é determinístico e não depende de
-  // o expo-router repassar o href nas options.
   const rotasVisiveis = state.routes.filter((r) => icones[r.name]);
   const rotaAtiva = state.routes[state.index];
-  // Posição da aba ativa entre as VISÍVEIS. -1 quando estamos numa rota oculta
-  // (ex.: Avisos pelo sino): aí nenhuma cápsula aparece.
   const indiceAtivo = rotasVisiveis.findIndex((r) => r.key === rotaAtiva?.key);
 
-  const quantidade = rotasVisiveis.length;
-  const larguraAba = larguraUtil ? larguraUtil / quantidade : 0;
   const deslocamento = useRef(new Animated.Value(0)).current;
   const primeiraMedida = useRef(true);
 
   const paddingBottom = Math.max(inferior, 10);
 
-  // A aba "Serviços" (despachante) vira um círculo verde saltado, centrado na
-  // coluna dela. Fica fora do vidro (que recorta) e navega no toque.
-  const rotaCentral = rotasVisiveis.find((r) => r.name === 'despachante');
-  const idxCentral = rotasVisiveis.findIndex((r) => r.name === 'despachante');
-  const centralAtiva = rotaCentral?.key === rotaAtiva?.key;
-  const irParaCentral = () => {
-    if (!rotaCentral) return;
-    const evento = navigation.emit({ type: 'tabPress', target: rotaCentral.key, canPreventDefault: true });
-    if (!centralAtiva && !evento.defaultPrevented) navigation.navigate(rotaCentral.name, rotaCentral.params);
-  };
-
   useEffect(() => {
-    if (!larguraAba || indiceAtivo < 0) return;
-    const destino = indiceAtivo * larguraAba;
-    // Na primeira medição a cápsula já nasce no lugar, sem deslizar da esquerda.
+    if (indiceAtivo < 0) return;
+    // Largura fixa por aba → a bolha ancora exatamente sob o ícone (sem depender
+    // de medição, que incluía o padding do trilho e desalinhava).
+    const destino = indiceAtivo * LARGURA_ABA;
     if (primeiraMedida.current) {
       primeiraMedida.current = false;
       deslocamento.setValue(destino);
@@ -96,142 +68,92 @@ export function BarraAbas({ state, descriptors, navigation, icones }: PropsBarra
       damping: 26,
       mass: 0.9,
     }).start();
-  }, [deslocamento, larguraAba, indiceAtivo]);
+  }, [deslocamento, indiceAtivo]);
+
+  // Encolher ao rolar (só transform/opacity → driver nativo).
+  const escala = compactoAbas.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] });
+  const recuo = compactoAbas.interpolate({ inputRange: [0, 1], outputRange: [0, 10] });
+  const opacidade = compactoAbas.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] });
 
   return (
-    <View
-      style={[
-        b.raiz,
-        {
-          paddingBottom,
-          // Insets laterais: a tela interna do Duo tem trilho vertical; iPad em
-          // paisagem também. Em retrato no iPhone, left/right são 0 (sem efeito).
-          paddingLeft: MARGEM_LATERAL + insets.left,
-          paddingRight: MARGEM_LATERAL + insets.right,
-        },
-      ]}
-      pointerEvents="box-none"
-    >
-      {/* Área relativa SEM padding: ancora o círculo central à borda de cima da
-          barra. maxWidth + centro impedem a barra de esticar na tela larga
-          (Duo aberto / iPad) — e o círculo, centrado nela, segue alinhado. */}
-      <View style={b.barraArea} pointerEvents="box-none">
-      <GrupoVidro proximidade={30} estilo={b.grupo}>
-        <Vidro raioCanto={RAIO} material="regular" tom={tomBarra} estilo={b.barra}>
-          <View
-            style={b.trilho}
-            onLayout={(ev) => setLarguraUtil(ev.nativeEvent.layout.width)}
-          >
-            {/* A cápsula de seleção é oculta na aba central (Serviços): ali já há
-                o círculo verde saltado, e a cápsula passaria por baixo dele. */}
-            {larguraAba && indiceAtivo >= 0 && indiceAtivo !== idxCentral ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  b.capsulaSlot,
-                  { width: larguraAba, transform: [{ translateX: deslocamento }] },
-                ]}
-              >
-                <Vidro
-                  raioCanto={RAIO - FOLGA_INTERNA}
-                  material="clear"
-                  tom={c.primarioFraco}
-                  quina={!VIDRO_NATIVO}
-                  estilo={[b.capsula, { borderColor: `${c.primario}55` }]}
-                />
-              </Animated.View>
-            ) : null}
-
-            {rotasVisiveis.map((rota) => {
-              const opcoes = descriptors[rota.key].options;
-              const ativo = rota.key === rotaAtiva?.key;
-              const rotulo =
-                typeof opcoes.tabBarLabel === 'string'
-                  ? opcoes.tabBarLabel
-                  : (opcoes.title ?? rota.name);
-
-              const aoTocar = () => {
-                const evento = navigation.emit({
-                  type: 'tabPress',
-                  target: rota.key,
-                  canPreventDefault: true,
-                });
-                if (!ativo && !evento.defaultPrevented) {
-                  navigation.navigate(rota.name, rota.params);
-                }
-              };
-
-              return (
-                <Pressable
-                  key={rota.key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: ativo }}
-                  accessibilityLabel={opcoes.tabBarAccessibilityLabel ?? rotulo}
-                  onPress={aoTocar}
-                  onLongPress={() =>
-                    navigation.emit({ type: 'tabLongPress', target: rota.key })
-                  }
-                  style={b.aba}
+    <View style={[b.raiz, { paddingBottom }]} pointerEvents="box-none">
+      <Animated.View
+        style={{
+          transform: [{ translateY: recuo }, { scale: escala }],
+          opacity: opacidade,
+        }}
+      >
+        {/* Barra preta quase opaca (85%), igual nos dois temas — não é mais o
+            vidro adaptativo. */}
+        <View style={b.barra}>
+            <View style={b.trilho}>
+              {indiceAtivo >= 0 ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    b.capsulaSlot,
+                    { width: LARGURA_ABA, transform: [{ translateX: deslocamento }] },
+                  ]}
                 >
-                  <ItemAba
-                    ativo={ativo}
-                    rotulo={rotulo}
-                    icone={icones[rota.name] ?? 'ellipse-outline'}
-                    badge={opcoes.tabBarBadge}
-                    // "Serviços" ganha o círculo verde saltado desenhado por
-                    // cima; aqui dentro só fica o rótulo, sem ícone.
-                    ocultarIcone={rota.name === 'despachante'}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        </Vidro>
-      </GrupoVidro>
+                  {/* Bolha da aba ativa: um fundo limpo e sutil (estilo IG), não
+                      um vidro aninhado — que ficava turvo sobre a barra. */}
+                  <View style={b.capsula} />
+                </Animated.View>
+              ) : null}
 
-      {/* Círculo saltado da aba central, por cima do vidro (que recortaria).
-          Ancorado ao topo da barra (top: -CIRCULO/2 → centro na borda) e
-          centrado na largura (= centro da tela = coluna do meio das 5 abas). */}
-      {idxCentral >= 0 ? (
-        <View pointerEvents="box-none" style={b.centralCamada}>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: centralAtiva }}
-            accessibilityLabel="Serviços"
-            onPress={irParaCentral}
-            onLongPress={() =>
-              rotaCentral && navigation.emit({ type: 'tabLongPress', target: rotaCentral.key })
-            }
-            style={({ pressed }) => [b.central, pressed ? { transform: [{ scale: 0.94 }] } : null]}
-          >
-            <Ionicons name="briefcase" size={23} color={c.sobrePrimario} />
-            <Text style={b.centralRotulo} numberOfLines={1}>
-              Serviços
-            </Text>
-          </Pressable>
+              {rotasVisiveis.map((rota) => {
+                const opcoes = descriptors[rota.key].options;
+                const ativo = rota.key === rotaAtiva?.key;
+                const rotulo =
+                  typeof opcoes.tabBarLabel === 'string'
+                    ? opcoes.tabBarLabel
+                    : (opcoes.title ?? rota.name);
+
+                const aoTocar = () => {
+                  const evento = navigation.emit({
+                    type: 'tabPress',
+                    target: rota.key,
+                    canPreventDefault: true,
+                  });
+                  if (!ativo && !evento.defaultPrevented) {
+                    navigation.navigate(rota.name, rota.params);
+                  }
+                };
+
+                return (
+                  <Pressable
+                    key={rota.key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: ativo }}
+                    accessibilityLabel={opcoes.tabBarAccessibilityLabel ?? rotulo}
+                    onPress={aoTocar}
+                    onLongPress={() => navigation.emit({ type: 'tabLongPress', target: rota.key })}
+                    style={b.aba}
+                  >
+                    <ItemAba
+                      ativo={ativo}
+                      icone={icones[rota.name] ?? { lib: 'ion', nome: 'ellipse' }}
+                      badge={opcoes.tabBarBadge}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
         </View>
-      ) : null}
-      </View>
+      </Animated.View>
     </View>
   );
 }
 
 function ItemAba({
   ativo,
-  rotulo,
   icone,
   badge,
-  ocultarIcone,
 }: {
   ativo: boolean;
-  rotulo: string;
-  icone: string;
+  icone: IconeAba;
   badge?: number | string;
-  /** Esconde o ícone: a aba central o exibe num círculo saltado, desenhado fora
-   *  do vidro (ver {@link BotaoCentral}). Mantém um vão para alinhar o rótulo. */
-  ocultarIcone?: boolean;
 }) {
-  const c = useCores();
   const b = useEstilos(folha);
   const escala = useRef(new Animated.Value(ativo ? 1 : 0)).current;
 
@@ -244,47 +166,41 @@ function ItemAba({
     }).start();
   }, [ativo, escala]);
 
-  // O ícone preenche e cresce um toque quando ativo: o destaque não depende
-  // só da cor, então sobrevive a daltonismo e a tela sob sol forte.
-  const nome = (ativo ? icone.replace(/-outline$/, '') : icone) as keyof typeof Ionicons.glyphMap;
-  const cor = ativo ? c.primario : c.textoFraco;
+  // Ícones brancos nos dois temas (barra preta). A seleção se mostra pelo
+  // CONTORNO→PREENCHIDO (Ionicons) e pela bolha clara atrás. A pistola (MCI) não
+  // tem versão de contorno, então é a exceção: aparece sempre preenchida.
+  const cor = '#FFFFFF';
 
   return (
-    <View style={b.item}>
-      <Animated.View
-        style={{
-          transform: [
-            { scale: escala.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] }) },
-            { translateY: escala.interpolate({ inputRange: [0, 1], outputRange: [0, -1] }) },
-          ],
-        }}
-      >
-        {ocultarIcone ? (
-          <View style={{ width: 21, height: 21 }} />
-        ) : (
-          <Ionicons name={nome} size={21} color={cor} />
-        )}
-        {badge ? (
-          <View style={b.badge}>
-            <Text style={b.badgeTexto}>{badge}</Text>
-          </View>
-        ) : null}
-      </Animated.View>
-      {/* A aba central carrega ícone E rótulo dentro do círculo; aqui o slot
-          fica sem texto para não duplicar. Com 6 abas cada fatia cai para ~58pt
-          no iPhone de 375pt, e rótulos de 9 caracteres ("Meus docs") raspam no
-          limite — por isso o adjustsFontSizeToFit nas demais. */}
-      {ocultarIcone ? null : (
-        <Text
-          style={[b.rotulo, ativo ? b.rotuloAtivo : null]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.85}
-        >
-          {rotulo}
-        </Text>
+    <Animated.View
+      style={{
+        // Correção óptica: os glifos assentavam ~1,5px baixos no quadro (a
+        // margem de cima parecia maior). Fácil de calibrar se precisar.
+        transform: [
+          { translateY: -1.5 },
+          { scale: escala.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) },
+        ],
+      }}
+    >
+      {icone.lib === 'mci' ? (
+        <MaterialCommunityIcons
+          name={icone.nome as keyof typeof MaterialCommunityIcons.glyphMap}
+          size={26}
+          color={cor}
+        />
+      ) : (
+        <Ionicons
+          name={(ativo ? icone.nome : `${icone.nome}-outline`) as keyof typeof Ionicons.glyphMap}
+          size={26}
+          color={cor}
+        />
       )}
-    </View>
+      {badge ? (
+        <View style={b.badge}>
+          <Text style={b.badgeTexto}>{badge}</Text>
+        </View>
+      ) : null}
+    </Animated.View>
   );
 }
 
@@ -295,43 +211,45 @@ const folha = (c: Paleta) =>
       left: 0,
       right: 0,
       bottom: 0,
-      // paddingHorizontal agora é aplicado inline (MARGEM_LATERAL + inset).
+      alignItems: 'center',
     },
-    // Teto de largura: em telas largas a barra não estica de ponta a ponta —
-    // fica numa cápsula centrada, tamanho de telefone. Abaixo do teto (iPhone,
-    // Duo fechado) o width:100% vence e nada muda.
-    barraArea: { position: 'relative', width: '100%', maxWidth: MAXW_BARRA, alignSelf: 'center' },
-    grupo: { borderRadius: RAIO },
     barra: {
       height: ALTURA_BARRA,
-      // Sombra difusa dá o descolamento do conteúdo; no escuro ela some e
-      // quem separa é a quina especular.
+      // Largura de conteúdo (não estica): a pílula só ocupa o necessário.
+      alignSelf: 'center',
+      // Preta quase opaca (85%), idêntica nos dois temas.
+      backgroundColor: 'rgba(0,0,0,0.85)',
+      borderRadius: RAIO,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.09)',
+      overflow: 'hidden',
       ...Platform.select({
         ios: {
-          shadowColor: c.nome === 'claro' ? c.sombra : '#000',
-          shadowOpacity: c.nome === 'claro' ? 0.13 : 0.35,
-          shadowRadius: 20,
-          shadowOffset: { width: 0, height: 8 },
+          shadowColor: '#000',
+          shadowOpacity: 0.3,
+          shadowRadius: 22,
+          shadowOffset: { width: 0, height: 10 },
         },
-        default: { elevation: 10 },
+        default: { elevation: 12 },
       }),
     },
-    trilho: { flex: 1, flexDirection: 'row', alignItems: 'stretch' },
+    // altura explícita: sem ela o conteúdo subia pro topo da pílula (ícones
+    // colados em cima) e a bolha, que usa top/bottom, calculava errado.
+    trilho: { flexDirection: 'row', alignItems: 'center', height: ALTURA_BARRA, paddingHorizontal: 6 },
     capsulaSlot: {
       position: 'absolute',
       top: FOLGA_INTERNA,
       bottom: FOLGA_INTERNA,
-      left: 0,
+      left: 6,
       paddingHorizontal: 6,
     },
     capsula: {
       flex: 1,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: (ALTURA_BARRA - 2 * FOLGA_INTERNA) / 2,
+      // Bolha cinza clara sobre a barra preta (igual nos dois temas).
+      backgroundColor: 'rgba(255,255,255,0.3)',
     },
-    aba: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    item: { alignItems: 'center', gap: 4 },
-    rotulo: { ...tipo.etiqueta, fontSize: 9.5, color: c.textoFraco, letterSpacing: 0.4 },
-    rotuloAtivo: { color: c.primario },
+    aba: { width: LARGURA_ABA, height: ALTURA_BARRA, alignItems: 'center', justifyContent: 'center' },
     badge: {
       position: 'absolute',
       top: -5,
@@ -344,50 +262,10 @@ const folha = (c: Paleta) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1.5,
-      borderColor: c.nome === 'claro' ? '#FFF' : c.fundo,
+      // Contorno escuro p/ destacar o badge sobre a barra preta.
+      borderColor: 'rgba(0,0,0,0.85)',
     },
-    badgeTexto: {
-      fontSize: 9,
-      fontWeight: '800',
-      color: '#FFF',
-      includeFontPadding: false,
-    },
-    // Camada do círculo: centrado DENTRO da barra (mesmo nível dos demais
-    // ícones, sem saltar) e centrado na largura — despachante é a 3ª de 5 abas,
-    // então o centro da tela coincide com a coluna do meio.
-    centralCamada: {
-      position: 'absolute',
-      top: (ALTURA_BARRA - CIRCULO) / 2,
-      left: 0,
-      right: 0,
-      alignItems: 'center',
-    },
-    central: {
-      width: CIRCULO,
-      height: CIRCULO,
-      borderRadius: CIRCULO / 2,
-      backgroundColor: c.primario,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 2,
-      ...Platform.select({
-        ios: {
-          shadowColor: c.nome === 'claro' ? c.sombra : '#000',
-          shadowOpacity: c.nome === 'claro' ? 0.22 : 0.4,
-          shadowRadius: 8,
-          shadowOffset: { width: 0, height: 4 },
-        },
-        default: { elevation: 12 },
-      }),
-    },
-    centralRotulo: {
-      ...tipo.etiqueta,
-      fontSize: 8.5,
-      lineHeight: 10,
-      fontWeight: '800',
-      letterSpacing: 0.2,
-      color: c.sobrePrimario,
-    },
+    badgeTexto: { fontSize: 9, fontWeight: '800', color: '#FFF', includeFontPadding: false },
   });
 
 /** Espaço que as telas precisam deixar livre no rodapé. */

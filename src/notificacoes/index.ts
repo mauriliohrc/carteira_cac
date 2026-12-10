@@ -155,7 +155,7 @@ export async function reagendarAlertas(
         badge: aviso.badge,
         interruptionLevel: aviso.urgente ? 'timeSensitive' : 'active',
         // Destino do toque (deep-link). Retrocompat: sem destino → caixa de avisos.
-        data: (aviso.dados ?? { tela: '/(tabs)/avisos' }) as Record<string, unknown>,
+        data: (aviso.dados ?? { tela: '/(tabs)/index' }) as Record<string, unknown>,
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

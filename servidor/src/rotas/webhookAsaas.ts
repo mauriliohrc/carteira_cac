@@ -90,6 +90,30 @@ export async function rotasWebhookAsaas(app: FastifyInstance) {
       // subscription (raro). Tenta a filiação pela referência externa abaixo.
     }
 
+    // --- Inscrição em prova da liga: cobrança avulsa (externalReference = id
+    // da inscrição). Idempotente. ---------------------------------------------
+    if (!assinaturaId) {
+      const inscricao = await prisma.inscricaoProva.findFirst({
+        where: pagamentoId ? { asaasPaymentId: pagamentoId } : { id: referencia ?? '__none__' },
+      });
+      if (inscricao) {
+        if (ehPago) {
+          if (inscricao.status !== 'PAGA') {
+            await prisma.inscricaoProva.update({
+              where: { id: inscricao.id },
+              data: { status: 'PAGA', pagoEm: new Date() },
+            });
+          }
+        } else if (inscricao.status !== 'CANCELADA') {
+          await prisma.inscricaoProva.update({
+            where: { id: inscricao.id },
+            data: { status: 'CANCELADA' },
+          });
+        }
+        return { ok: true };
+      }
+    }
+
     // --- Filiação à liga: assinatura anual recorrente. ------------------------
     // Casa pela assinatura (preferido) ou pela referência externa (= id da
     // filiação, herdada pelas cobranças da assinatura).

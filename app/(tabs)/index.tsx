@@ -152,14 +152,7 @@ export default function Painel() {
 
       {/* Precisa de atenção — documentos vencidos/vencendo. Some quando não há nada. */}
       {pendencias.length ? (
-        <Secao
-          titulo="Precisa de atenção"
-          acao={
-            <Pressable onPress={() => router.push('/(tabs)/avisos')} hitSlop={10}>
-              <Text style={p.verTudo}>Ver tudo</Text>
-            </Pressable>
-          }
-        >
+        <Secao titulo="Precisa de atenção">
           {pendencias.slice(0, 5).map((doc) => (
             <CartaoDocumento
               key={doc.id}

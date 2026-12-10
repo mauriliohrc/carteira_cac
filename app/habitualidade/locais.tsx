@@ -105,7 +105,14 @@ export default function Locais() {
   };
 
   return (
-    <Tela teclado voltar tituloCabecalho="Locais de tiro">
+    <Tela
+      teclado
+      voltar
+      tituloCabecalho="Locais de tiro"
+      aoSalvar={salvar}
+      salvarRotulo={editandoId ? 'Salvar' : 'Adicionar'}
+      salvarCarregando={salvando}
+    >
       <BlocoFormulario titulo={editandoId ? 'Editar local' : 'Novo local'}>
         <Campo
           rotulo="Nome"

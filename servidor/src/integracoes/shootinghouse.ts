@@ -444,14 +444,20 @@ function inicioImportacao(): string {
 }
 
 /**
- * Busca e normaliza as habitualidades de um CPF num parceiro, desde o início da
- * janela de importação (01/01/2022). A SH devolve um OBJETO (um atirador), não
- * um array — por isso embrulhamos. Pedimos também o intervalo por querystring.
+ * Busca e normaliza UMA janela [inicio, fim] de habitualidades de um CPF.
+ * A SH devolve um OBJETO (um atirador), não um array — por isso embrulhamos.
+ *
+ * IMPORTANTE: a SH recusa (HTTP 400) qualquer intervalo maior que 36 meses
+ * ("O período não deve ser maior que 36 meses."). Por isso o chamador fatia a
+ * janela total em pedaços de no máximo um ano — ver {@link buscarHabitualidades}.
  */
-export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): Promise<ResultadoSH> {
+async function buscarIntervalo(
+  creds: CredenciaisSH,
+  cpf: string,
+  inicio: string,
+  fim: string
+): Promise<ResultadoSH> {
   const base = (creds.baseUrl || BASE_PADRAO).replace(/\/$/, '');
-  const inicio = inicioImportacao();
-  const fim = new Date().toISOString().slice(0, 10);
   const url = `${base}/registers/habitualities/${cpf}?startDate=${inicio}&endDate=${fim}`;
   // A senha do parceiro fica cifrada em repouso; decifrar é passthrough p/ legado.
   const auth = Buffer.from(`${creds.login}:${decifrar(creds.senha) ?? ''}`).toString('base64');
@@ -481,9 +487,54 @@ export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): P
     const dados = await resp.json();
     const lista: AtiradorSH[] = Array.isArray(dados) ? dados : dados ? [dados] : [];
     // Garante o piso da janela mesmo que a SH ignore o intervalo na querystring.
-    const sessoes = normalizar(lista).filter((s) => s.data >= inicio);
+    const sessoes = normalizar(lista).filter((s) => s.data >= inicio && s.data <= fim);
     return { status: 'OK', sessoes };
   } catch {
     return { status: 'ERRO', sessoes: [], mensagem: 'Resposta inválida da Shooting House' };
   }
+}
+
+/**
+ * Busca e normaliza as habitualidades de um CPF num parceiro, desde o início da
+ * janela de importação (01/01/2022) até hoje.
+ *
+ * A SH limita cada consulta a 36 meses, então NÃO dá para pedir o período todo
+ * de uma vez (ficaria HTTP 400 e a importação inteira falhava — era o bug que
+ * derrubava a sincronia de todos os sócios). Fatiamos em uma consulta por ANO,
+ * do ano atual para trás até 2022, e mesclamos tudo deduplicando por
+ * `externoId`. Como cada janela tem no máximo 12 meses, nunca estoura o limite.
+ */
+export async function buscarHabitualidades(creds: CredenciaisSH, cpf: string): Promise<ResultadoSH> {
+  const inicio = inicioImportacao();
+  const hoje = new Date().toISOString().slice(0, 10);
+  const anoInicio = Number(inicio.slice(0, 4));
+  const anoAtual = Number(hoje.slice(0, 4));
+
+  const porExternoId = new Map<string, SessaoImportada>();
+  let algumOk = false;
+  let naoAutorizado = false;
+  let ultimaMensagem: string | undefined;
+
+  // Do ano atual para trás, uma consulta por ano (cada uma ≤ 12 meses).
+  for (let ano = anoAtual; ano >= anoInicio; ano--) {
+    const ini = ano === anoInicio ? inicio : `${ano}-01-01`;
+    const fim = ano === anoAtual ? hoje : `${ano}-12-31`;
+    const r = await buscarIntervalo(creds, cpf, ini, fim);
+    if (r.status === 'OK') {
+      algumOk = true;
+      for (const s of r.sessoes) porExternoId.set(s.externoId, s); // dedupe por id externo
+    } else if (r.status === 'NAO_AUTORIZADO') {
+      naoAutorizado = true;
+      ultimaMensagem = r.mensagem;
+    } else {
+      ultimaMensagem = r.mensagem;
+    }
+  }
+
+  const sessoes = [...porExternoId.values()];
+  // Se autenticou em algum ano, o acesso é válido: devolve o que juntou (OK).
+  // Senão, propaga o pior erro observado — auth primeiro.
+  if (algumOk) return { status: 'OK', sessoes };
+  if (naoAutorizado) return { status: 'NAO_AUTORIZADO', sessoes: [], mensagem: ultimaMensagem };
+  return { status: 'ERRO', sessoes: [], mensagem: ultimaMensagem };
 }

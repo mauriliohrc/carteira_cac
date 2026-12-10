@@ -48,6 +48,29 @@ export const MESES_JANELA = 12;
  */
 export const ANCORA_HABITUALIDADE: DataISO = '2023-12-27';
 
+/**
+ * Piso e padrão do "ano de início das habitualidades". A obrigação de comprovar
+ * as sessões só começou com a Portaria 166-COLOG/CEx (DOU 27/12/2023), mas o
+ * produto adota **2022** como o primeiro ano que o app conta — ninguém é cobrado
+ * por nada anterior. É o padrão para todos; quem tem CR mais recente ajusta o
+ * ano à mão (no app ou pelo backoffice) e os anos anteriores somem do histórico.
+ * Não derivamos do CR: validar/renovar o CR daria uma emissão recente que
+ * empurraria o início pra frente e criaria falsos "irregular".
+ */
+export const ANO_INICIO_MINIMO = 2022;
+
+/**
+ * Menor índice de bloco ainda cobrado, dado o ano de início do atirador. Um
+ * bloco termina em 26/12 do ano `anoDaAncora + 1 + indice`; ele só é cobrado se
+ * esse fim cair no ano de início ou depois. Logo o piso do índice é
+ * `anoInicio - (anoDaAncora + 1)`. Nunca negativo (não existe bloco antes da
+ * âncora). Ex.: início 2025 → bloco 0 (fim 26/12/2024) some, começa no bloco 1.
+ */
+export function indiceMinimoDoAno(anoInicio: number): number {
+  const anoFimDoBloco0 = Number(ANCORA_HABITUALIDADE.slice(0, 4)) + 1;
+  return Math.max(0, anoInicio - anoFimDoBloco0);
+}
+
 /** Um bloco fixo de 12 meses: 27/12 → 26/12 do ano seguinte. */
 export interface Bloco {
   /** Primeiro dia que conta (27/12 de algum ano). */
@@ -291,20 +314,26 @@ export interface BlocoProgresso {
 }
 
 /**
- * O bloco vigente e todos os anteriores desde a âncora, do mais recente para o
- * mais antigo. Cada bloco fechado é contado até o seu próprio fim; o vigente, até
- * hoje. É o que a tela usa para mostrar "cumprido/faltou" período a período —
- * incluindo a renovação do CR, que cobra blocos já fechados.
+ * O bloco vigente e todos os anteriores desde o início do atirador, do mais
+ * recente para o mais antigo. Cada bloco fechado é contado até o seu próprio
+ * fim; o vigente, até hoje. É o que a tela usa para mostrar "cumprido/faltou"
+ * período a período — incluindo a renovação do CR, que cobra blocos já fechados.
+ *
+ * `anoInicio` corta o histórico: blocos que terminaram antes desse ano somem (o
+ * atirador não tinha CR, logo não devia nada). O bloco vigente é sempre mantido,
+ * mesmo quando o início é o ano corrente — a obrigação do período em curso vale.
  */
 export function historicoBlocos(
   armas: Arma[],
   sessoes: Habitualidade[],
   hoje: DataISO = hojeISO(),
-  gerenciar = true
+  gerenciar = true,
+  anoInicio: number = ANO_INICIO_MINIMO
 ): BlocoProgresso[] {
   const atual = indiceDoBloco(hoje);
+  const minimo = Math.max(0, Math.min(atual, indiceMinimoDoAno(anoInicio)));
   const blocos: BlocoProgresso[] = [];
-  for (let i = atual; i >= 0; i--) {
+  for (let i = atual; i >= minimo; i--) {
     const bloco = blocoNoIndice(i);
     const vigente = i === atual;
     const ate = vigente ? hoje : bloco.fim;

@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "br.com.cacbrasil.carteira",
-      "buildNumber": "36",
+      "buildNumber": "37",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "A Carteira CAC usa suas fotos para você anexar imagens dos seus documentos — CRAF, guia de tráfego, laudo e CR — à carteira. As imagens ficam salvas só neste aparelho.",
         "NSCameraUsageDescription": "A Carteira CAC usa a câmera para você fotografar seus documentos — CRAF, guia de tráfego, laudo e CR — e anexá-los à carteira. As fotos ficam salvas só neste aparelho.",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "br.com.cacbrasil.carteira",
-      "versionCode": 36,
+      "versionCode": 37,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {

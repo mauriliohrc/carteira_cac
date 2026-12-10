@@ -23,6 +23,44 @@ export const PLATAFORMAS_PUSH: PlataformaPush[] = ['IOS', 'ANDROID'];
 export type Ordenamento = 'MAIOR' | 'MENOR';
 export const ORDENAMENTOS: Ordenamento[] = ['MAIOR', 'MENOR'];
 
+// ----------------------------------------------------------- provas da liga
+/** Abrangência de uma prova da liga. NACIONAL = qualquer filiado ativo;
+ *  ESPECIFICA = filiado ativo E vinculado a uma das entidades selecionadas. */
+export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA';
+export const ABRANGENCIAS_PROVA: AbrangenciaProva[] = ['NACIONAL', 'ESPECIFICA'];
+
+/** Categoria de armamento exigida por uma modalidade. Casa com a `especie` da
+ *  arma no app (Pistola/Revólver/Carabina/Fuzil/Espingarda). */
+export type CategoriaArmamento = 'PISTOLA' | 'REVOLVER' | 'CARABINA' | 'FUZIL' | 'ESPINGARDA';
+export const CATEGORIAS_ARMAMENTO: CategoriaArmamento[] = [
+  'PISTOLA',
+  'REVOLVER',
+  'CARABINA',
+  'FUZIL',
+  'ESPINGARDA',
+];
+
+/** Status de pagamento de uma inscrição em modalidade. */
+export type StatusInscricaoProva = 'PENDENTE_PAGAMENTO' | 'PAGA' | 'CANCELADA';
+export const STATUS_INSCRICAO_PROVA: StatusInscricaoProva[] = [
+  'PENDENTE_PAGAMENTO',
+  'PAGA',
+  'CANCELADA',
+];
+
+/** Estado do upload do vídeo da execução para o YouTube. */
+export type StatusUploadExecucao = 'PENDENTE' | 'ENVIANDO' | 'CONCLUIDO' | 'ERRO';
+export const STATUS_UPLOAD_EXECUCAO: StatusUploadExecucao[] = [
+  'PENDENTE',
+  'ENVIANDO',
+  'CONCLUIDO',
+  'ERRO',
+];
+
+/** Moderação da execução: pendente até o admin aceitar/rejeitar (com justificativa). */
+export type StatusModeracaoProva = 'PENDENTE' | 'ACEITO' | 'REJEITADO';
+export const STATUS_MODERACAO_PROVA: StatusModeracaoProva[] = ['PENDENTE', 'ACEITO', 'REJEITADO'];
+
 export type TipoAlvoPush = 'TODOS' | 'ENTIDADE' | 'USUARIO' | 'INATIVOS';
 
 /** Janela, em minutos, para considerar um usuário "online" agora. */

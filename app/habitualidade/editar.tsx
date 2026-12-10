@@ -204,6 +204,8 @@ export default function EditorHabitualidade() {
       teclado
       voltar
       tituloCabecalho={editando ? 'Editar habitualidade' : 'Nova habitualidade'}
+      aoSalvar={salvar}
+      salvarCarregando={salvando}
     >
       <BlocoFormulario titulo="A sessão">
         <CampoData

@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import {
+  ABRANGENCIAS_PROVA,
+  CATEGORIAS_ARMAMENTO,
   ORDENAMENTOS,
   PAPEIS_ADMIN,
   PAPEIS_ENTIDADE,
   PLATAFORMAS_PUSH,
+  STATUS_MODERACAO_PROVA,
   STATUS_NOTICIA,
   TIPOS_ENTIDADE,
   TIPOS_MIDIA,
@@ -177,6 +180,14 @@ export const publicoPushSchema = z
     /** Só aparelhos cuja versão do app é MENOR que esta (desatualizados). Apps
      *  sem versão reportada (null) também entram, por serem os mais antigos. */
     versaoMenorQue: z.string().trim().max(20).optional(),
+    /**
+     * Categorias de conta — filtros combináveis (AND com os demais, e entre si).
+     * Ausente = sem restrição. Premium/filiação vêm de UsuarioApp; `acervos`
+     * (OR entre os tipos) vem das armas sincronizadas.
+     */
+    premium: z.enum(['PREMIUM', 'NAO_PREMIUM', 'PREMIUM_GRATUITO']).optional(),
+    filiado: z.enum(['SIM', 'NAO']).optional(),
+    acervos: z.array(z.enum(['ATIRADOR', 'CACA', 'COLECAO', 'DEFESA_PESSOAL'])).optional(),
   })
   .refine((p) => p.base !== 'USUARIO' || !!p.usuarioId, {
     message: 'Escolha o usuário para o envio individual.',
@@ -386,6 +397,110 @@ export const lancarResultadoSchema = z.object({
   nome: z.string().trim().min(2, 'Nome muito curto').max(120).optional().nullable(),
   observacao: z.string().trim().max(500).optional().nullable(),
 });
+
+// ----------------------------------------------------------- provas da liga
+/** Prova da liga (criada no backoffice pela liga). Quando `abrangencia` é
+ *  ESPECIFICA, `entidadeIds` lista as entidades elegíveis. */
+export const criarProvaSchema = z
+  .object({
+    nome: z.string().trim().min(2, 'Nome muito curto'),
+    descricao: z.string().trim().max(2000, 'Descrição muito longa').optional().nullable(),
+    bannerUrl: z.string().trim().url('URL do banner inválida').optional().nullable(),
+    regras: z.string().trim().max(20000, 'Regras muito longas').optional().nullable(),
+    abrangencia: z.enum(ABRANGENCIAS_PROVA as [string, ...string[]]).default('NACIONAL'),
+    entidadeIds: z.array(z.string().min(1)).optional().default([]),
+    valorPacoteCentavos: z.coerce.number().int().min(0).optional().nullable(),
+    dataInicio: z.coerce.date({ invalid_type_error: 'Data de início inválida' }),
+    dataFim: z.coerce.date({ invalid_type_error: 'Data de fim inválida' }),
+    ativo: z.boolean().optional(),
+  })
+  .refine((d) => d.dataFim >= d.dataInicio, {
+    message: 'A data de fim deve ser igual ou posterior à de início',
+    path: ['dataFim'],
+  })
+  .refine((d) => d.abrangencia !== 'ESPECIFICA' || d.entidadeIds.length > 0, {
+    message: 'Prova específica exige ao menos uma entidade',
+    path: ['entidadeIds'],
+  });
+
+export const atualizarProvaSchema = z.object({
+  nome: z.string().trim().min(2, 'Nome muito curto').optional(),
+  descricao: z.string().trim().max(2000).optional().nullable(),
+  bannerUrl: z.string().trim().url('URL do banner inválida').optional().nullable(),
+  regras: z.string().trim().max(20000).optional().nullable(),
+  abrangencia: z.enum(ABRANGENCIAS_PROVA as [string, ...string[]]).optional(),
+  entidadeIds: z.array(z.string().min(1)).optional(),
+  valorPacoteCentavos: z.coerce.number().int().min(0).optional().nullable(),
+  dataInicio: z.coerce.date().optional(),
+  dataFim: z.coerce.date().optional(),
+  ativo: z.boolean().optional(),
+});
+
+/** Modalidade de uma prova: categoria de armamento, calibres, valor, ranking. */
+export const criarModalidadeSchema = z.object({
+  nome: z.string().trim().min(1, 'Informe o nome'),
+  descricao: z.string().trim().max(2000).optional().nullable(),
+  regras: z.string().trim().max(20000).optional().nullable(),
+  ordenamento: z.enum(ORDENAMENTOS as [string, ...string[]]).optional(),
+  categoriaArmamento: z.enum(CATEGORIAS_ARMAMENTO as [string, ...string[]]),
+  /** Lista de calibres aceitos; vazio/ausente = qualquer calibre. */
+  calibresPermitidos: z.array(z.string().trim().min(1)).optional().nullable(),
+  valorCentavos: z.coerce.number().int().min(0).optional(),
+  permiteMultiplasInscricoes: z.boolean().optional(),
+  dataInicio: z.coerce.date().optional().nullable(),
+  dataFim: z.coerce.date().optional().nullable(),
+});
+
+export const atualizarModalidadeSchema = criarModalidadeSchema.partial();
+
+/** Inscrição do app numa modalidade. O app envia o SNAPSHOT da arma e a CÓPIA
+ *  do CRAF (base64) — exigida sempre (fica no backoffice mesmo que o usuário
+ *  apague o documento depois). */
+export const inscreverProvaSchema = z.object({
+  modalidadeId: z.string().min(1),
+  /** Id local da arma escolhida no acervo do app. */
+  armaId: z.string().min(1),
+  armaEspecie: z.string().trim().max(60).optional().nullable(),
+  armaCalibre: z.string().trim().max(60).optional().nullable(),
+  armaNumeroSerie: z.string().trim().max(60).optional().nullable(),
+  crafNumero: z.string().trim().max(60).optional().nullable(),
+  /** Imagem/PDF do CRAF em base64 (sem o prefixo data:). */
+  crafBase64: z.string().min(1, 'O CRAF é obrigatório para a inscrição'),
+  crafMime: z.string().trim().min(1).max(100),
+});
+
+/** Início da execução: o app informa o tamanho do vídeo para abrir a sessão de
+ *  upload resumable no YouTube. */
+export const iniciarExecucaoSchema = z.object({
+  contentLength: z.coerce.number().int().positive('Tamanho do vídeo inválido'),
+  mime: z.string().trim().max(100).optional(),
+  /** Quando a prova foi realizada no device (ISO) — suporta captura offline. */
+  realizadaEm: z.coerce.date().optional(),
+});
+
+/** Confirmação do vídeo: o app envia o id do vídeo após subir os bytes. */
+export const confirmarVideoSchema = z.object({
+  youtubeVideoId: z.string().trim().min(3).max(64),
+});
+
+/** Envio da foto do alvo (base64) para contagem por IA + moderação. */
+export const enviarAlvoSchema = z.object({
+  base64: z.string().min(1, 'Foto do alvo é obrigatória'),
+  mime: z.string().trim().min(1).max(100),
+});
+
+/** Moderação de uma execução: aceitar/rejeitar com justificativa obrigatória.
+ *  Ao ACEITAR, a pontuação final é exigida (entra no ranking). */
+export const moderarExecucaoSchema = z
+  .object({
+    status: z.enum(STATUS_MODERACAO_PROVA.filter((s) => s !== 'PENDENTE') as [string, ...string[]]),
+    justificativa: z.string().trim().min(3, 'Informe a justificativa').max(2000),
+    pontuacaoFinal: z.coerce.number().finite().optional().nullable(),
+  })
+  .refine((d) => d.status !== 'ACEITO' || typeof d.pontuacaoFinal === 'number', {
+    message: 'Pontuação final é obrigatória ao aceitar',
+    path: ['pontuacaoFinal'],
+  });
 
 // --------------------------------------------------------------- uploads
 /** Upload de imagem (banner de competição) em base64. */

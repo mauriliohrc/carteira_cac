@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
-import { espaco, MONO, tipo, useCores, useEstilos, type Paleta } from '@/tema';
+import { espaco, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { useApp } from '@/estado/AppContext';
 import { Botao, Cartao, Secao } from '@/ui/base';
 import { SeletorChips } from '@/ui/formulario';
@@ -37,6 +37,7 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
     conformidadeNivel: cn,
     nivelAtirador,
     definirNivelAtirador,
+    anoInicioHabitualidade,
   } = useApp();
 
   const g = p.generico;
@@ -194,6 +195,9 @@ export function ConteudoHabitualidade({ aoRegistrar }: { aoRegistrar: () => void
           <Text style={s.nota}>
             A contagem é ancorada em 27/12/2023 (IN 311/2025) e vira todo 27/12, quando o contador
             zera e exige {MINIMO_POR_GRUPO} de novo. Períodos fechados valem para a renovação do CR.
+            {anoInicioHabitualidade > 2023
+              ? ` O seu acompanhamento começa em ${anoInicioHabitualidade} (ano do seu CR) — você não deve habitualidade de antes disso.`
+              : ''}
           </Text>
         </Secao>
       ) : null}
@@ -355,7 +359,7 @@ const folha = (c: Paleta) =>
       color: c.textoFraco,
       marginTop: espaco.lg,
       textAlign: 'center',
-      fontFamily: MONO,
+      fontVariant: ['tabular-nums'],
       letterSpacing: 0.2,
     },
 

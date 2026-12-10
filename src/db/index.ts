@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
 const NOME_BANCO = 'cacbrasil.db';
-const VERSAO_ALVO = 14;
+const VERSAO_ALVO = 15;
 
 let instancia: SQLite.SQLiteDatabase | null = null;
 let abrindo: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -301,6 +301,24 @@ const MIGRACOES: ((db: SQLite.SQLiteDatabase) => Promise<void>)[] = [
          origem TEXT,
          inicio_em TEXT,
          fim_em TEXT NOT NULL,
+         criado_em TEXT,
+         atualizado_em TEXT NOT NULL
+       );`
+    );
+  },
+
+  // v15 — perfil de habitualidade do usuário (o "ano de início" da contagem).
+  // Tabela própria, linha única (id = 'perfil'), pelo mesmo motivo dos favoritos:
+  // sincroniza como um tipo novo ('perfil') que apps antigos ignoram no pull, sem
+  // quebrar nada. É READ-WRITE nos dois lados — o usuário ajusta no app e o
+  // backoffice também pode ajustar (ambos via sync, last-write-wins). `manual`=1
+  // fixa o ano; `manual`=0 (ou sem linha) = automático, derivado do CR.
+  async (db) => {
+    await db.execAsync(
+      `CREATE TABLE IF NOT EXISTS perfil (
+         id TEXT PRIMARY KEY NOT NULL,
+         ano_inicio_habitualidade INTEGER,
+         inicio_habitualidade_manual INTEGER NOT NULL DEFAULT 0,
          criado_em TEXT,
          atualizado_em TEXT NOT NULL
        );`

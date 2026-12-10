@@ -4,7 +4,14 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api, ErroApi } from '@/lib/api';
 import { dataHora } from '@/lib/formato';
-import type { AppVersoes, Entidade, EnvioPush, PublicoPush, UsuarioApp } from '@/lib/tipos';
+import type {
+  AcervoPush,
+  AppVersoes,
+  Entidade,
+  EnvioPush,
+  PublicoPush,
+  UsuarioApp,
+} from '@/lib/tipos';
 import { Protegido } from '../componentes/Protegido';
 
 type Base = PublicoPush['base'];
@@ -16,6 +23,14 @@ const ROTULO_BASE: Record<Base, string> = {
   ANONIMOS: 'Sem cadastro (anônimos)',
   USUARIO: 'Um usuário',
 };
+
+/** Acervos para o filtro combinável (OR entre os marcados). */
+const ACERVOS_PUSH: { valor: AcervoPush; rotulo: string }[] = [
+  { valor: 'ATIRADOR', rotulo: 'Atiradores' },
+  { valor: 'CACA', rotulo: 'Caçadores' },
+  { valor: 'COLECAO', rotulo: 'Colecionadores' },
+  { valor: 'DEFESA_PESSOAL', rotulo: 'Defesa pessoal' },
+];
 
 type AbaPush = 'enviar' | 'habitualidade' | 'historico';
 const TABS: { id: AbaPush; rotulo: string }[] = [
@@ -35,17 +50,34 @@ export default function PaginaPush() {
 }
 
 /**
- * Destino ao tocar no push: vira `dados.tela` (rota literal), que o app resolve
- * em `hrefDeDados`. Retrocompatível — apps que não conhecem a rota só abrem
- * normalmente. 'premium' leva ao paywall (o app manda quem já é Premium pro
- * acervo). '' = sem destino (abre a caixa de avisos).
+ * Destino ao tocar no push: vira o objeto `dados` que o app resolve em
+ * `hrefDeDados` (rota interna) ou abre como link externo. Retrocompatível —
+ * apps que não conhecem a tela/campo só abrem normalmente (caixa de avisos),
+ * sem quebrar. '' = sem destino.
  */
-const DESTINOS_PUSH: { valor: string; rotulo: string }[] = [
+const DESTINOS_PUSH: { valor: string; rotulo: string; dados?: Record<string, string> }[] = [
   { valor: '', rotulo: 'Nenhum (abre o app)' },
-  { valor: '/(tabs)/acervo', rotulo: 'Acervo' },
-  { valor: '/(tabs)/despachante', rotulo: 'Serviços' },
-  { valor: '/(tabs)/pessoais', rotulo: 'Meus docs' },
-  { valor: '/premium', rotulo: 'Paywall (assinatura)' },
+  { valor: 'acervo', rotulo: 'Acervo', dados: { tela: '/(tabs)/acervo' } },
+  { valor: 'habitualidade', rotulo: 'Habitualidades', dados: { tipo: 'habitualidade' } },
+  { valor: 'caca', rotulo: 'Aba de Caça', dados: { tela: '/(tabs)/caca' } },
+  { valor: 'servicos', rotulo: 'Serviços', dados: { tela: '/(tabs)/despachante' } },
+  { valor: 'docs', rotulo: 'Meus docs', dados: { tela: '/(tabs)/pessoais' } },
+  { valor: 'filiacao', rotulo: 'Filiação (Liga Brasil)', dados: { tela: '/filiacao' } },
+  { valor: 'ajustes', rotulo: 'Ajustes', dados: { tela: '/mais' } },
+  { valor: 'indicacao', rotulo: 'Indicação', dados: { tela: '/indicacao' } },
+  { valor: 'cadastrar-arma', rotulo: 'Cadastrar arma (escolher CRAF/foto)', dados: { cadastrar: 'arma' } },
+  {
+    valor: 'cadastrar-documento',
+    rotulo: 'Cadastrar documento (escolher PDF/foto)',
+    dados: { cadastrar: 'documento' },
+  },
+  { valor: 'avaliar', rotulo: 'Avaliar o aplicativo (loja)', dados: { avaliar: '1' } },
+  {
+    valor: 'download',
+    rotulo: 'Link de download (abre no navegador)',
+    dados: { urlExterna: 'https://www.carteiracac.com/download' },
+  },
+  { valor: 'premium', rotulo: 'Paywall (assinatura)', dados: { tela: '/premium' } },
 ];
 
 function Push() {
@@ -56,6 +88,9 @@ function Push() {
 
   // Público = filtros combináveis (AND).
   const [base, setBase] = useState<Base>('CONTAS');
+  const [premium, setPremium] = useState<'' | 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO'>('');
+  const [filiado, setFiliado] = useState<'' | 'SIM' | 'NAO'>('');
+  const [acervos, setAcervos] = useState<AcervoPush[]>([]);
   const [plataformas, setPlataformas] = useState<Plataforma[]>([]); // vazio = todas
   const [usuarioId, setUsuarioId] = useState('');
   const [usuarioNome, setUsuarioNome] = useState('');
@@ -124,6 +159,10 @@ function Push() {
     setPlataformas((atual) => (atual.includes(p) ? atual.filter((x) => x !== p) : [...atual, p]));
   }
 
+  function alternarAcervo(a: AcervoPush) {
+    setAcervos((atual) => (atual.includes(a) ? atual.filter((x) => x !== a) : [...atual, a]));
+  }
+
   function montarPublico(): PublicoPush {
     const pub: PublicoPush = { base };
     if (plataformas.length) pub.plataformas = plataformas;
@@ -133,6 +172,10 @@ function Push() {
       if (semArma) pub.semArma = true;
       if (semEmail) pub.semEmail = true;
       if (inativosAtivo && dias >= 1) pub.inativosDias = Number(dias);
+      // Categorias (combináveis, E): plano, filiação e acervo.
+      if (premium) pub.premium = premium;
+      if (filiado) pub.filiado = filiado;
+      if (acervos.length) pub.acervos = acervos;
     }
     // Exclusão por entidade e filtro de versão valem para qualquer base.
     if (excluirEntidades && excluirIds.length) pub.excluirEntidadeIds = excluirIds;
@@ -149,6 +192,7 @@ function Push() {
     setErro('');
     setResultado(null);
     setEnviando(true);
+    const dadosDoDestino = DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
     try {
       const r = await api<{ totalUsuarios: number; totalTokens: number; aceitos: number; falhas: number }>(
         '/api/admin/push',
@@ -157,8 +201,9 @@ function Push() {
           corpo: {
             titulo,
             corpo,
-            // Só manda `dados` quando há destino escolhido.
-            ...(destino ? { dados: { tela: destino } } : {}),
+            // Só manda `dados` quando há destino escolhido (tela interna, tipo
+            // dedicado ou link externo — já montado em DESTINOS_PUSH).
+            ...(dadosDoDestino ? { dados: dadosDoDestino } : {}),
             publico: montarPublico(),
           },
         }
@@ -280,83 +325,7 @@ function Push() {
           </span>
         </div>
 
-        {/* ---------- Plataforma (checklist) ---------- */}
-        <div className="campo">
-          <label>Plataforma</label>
-          <div className="radio-linha">
-            {(['IOS', 'ANDROID'] as Plataforma[]).map((p) => (
-              <label key={p} className={`radio-opcao ${plataformas.includes(p) ? 'sel' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={plataformas.includes(p)}
-                  onChange={() => alternarPlataforma(p)}
-                  style={{ width: 'auto' }}
-                />
-                {p === 'IOS' ? 'iOS' : 'Android'}
-              </label>
-            ))}
-          </div>
-          <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>
-            {plataformas.length === 0 || plataformas.length === 2
-              ? 'Todas as plataformas'
-              : `Só ${plataformas[0] === 'IOS' ? 'iOS' : 'Android'}`}
-          </span>
-        </div>
-
-        {/* ---------- Excluir entidades + desatualizados (qualquer base) ---------- */}
-        <div className="campo">
-          <label>Refinos do envio</label>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <label className="radio-opcao" style={{ cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={excluirEntidades}
-                onChange={(e) => setExcluirEntidades(e.target.checked)}
-                style={{ width: 'auto' }}
-              />
-              Excluir entidades do envio
-            </label>
-            {excluirEntidades && (
-              <div style={{ marginLeft: 26, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {entidades.map((e) => (
-                  <label
-                    key={e.id}
-                    className={`radio-opcao ${excluirIds.includes(e.id) ? 'sel' : ''}`}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={excluirIds.includes(e.id)}
-                      onChange={() => alternarExcluir(e.id)}
-                      style={{ width: 'auto' }}
-                    />
-                    {e.nome}
-                  </label>
-                ))}
-                {entidades.length === 0 && (
-                  <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>Nenhuma entidade.</span>
-                )}
-              </div>
-            )}
-
-            <label
-              className="radio-opcao"
-              style={{ cursor: versoes?.latest ? 'pointer' : 'not-allowed', opacity: versoes?.latest ? 1 : 0.6 }}
-            >
-              <input
-                type="checkbox"
-                checked={soDesatualizados}
-                onChange={(e) => setSoDesatualizados(e.target.checked)}
-                disabled={!versoes?.latest}
-                style={{ width: 'auto' }}
-              />
-              Só desatualizados{' '}
-              {versoes?.latest ? `(versão < ${versoes.latest})` : '(sem dados de versão)'}
-            </label>
-          </div>
-        </div>
-
-        {/* ---------- Público base (radio) ---------- */}
+        {/* ---------- Público: base + TODOS os filtros combináveis (E) ---------- */}
         <div className="campo">
           <label>Público</label>
           <div className="radio-linha">
@@ -384,62 +353,206 @@ function Push() {
               }}
             />
           )}
-        </div>
 
-        {/* ---------- Filtros de conta (checklist, combináveis) ---------- */}
-        {permiteFiltroConta && (
-          <div className="campo">
-            <label>Filtros (combináveis)</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label className="radio-opcao" style={{ cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={entidadeAtiva}
-                  onChange={(e) => setEntidadeAtiva(e.target.checked)}
-                  style={{ width: 'auto' }}
-                />
-                Vinculados a uma entidade
-              </label>
-              {entidadeAtiva && (
-                <select value={entidadeId} onChange={(e) => setEntidadeId(e.target.value)} style={{ marginLeft: 26, maxWidth: 360 }}>
-                  <option value="">— escolha uma entidade —</option>
-                  {entidades.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.nome}
-                    </option>
+          {base !== 'USUARIO' && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+                marginTop: 14,
+                paddingTop: 14,
+                borderTop: '1px solid var(--borda, rgba(0,0,0,.1))',
+              }}
+            >
+              <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>
+                Os filtros abaixo combinam entre si (E). Sem nenhum marcado, vai para todo o público
+                escolhido acima.
+              </span>
+
+              {/* Plataforma (qualquer base) */}
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Plataforma</div>
+                <div className="radio-linha">
+                  {(['IOS', 'ANDROID'] as Plataforma[]).map((p) => (
+                    <label key={p} className={`radio-opcao ${plataformas.includes(p) ? 'sel' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={plataformas.includes(p)}
+                        onChange={() => alternarPlataforma(p)}
+                        style={{ width: 'auto' }}
+                      />
+                      {p === 'IOS' ? 'iOS' : 'Android'}
+                    </label>
                   ))}
-                </select>
-              )}
-
-              <label className="radio-opcao" style={{ cursor: 'pointer' }}>
-                <input type="checkbox" checked={semArma} onChange={(e) => setSemArma(e.target.checked)} style={{ width: 'auto' }} />
-                Sem arma cadastrada
-              </label>
-
-              <label className="radio-opcao" style={{ cursor: 'pointer' }}>
-                <input type="checkbox" checked={semEmail} onChange={(e) => setSemEmail(e.target.checked)} style={{ width: 'auto' }} />
-                E-mail não validado
-              </label>
-
-              <label className="radio-opcao" style={{ cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={inativosAtivo}
-                  onChange={(e) => setInativosAtivo(e.target.checked)}
-                  style={{ width: 'auto' }}
-                />
-                Inativos
-              </label>
-              {inativosAtivo && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 26 }}>
-                  <span style={{ color: 'var(--texto-suave)', fontSize: 14 }}>Sem acessar há mais de</span>
-                  <input type="number" min={1} value={dias} onChange={(e) => setDias(Number(e.target.value))} style={{ width: 90 }} />
-                  <span style={{ color: 'var(--texto-suave)', fontSize: 14 }}>dias</span>
+                  <span style={{ color: 'var(--texto-suave)', fontSize: 12, alignSelf: 'center' }}>
+                    {plataformas.length === 0 || plataformas.length === 2 ? 'todas' : ''}
+                  </span>
                 </div>
+              </div>
+
+              {permiteFiltroConta && (
+                <>
+                  {/* Plano premium */}
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Plano</div>
+                    <select
+                      value={premium}
+                      onChange={(e) => setPremium(e.target.value as typeof premium)}
+                      style={{ maxWidth: 360 }}
+                    >
+                      <option value="">Qualquer plano</option>
+                      <option value="PREMIUM">Premium</option>
+                      <option value="NAO_PREMIUM">Não premium</option>
+                      <option value="PREMIUM_GRATUITO">Premium gratuito (cortesia)</option>
+                    </select>
+                  </div>
+
+                  {/* Filiação à liga */}
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Filiação à liga</div>
+                    <select
+                      value={filiado}
+                      onChange={(e) => setFiliado(e.target.value as typeof filiado)}
+                      style={{ maxWidth: 360 }}
+                    >
+                      <option value="">Qualquer</option>
+                      <option value="SIM">Filiados</option>
+                      <option value="NAO">Não filiados</option>
+                    </select>
+                  </div>
+
+                  {/* Acervo (tem arma do tipo; OR entre os marcados) */}
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                      Acervo (tem arma do tipo)
+                    </div>
+                    <div className="radio-linha">
+                      {ACERVOS_PUSH.map((a) => (
+                        <label
+                          key={a.valor}
+                          className={`radio-opcao ${acervos.includes(a.valor) ? 'sel' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={acervos.includes(a.valor)}
+                            onChange={() => alternarAcervo(a.valor)}
+                            style={{ width: 'auto' }}
+                          />
+                          {a.rotulo}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Vínculo com entidade + outros refinos de conta */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={entidadeAtiva}
+                        onChange={(e) => setEntidadeAtiva(e.target.checked)}
+                        style={{ width: 'auto' }}
+                      />
+                      Vinculados a uma entidade
+                    </label>
+                    {entidadeAtiva && (
+                      <select
+                        value={entidadeId}
+                        onChange={(e) => setEntidadeId(e.target.value)}
+                        style={{ marginLeft: 26, maxWidth: 360 }}
+                      >
+                        <option value="">— escolha uma entidade —</option>
+                        {entidades.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.nome}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+                      <input type="checkbox" checked={semArma} onChange={(e) => setSemArma(e.target.checked)} style={{ width: 'auto' }} />
+                      Sem arma cadastrada
+                    </label>
+
+                    <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+                      <input type="checkbox" checked={semEmail} onChange={(e) => setSemEmail(e.target.checked)} style={{ width: 'auto' }} />
+                      E-mail não validado
+                    </label>
+
+                    <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={inativosAtivo}
+                        onChange={(e) => setInativosAtivo(e.target.checked)}
+                        style={{ width: 'auto' }}
+                      />
+                      Inativos
+                    </label>
+                    {inativosAtivo && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 26 }}>
+                        <span style={{ color: 'var(--texto-suave)', fontSize: 14 }}>Sem acessar há mais de</span>
+                        <input type="number" min={1} value={dias} onChange={(e) => setDias(Number(e.target.value))} style={{ width: 90 }} />
+                        <span style={{ color: 'var(--texto-suave)', fontSize: 14 }}>dias</span>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
+
+              {/* Excluir entidades + desatualizados (valem para qualquer base) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={excluirEntidades}
+                    onChange={(e) => setExcluirEntidades(e.target.checked)}
+                    style={{ width: 'auto' }}
+                  />
+                  Excluir entidades do envio
+                </label>
+                {excluirEntidades && (
+                  <div style={{ marginLeft: 26, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {entidades.map((e) => (
+                      <label
+                        key={e.id}
+                        className={`radio-opcao ${excluirIds.includes(e.id) ? 'sel' : ''}`}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={excluirIds.includes(e.id)}
+                          onChange={() => alternarExcluir(e.id)}
+                          style={{ width: 'auto' }}
+                        />
+                        {e.nome}
+                      </label>
+                    ))}
+                    {entidades.length === 0 && (
+                      <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>Nenhuma entidade.</span>
+                    )}
+                  </div>
+                )}
+
+                <label
+                  className="radio-opcao"
+                  style={{ cursor: versoes?.latest ? 'pointer' : 'not-allowed', opacity: versoes?.latest ? 1 : 0.6 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={soDesatualizados}
+                    onChange={(e) => setSoDesatualizados(e.target.checked)}
+                    disabled={!versoes?.latest}
+                    style={{ width: 'auto' }}
+                  />
+                  Só desatualizados{' '}
+                  {versoes?.latest ? `(versão < ${versoes.latest})` : '(sem dados de versão)'}
+                </label>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {resultado && <div className="resultado-ok">{resultado}</div>}
         {erro && <p className="erro">{erro}</p>}

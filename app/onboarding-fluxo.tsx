@@ -297,7 +297,7 @@ export default function OnboardingFluxo() {
               c={c}
               selo="VOCÊ PRECISA DE UMA ENTIDADE"
               icone="ribbon"
-              titulo={'Filie-se a uma\nentidade de tiro'}
+              titulo={'Filie-se na\nLiga Brasil!'}
               sub="Sem vínculo com uma entidade de tiro você não mantém o registro ativo nem comprova habitualidade. Filie-se à nossa liga e resolva isso agora — com validade na Polícia Federal e assessoria jurídica."
               itens={[
                 { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },

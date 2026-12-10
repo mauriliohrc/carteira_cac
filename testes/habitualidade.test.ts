@@ -14,6 +14,7 @@ import {
   gruposDaSessao,
   gruposExigidos,
   historicoBlocos,
+  indiceMinimoDoAno,
   inicioJanela,
   MINIMO_POR_GRUPO,
 } from '@/domain/habitualidade';
@@ -479,6 +480,38 @@ console.log('\n18. Histórico de blocos desde a âncora');
   conferir('o bloco 1 contou a sessão de 2025-06', bloco1.progresso.grupos[0].feitas === 1);
   conferir('o bloco vigente contou as 5 recentes', hist[0].progresso.grupos[0].feitas === 5);
   conferir('bloco fechado é contado até o seu fim', bloco1.progresso.hoje === bloco1.bloco.fim);
+}
+
+console.log('\n9. Ano de início: CR recente não deve habitualidade anterior');
+{
+  // Índice mínimo: bloco 0 termina em 26/12/2024, bloco 1 em 26/12/2025, etc.
+  conferir('início 2022 → índice mínimo 0 (tudo)', indiceMinimoDoAno(2022) === 0);
+  conferir('início 2024 → índice mínimo 0 (bloco 0 ainda conta)', indiceMinimoDoAno(2024) === 0);
+  conferir('início 2025 → índice mínimo 1', indiceMinimoDoAno(2025) === 1);
+  conferir('início 2026 → índice mínimo 2', indiceMinimoDoAno(2026) === 2);
+
+  const armas = [arma('CC_RESTRITA')];
+  const sessoes = [sessao('2025-06-01', ['CC_RESTRITA'])];
+
+  // HOJE = 2026-09-27 → bloco vigente é o 2. Sem corte: blocos 2,1,0.
+  const cheio = historicoBlocos(armas, sessoes, HOJE, true, 2022);
+  conferir('início 2022 mantém os 3 blocos', cheio.length === 3, `${cheio.length}`);
+
+  // CR de 2025: o bloco 0 (fim 26/12/2024) some; ficam os blocos 2 e 1.
+  const de2025 = historicoBlocos(armas, sessoes, HOJE, true, 2025);
+  conferir('início 2025 → 2 blocos (some o 0)', de2025.length === 2, `${de2025.length}`);
+  conferir(
+    'o mais antigo mostrado é o bloco 1',
+    de2025[de2025.length - 1].bloco.indice === 1
+  );
+
+  // CR de 2026: só o bloco vigente.
+  const de2026 = historicoBlocos(armas, sessoes, HOJE, true, 2026);
+  conferir('início 2026 → só o bloco vigente', de2026.length === 1 && de2026[0].bloco.indice === 2);
+
+  // Ano futuro além do vigente nunca apaga o bloco em curso.
+  const futuro = historicoBlocos(armas, sessoes, HOJE, true, 2030);
+  conferir('início no futuro mantém ao menos o bloco vigente', futuro.length === 1);
 }
 
 console.log(falhas ? `\n${falhas} verificação(ões) falharam\n` : '\nTodas as verificações passaram\n');

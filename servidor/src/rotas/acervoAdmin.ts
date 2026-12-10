@@ -7,7 +7,7 @@ import { naoEncontrado, invalido } from '../http/erros.js';
 import { apresentarFiliacao } from '../dominio/filiacao.js';
 import { listarStatus } from '../dominio/despachanteCatalogo.js';
 
-const TIPOS = new Set(['armas', 'documentos', 'habitualidades', 'locais_tiro', 'arquivos', 'fotos', 'processos']);
+const TIPOS = new Set(['armas', 'documentos', 'habitualidades', 'locais_tiro', 'arquivos', 'fotos', 'processos', 'perfil']);
 
 const criarRegistroSchema = z.object({
   tipo: z.string().refine((t) => TIPOS.has(t), 'Tipo inválido'),
@@ -205,6 +205,9 @@ export async function rotasAcervoAdmin(app: FastifyInstance) {
       // Fotos das armas (dados crus: { id, arma_id, ordem, ... }); o blob de cada
       // uma é baixado pelo backoffice via /arquivo/<foto.id>.
       fotos: acervo.fotos ?? [],
+      // Perfil de habitualidade (linha única): o "ano de início" da contagem.
+      // Null quando o usuário nunca ajustou (o backoffice deriva do CR).
+      perfil: acervo.perfil?.[0] ?? null,
       filiacao: filiacaoRaw
         ? { ...apresentarFiliacao(filiacaoRaw), docArquivoId: filiacaoRaw.docArquivoId }
         : null,

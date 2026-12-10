@@ -3,7 +3,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 
-import { espaco, MONO, raio, tipo, useCores, useEstilos, useTema, type Paleta } from '@/tema';
+import { espaco, raio, tipo, useCores, useEstilos, useTema, type Paleta } from '@/tema';
 import { isoParaBR, textoPrazo } from '@/lib/data';
 import { avaliarComCor } from '@/domain/vencimento';
 import {
@@ -83,20 +83,16 @@ export function CartaoArma({
         pressed ? { opacity: 0.65 } : null,
       ]}
     >
-      <View style={[e.faixa, { backgroundColor: pior?.cor ?? c.borda }]} />
-      <View style={{ flex: 1, padding: espaco.lg }}>
-        <View style={e.topoArma}>
-          {capa ? (
-            <Image source={{ uri: capa }} style={e.capa} resizeMode="cover" resizeMethod="resize" />
-          ) : null}
-          <View style={{ flex: 1 }}>
-            <Text style={e.nomeArma} numberOfLines={1}>
-              {nomeArma(arma)}
-            </Text>
-            <Text style={e.subArma} numberOfLines={1}>
-              {[arma.especie, arma.calibre].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
+      {/* Foto da arma quando houver — sem placeholder genérico (repetitivo). */}
+      {capa ? (
+        <Image source={{ uri: capa }} style={e.tile} resizeMode="cover" resizeMethod="resize" />
+      ) : null}
+
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={e.linhaTopo}>
+          <Text style={e.nomeArma} numberOfLines={1}>
+            {nomeArma(arma)}
+          </Text>
           {aoFavoritar ? (
             <Pressable
               onPress={aoFavoritar}
@@ -107,33 +103,44 @@ export function CartaoArma({
             >
               <Ionicons
                 name={favorito ? 'star' : 'star-outline'}
-                size={19}
+                size={18}
                 color={favorito ? c.latao : c.textoFraco}
               />
             </Pressable>
           ) : null}
-          <Ionicons name="chevron-forward" size={17} color={c.textoFraco} />
         </View>
 
-        <View style={e.etiquetas}>
-          <Etiqueta texto={acervo?.curto ?? arma.acervo} cor={corAcervo} fundo={`${corAcervo}1A`} />
-          <Etiqueta texto={grupo?.curto ?? arma.grupo} />
-        </View>
+        <Text style={e.subArma} numberOfLines={1}>
+          {[arma.especie, arma.calibre].filter(Boolean).join(' · ')}
+          {arma.numeroSerie ? (
+            <Text style={e.serieValor}>  ·  Nº {arma.numeroSerie}</Text>
+          ) : null}
+        </Text>
 
-        <View style={e.rodapeArma}>
-          <Text style={e.serie} numberOfLines={1}>
-            SÉRIE <Text style={e.serieValor}>{arma.numeroSerie}</Text>
-          </Text>
+        <View style={e.metaArma}>
+          <View style={e.etiquetas}>
+            <Etiqueta texto={acervo?.curto ?? arma.acervo} cor={corAcervo} fundo={`${corAcervo}1A`} />
+            <Etiqueta texto={grupo?.curto ?? arma.grupo} />
+          </View>
           {documentos.length ? (
-            <Text style={[e.contagem, pior ? { color: pior.cor } : null]}>
-              {documentos.length} doc{documentos.length > 1 ? 's' : ''}
-              {pior ? ` · ${pior.rotulo}` : ''}
-            </Text>
+            <View style={e.docInd}>
+              <View style={[e.docDot, { backgroundColor: pior?.cor ?? c.textoFraco }]} />
+              <Text style={[e.contagem, pior ? { color: pior.cor } : null]} numberOfLines={1}>
+                {documentos.length} doc{documentos.length > 1 ? 's' : ''}
+              </Text>
+            </View>
           ) : (
-            <Text style={[e.contagem, { color: c.critico }]}>Sem documentos</Text>
+            <View style={e.docInd}>
+              <View style={[e.docDot, { backgroundColor: c.critico }]} />
+              <Text style={[e.contagem, { color: c.critico }]} numberOfLines={1}>
+                Sem documentos
+              </Text>
+            </View>
           )}
         </View>
       </View>
+
+      <Ionicons name="chevron-forward" size={18} color={c.textoFraco} />
 
       {bloqueado ? (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -374,16 +381,35 @@ const folha = (c: Paleta) =>
     ponto: { width: 6, height: 6, borderRadius: 3 },
     seloTexto: { fontSize: 12, fontWeight: '600', letterSpacing: 0.1 },
 
+    // Lista limpa, no padrão da tela de Serviços: tile + conteúdo + chevron.
     cartaoArma: {
       flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
       backgroundColor: c.superficie,
-      borderRadius: raio.md,
+      borderRadius: raio.lg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borda,
+      padding: espaco.md,
       overflow: 'hidden',
       marginBottom: espaco.md,
     },
-    faixa: { width: 3 },
+    tile: {
+      width: 52,
+      height: 52,
+      borderRadius: raio.md,
+      backgroundColor: c.superficieAlta,
+    },
+    linhaTopo: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
+    metaArma: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: espaco.sm,
+      marginTop: 2,
+    },
+    docInd: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+    docDot: { width: 6, height: 6, borderRadius: 3 },
     bloqueioCentro: {
       position: 'absolute',
       top: 0,
@@ -411,30 +437,11 @@ const folha = (c: Paleta) =>
       color: c.latao,
       letterSpacing: 0.2,
     },
-    topoArma: { flexDirection: 'row', alignItems: 'center', gap: espaco.md },
-    capa: {
-      width: 46,
-      height: 46,
-      borderRadius: raio.sm,
-      backgroundColor: c.superficieAlta,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.borda,
-    },
-    nomeArma: { ...tipo.titulo, fontSize: 17, color: c.texto },
-    subArma: { ...tipo.legenda, color: c.textoFraco, marginTop: 3 },
-    etiquetas: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: espaco.md },
-    rodapeArma: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: espaco.sm,
-      marginTop: espaco.md,
-      paddingTop: espaco.md,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: c.borda,
-    },
-    serie: { ...tipo.etiqueta, color: c.textoFraco, flexShrink: 1 },
-    serieValor: { fontFamily: MONO, color: c.textoMedio, letterSpacing: 0 },
+    nomeArma: { flex: 1, ...tipo.corpo, fontWeight: '700', color: c.texto },
+    subArma: { ...tipo.legenda, color: c.textoMedio },
+    // Série em fonte do sistema com algarismos tabulares (sem o Courier "militar").
+    serieValor: { color: c.textoFraco, fontVariant: ['tabular-nums'] },
+    etiquetas: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flexShrink: 1 },
     contagem: { fontSize: 11.5, fontWeight: '600', color: c.textoMedio },
 
     cartaoDoc: {
@@ -461,7 +468,7 @@ const folha = (c: Paleta) =>
     subDoc: { ...tipo.legenda, color: c.textoFraco, marginTop: 2 },
     linhaPrazo: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 5 },
     prazo: { fontSize: 11.5, fontWeight: '600' },
-    dataDoc: { ...tipo.legenda, fontSize: 11, color: c.textoFraco, fontFamily: MONO },
+    dataDoc: { ...tipo.legenda, fontSize: 11, color: c.textoFraco, fontVariant: ['tabular-nums'] },
     anexoMarca: { flexDirection: 'row', alignItems: 'center', gap: 2 },
     anexoTexto: { ...tipo.etiqueta, fontSize: 10, color: c.textoFraco },
 
@@ -507,7 +514,7 @@ const folha = (c: Paleta) =>
       ...tipo.numero,
       color: c.texto,
       marginTop: espaco.md,
-      fontFamily: MONO,
+      fontVariant: ['tabular-nums'],
       letterSpacing: 0,
     },
     destaquePrazo: { fontSize: 12.5, fontWeight: '600', marginTop: 5 },

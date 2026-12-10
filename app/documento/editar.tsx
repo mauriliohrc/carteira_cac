@@ -146,7 +146,13 @@ export default function EditorDocumento() {
   const previa = validade && ehISOValida(validade) ? avaliarComCor(validade, c) : null;
 
   return (
-    <Tela teclado voltar tituloCabecalho={editando ? 'Editar documento' : 'Novo documento'}>
+    <Tela
+      teclado
+      voltar
+      tituloCabecalho={editando ? 'Editar documento' : 'Novo documento'}
+      aoSalvar={salvar}
+      salvarCarregando={salvando}
+    >
         <BlocoFormulario titulo="Tipo de documento">
           <SeletorLista
             rotulo="Documento"

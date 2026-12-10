@@ -2,11 +2,10 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { espaco, MONO, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
+import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { isoParaBR } from '@/lib/data';
 import { GRUPO_POR_VALOR, TIPO_SESSAO_POR_VALOR } from '@/domain/catalogos';
 import {
-  gruposDaSessao,
   MINIMO_POR_GRUPO,
   type ProgressoGenerico,
   type ProgressoGrupo,
@@ -198,61 +197,23 @@ export function CartaoSessao({
   const h = useEstilos(folha);
   const competicao = sessao.tipo === 'COMPETICAO';
   const cor = competicao ? c.latao : c.primario;
-  const grupos = gruposDaSessao(sessao);
+  const tipoCurto = TIPO_SESSAO_POR_VALOR[sessao.tipo]?.curto ?? sessao.tipo;
 
   return (
     <Pressable
       onPress={aoTocar}
-      style={({ pressed }) => [
-        h.sessao,
-        { borderLeftColor: cor },
-        pressed ? { opacity: 0.65 } : null,
-      ]}
+      style={({ pressed }) => [h.sessao, pressed ? { opacity: 0.65 } : null]}
     >
-      <View style={[h.sessaoIcone, { backgroundColor: `${cor}1A`, borderColor: `${cor}44` }]}>
-        <Ionicons name={competicao ? 'trophy' : 'locate'} size={16} color={cor} />
-      </View>
-
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, gap: 3 }}>
         <View style={h.sessaoTopo}>
           <Text style={h.sessaoData}>{isoParaBR(sessao.data)}</Text>
-          <Text style={[h.sessaoTipo, { color: cor }]}>
-            {(TIPO_SESSAO_POR_VALOR[sessao.tipo]?.curto ?? sessao.tipo).toUpperCase()}
-          </Text>
+          <Etiqueta texto={tipoCurto} cor={cor} fundo={`${cor}1A`} />
         </View>
-
         <Text style={h.sessaoLocal} numberOfLines={1}>
           {sessao.localNome || 'Local não informado'}
         </Text>
-
-        <View style={h.sessaoEtiquetas}>
-          {grupos.map((g) => (
-            <Etiqueta key={g} texto={GRUPO_POR_VALOR[g]?.curto ?? g} />
-          ))}
-        </View>
-
-        {/* Cada arma registrada, com o grupo — para ficar claro o que contou. */}
-        {sessao.armas.length ? (
-          <View style={h.sessaoArmasLista}>
-            {sessao.armas.slice(0, 4).map((a, i) => (
-              <View key={`${a.armaId ?? a.nome}-${i}`} style={h.sessaoArmaLinha}>
-                <Ionicons name="ellipse" size={5} color={c.textoFraco} />
-                <Text style={h.sessaoArmaNome} numberOfLines={1}>
-                  {a.nome}
-                  <Text style={h.sessaoArmaGrupo}> · {GRUPO_POR_VALOR[a.grupo]?.curto ?? a.grupo}</Text>
-                </Text>
-              </View>
-            ))}
-            {sessao.armas.length > 4 ? (
-              <Text style={h.sessaoArmaMais}>+{sessao.armas.length - 4} arma(s)</Text>
-            ) : null}
-          </View>
-        ) : (
-          <Text style={h.sessaoArmas}>Sem arma registrada</Text>
-        )}
       </View>
-
-      <Ionicons name="chevron-forward" size={16} color={c.textoFraco} />
+      <Ionicons name="chevron-forward" size={18} color={c.textoFraco} />
     </Pressable>
   );
 }
@@ -269,7 +230,7 @@ const folha = (c: Paleta) =>
     },
     linhaTopo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     grupoNome: { flex: 1, ...tipo.subtitulo, fontSize: 14, color: c.texto },
-    contagem: { ...tipo.numero, fontSize: 15, fontFamily: MONO, letterSpacing: 0 },
+    contagem: { ...tipo.numero, fontSize: 15, fontVariant: ['tabular-nums'], letterSpacing: 0 },
     extras: { ...tipo.etiqueta, fontSize: 9.5, color: c.textoFraco },
 
     marcas: { flexDirection: 'row', gap: 3, marginTop: espaco.md },
@@ -290,7 +251,7 @@ const folha = (c: Paleta) =>
       marginTop: espaco.sm,
     },
     situacao: { flexShrink: 1, fontSize: 11.5, fontWeight: '600' },
-    ultima: { ...tipo.legenda, fontSize: 10.5, color: c.textoFraco, fontFamily: MONO },
+    ultima: { ...tipo.legenda, fontSize: 10.5, color: c.textoFraco, fontVariant: ['tabular-nums'] },
 
     resumo: {
       flexDirection: 'row',
@@ -328,41 +289,25 @@ const folha = (c: Paleta) =>
     },
     registrarTexto: { fontSize: 11.5, fontWeight: '700', color: c.primario },
 
+    // Lista limpa, igual ao Acervo: data + tipo + local, sem ícones nem armas.
     sessao: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: espaco.md,
       backgroundColor: c.superficie,
-      borderRadius: raio.md,
+      borderRadius: raio.lg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borda,
-      borderLeftWidth: 2,
       padding: espaco.md,
       marginBottom: espaco.sm,
-    },
-    sessaoIcone: {
-      width: 36,
-      height: 36,
-      borderRadius: raio.sm,
-      borderWidth: StyleSheet.hairlineWidth,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     sessaoTopo: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
     sessaoData: {
       flex: 1,
-      ...tipo.subtitulo,
-      fontSize: 14.5,
+      ...tipo.corpo,
+      fontWeight: '700',
       color: c.texto,
-      fontFamily: MONO,
+      fontVariant: ['tabular-nums'],
     },
-    sessaoTipo: { ...tipo.etiqueta, fontSize: 9 },
-    sessaoLocal: { ...tipo.legenda, color: c.textoMedio, marginTop: 3 },
-    sessaoEtiquetas: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 },
-    sessaoArmas: { ...tipo.legenda, fontSize: 10.5, color: c.textoFraco, marginTop: 6 },
-    sessaoArmasLista: { marginTop: 7, gap: 3 },
-    sessaoArmaLinha: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    sessaoArmaNome: { flex: 1, ...tipo.legenda, fontSize: 11.5, color: c.textoMedio },
-    sessaoArmaGrupo: { color: c.textoFraco },
-    sessaoArmaMais: { ...tipo.legenda, fontSize: 10.5, color: c.textoFraco, marginLeft: 11 },
+    sessaoLocal: { ...tipo.legenda, color: c.textoMedio },
   });

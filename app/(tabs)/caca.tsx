@@ -6,7 +6,6 @@ import { router } from 'expo-router';
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { useApp } from '@/estado/AppContext';
 import { Secao, Tela, TituloTela } from '@/ui/base';
-import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { CartaoDocumento } from '@/ui/cartoes';
 import { AnalisandoDocumento } from '@/ui/AnalisandoDocumento';
 import { useNovoDocumento } from '@/ui/useNovoDocumento';
@@ -31,7 +30,7 @@ export default function Caca() {
   const novo = (t: TipoDocumento) => void iniciar({ escopo: 'PESSOAL', tipo: t });
 
   return (
-    <Tela sobBarra acao={<AcoesCabecalho />}>
+    <Tela sobBarra semCabecalho>
       <TituloTela titulo="Caça" sub="Documentos de caça — de olho nos vencimentos" />
 
       <AreaDoc

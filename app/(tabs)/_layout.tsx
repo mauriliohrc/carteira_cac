@@ -2,15 +2,19 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 
 import { useCores } from '@/tema';
-import { BarraAbas } from '@/ui/BarraAbas';
+import { BarraAbas, type IconeAba } from '@/ui/BarraAbas';
 
-/** Ícones na variante contornada; a barra preenche quando a aba fica ativa. */
-const ICONES: Record<string, string> = {
-  index: 'grid-outline',
-  acervo: 'albums-outline',
-  despachante: 'briefcase-outline',
-  caca: 'paw-outline',
-  pessoais: 'person-outline',
+/**
+ * Ícone de cada aba. Ionicons preenche quando a aba fica ativa; a pistola (sem
+ * equivalente no Ionicons) vem do MaterialCommunityIcons. Casa · Pistola ·
+ * Maleta · Pegada · Perfil.
+ */
+const ICONES: Record<string, IconeAba> = {
+  index: { lib: 'ion', nome: 'home' },
+  acervo: { lib: 'mci', nome: 'pistol' },
+  despachante: { lib: 'ion', nome: 'briefcase' },
+  caca: { lib: 'ion', nome: 'paw' },
+  pessoais: { lib: 'ion', nome: 'person' },
 };
 
 export default function LayoutAbas() {
@@ -24,19 +28,15 @@ export default function LayoutAbas() {
         sceneStyle: { backgroundColor: c.fundo },
       }}
     >
-      {/* Ordem da barra: Painel, Acervo, Serviços, Caça, Meus docs. Serviços
-          (despachante) fica na coluna CENTRAL (3ª de 5) — é o que o BarraAbas usa
-          para desenhar o círculo verde saltado em destaque. */}
+      {/* Ordem da barra: Painel, Acervo, Serviços, Caça, Meus docs. Todas as
+          abas são iguais — a barra (BarraAbas) é uma pílula flutuante só de
+          ícones, sem destaque central. */}
       <Tabs.Screen name="index" options={{ title: 'Painel' }} />
       {/* Acervo e habitualidade moram na mesma aba, em duas faces do mesmo
           assunto: gastar duas das cinco posições no mesmo tema seria caro. */}
       <Tabs.Screen name="acervo" options={{ title: 'Acervo' }} />
       <Tabs.Screen name="despachante" options={{ title: 'Serviços' }} />
       <Tabs.Screen name="caca" options={{ title: 'Caça' }} />
-      {/* Avisos saiu da barra e virou o sino do cabeçalho (BotaoSino). A rota
-          continua existindo — href:null só a tira da barra, preservando todos
-          os destinos para /(tabs)/avisos (Painel, notificação tocada, push). */}
-      <Tabs.Screen name="avisos" options={{ href: null }} />
       <Tabs.Screen name="pessoais" options={{ title: 'Meus docs' }} />
     </Tabs>
   );

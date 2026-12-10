@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -17,7 +17,10 @@ import {
 } from '@/tema';
 import { useApp } from '@/estado/AppContext';
 import { Cartao, Secao, Tela, TituloTela } from '@/ui/base';
+import { SeletorLista } from '@/ui/formulario';
 import { avisar } from '@/ui/dialogo';
+import { hojeISO } from '@/lib/data';
+import { ANO_INICIO_MINIMO } from '@/domain/habitualidade';
 
 // Versão e build lidos do app embutido (app.json → nativo), diferenciando
 // iOS (buildNumber) de Android (versionCode). Nada fica fixo no código.
@@ -38,8 +41,25 @@ export default function Mais() {
   const c = useCores();
   const m = useEstilos(folha);
   const { preferencia, definirPreferencia, esquema } = useTema();
-  const { armas, documentos, premium, definirPremium, gerenciarHabitualidade, definirGerenciarHabitualidade } =
-    useApp();
+  const {
+    armas,
+    documentos,
+    premium,
+    definirPremium,
+    gerenciarHabitualidade,
+    definirGerenciarHabitualidade,
+    anoInicioHabitualidade,
+    definirInicioHabitualidade,
+  } = useApp();
+
+  // Anos oferecidos: do corrente até o piso (2022). Padrão 2022. Memoizado — a
+  // lista só muda na virada do ano.
+  const anosInicio = useMemo(() => {
+    const atual = Number(hojeISO().slice(0, 4));
+    const anos: string[] = [];
+    for (let a = atual; a >= ANO_INICIO_MINIMO; a--) anos.push(String(a));
+    return anos;
+  }, []);
   const [restaurando, setRestaurando] = useState(false);
   const [statusAvisos, setStatusAvisos] = useState<{ ativo: boolean; agendadas: number } | null>(null);
 
@@ -139,6 +159,34 @@ export default function Mais() {
             podem desligar — some a aba e os avisos de habitualidade.
           </Text>
         </Cartao>
+
+        {gerenciarHabitualidade ? (
+          <Cartao>
+            <View style={m.linhaAviso}>
+              <Ionicons name="calendar-outline" size={20} color={c.primario} />
+              <View style={{ flex: 1 }}>
+                <Text style={m.itemTitulo}>Início das habitualidades</Text>
+                <Text style={m.itemSub}>
+                  A contagem começa em {anoInicioHabitualidade} — períodos anteriores não são
+                  cobrados.
+                </Text>
+              </View>
+            </View>
+            <View style={{ marginTop: espaco.md }}>
+              <SeletorLista
+                rotulo="Começar a contar a partir de"
+                tituloFolha="Início das habitualidades"
+                itens={anosInicio.map((a) => ({ valor: a, rotulo: a }))}
+                selecionado={String(anoInicioHabitualidade)}
+                aoSelecionar={(v) => void definirInicioHabitualidade(Number(v))}
+              />
+            </View>
+            <Text style={m.dica}>
+              O padrão é {ANO_INICIO_MINIMO}. Se o seu CR é mais recente, você não precisa comprovar
+              habitualidade dos anos anteriores — escolha aqui o ano em que começou a contar.
+            </Text>
+          </Cartao>
+        ) : null}
       </Secao>
 
       <Secao titulo="Assinatura">

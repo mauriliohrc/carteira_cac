@@ -19,6 +19,7 @@ import { listarHabitualidades } from '@/db/habitualidades';
 import { listarProcessos } from '@/db/processos';
 import { listarLocais } from '@/db/locais';
 import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
+import { gravarPerfilHabitualidade, lerPerfilHabitualidade } from '@/db/perfil';
 import {
   listarAvisos,
   marcarAvisoLido,
@@ -35,6 +36,7 @@ import { publicarResumoWidget } from '@/widget/publicar';
 import { limparCentral, observarRecebidos, sincronizarCaixa } from '@/notificacoes/caixa';
 import { avaliar, PESO_SITUACAO, type InfoSituacao } from '@/domain/vencimento';
 import {
+  ANO_INICIO_MINIMO,
   calcularProgresso,
   conformidadeNivel,
   historicoBlocos,
@@ -89,6 +91,14 @@ interface EstadoApp {
   /** Nível do atirador (IN 311/2025) escolhido no perfil. Default Nível 1. */
   nivelAtirador: NivelAtirador;
   definirNivelAtirador: (nivel: NivelAtirador) => Promise<void>;
+  /**
+   * Ano a partir do qual a habitualidade é cobrada. Padrão 2022; quem ajusta
+   * (no app ou no backoffice) fixa outro ano. Blocos anteriores somem do
+   * histórico.
+   */
+  anoInicioHabitualidade: number;
+  /** Fixa o ano de início; `null` volta ao padrão (2022). */
+  definirInicioHabitualidade: (ano: number | null) => Promise<void>;
   /** Conformidade com a exigência de habitualidade do nível escolhido. */
   conformidadeNivel: ConformidadeNivel;
   /** Histórico das notificações que já chegaram ao aparelho. */
@@ -124,6 +134,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [premium, setPremium] = useState(false);
   const [gerenciarHabitualidade, setGerenciarHabitualidade] = useState(true);
   const [nivelAtirador, setNivelAtirador] = useState<NivelAtirador>(NIVEL_PADRAO);
+  // null = automático (deriva do CR). Número = ano fixado pelo usuário.
+  const [inicioManual, setInicioManual] = useState<number | null>(null);
   const [avisos, setAvisos] = useState<AvisoRecebido[]>([]);
   const [precisaOnboarding, setPrecisaOnboarding] = useState(false);
   const estadoAnterior = useRef<AppStateStatus>(AppState.currentState);
@@ -148,6 +160,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ehPremium,
       valorGerenciar,
       valorNivel,
+      perfilHab,
     ] = await Promise.all([
       listarArmas(),
       listarDocumentos(),
@@ -162,6 +175,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       consultarPremiumCache(),
       lerConfig(CHAVES.gerenciarHabitualidade),
       lerConfig(CHAVES.nivelAtirador),
+      lerPerfilHabitualidade(),
     ]);
 
     // Default: acompanha habitualidade. Só o '0' explícito (quem desligou) desliga.
@@ -179,6 +193,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setGerenciarHabitualidade(gerencia);
     // Nível do atirador: valor salvo ou o padrão (Nível 1 = piso legal).
     setNivelAtirador((valorNivel as NivelAtirador) ?? NIVEL_PADRAO);
+    // Ano de início fixado pelo usuário (ou pelo backoffice, que grava o mesmo
+    // registro 'perfil'); sem fixar = automático (deriva do CR).
+    setInicioManual(perfilHab?.manual ? perfilHab.anoInicio : null);
 
     // Reagenda sempre: o conjunto de avisos depende da data de hoje — e agora
     // também da habitualidade, que entra no plano como uma frente.
@@ -358,6 +375,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setNivelAtirador(nivel);
   }, []);
 
+  const definirInicioHabitualidade = useCallback(
+    async (ano: number | null) => {
+      // null/2022 = padrão (não fixa). Acima do piso é uma escolha manual. Grava
+      // no registro 'perfil', que sincroniza — aparece no backoffice e volta nos
+      // outros aparelhos.
+      const manual = ano != null && ano > ANO_INICIO_MINIMO ? ano : null;
+      await gravarPerfilHabitualidade(manual);
+      setInicioManual(manual);
+      // Sobe a escolha e reagenda os avisos (o recorte de blocos mudou).
+      await sincronizarECarregar();
+    },
+    [sincronizarECarregar]
+  );
+
   const concluirOnboarding = useCallback(async () => {
     await gravarConfig(CHAVES.onboardingVisto, '1');
     // Acabou o onboarding de permissões. A Raiz abre o fluxo guiado (conta →
@@ -393,6 +424,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           a.dataValidade.localeCompare(b.dataValidade)
       );
 
+    // Início da contagem: 2022 por padrão. NÃO derivamos do CR — validar/renovar
+    // o CR dá uma emissão recente que empurraria o início pra frente e criaria
+    // novos falsos "irregular". Quem precisa de ano diferente ajusta na mão (aqui
+    // no app ou pelo backoffice), e isso sincroniza.
+    const anoInicioHabitualidade = inicioManual ?? ANO_INICIO_MINIMO;
+
     return {
       pronto,
       erroInicial,
@@ -412,9 +449,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       locais,
       processos,
       progressoHabitualidade: calcularProgresso(armas, habitualidades, undefined, gerenciarHabitualidade),
-      historicoHabitualidade: historicoBlocos(armas, habitualidades, undefined, gerenciarHabitualidade),
+      historicoHabitualidade: historicoBlocos(
+        armas,
+        habitualidades,
+        undefined,
+        gerenciarHabitualidade,
+        anoInicioHabitualidade
+      ),
       nivelAtirador,
       definirNivelAtirador,
+      anoInicioHabitualidade,
+      definirInicioHabitualidade,
       conformidadeNivel: conformidadeNivel(habitualidades, nivelAtirador),
       avisos,
       avisosNaoLidos: avisos.filter((a) => !a.lido).length,
@@ -440,6 +485,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     definirPremium,
     definirGerenciarHabitualidade,
     definirNivelAtirador,
+    definirInicioHabitualidade,
+    inicioManual,
     nivelAtirador,
     documentos,
     erroInicial,

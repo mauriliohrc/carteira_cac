@@ -357,11 +357,12 @@ function ListaUsuarios() {
                     )}
                   </td>
                   <td>
+                    {/* Só o ícone de plataforma — sem contagem: cada build/login
+                        gera um token Expo novo, então o número inflava. */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       {(u.plataformas ?? []).map((pl) => (
                         <IconePlataforma key={pl} plataforma={pl} />
                       ))}
-                      <span>{u.dispositivos}</span>
                     </div>
                   </td>
                   <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>

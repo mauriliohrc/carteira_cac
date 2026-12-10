@@ -194,11 +194,12 @@ export function CelulasUsuario({
       </td>
       <td title="Armas cadastradas no app">{u.armasSistema ?? 0}</td>
       <td>
+        {/* Só o ícone de plataforma — sem contagem (o número inflava: cada
+            build/login gera um token Expo novo). */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {(u.plataformas ?? []).map((pl) => (
             <IconePlataforma key={pl} plataforma={pl} />
           ))}
-          <span>{u.dispositivos ?? 0}</span>
         </div>
       </td>
       <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>

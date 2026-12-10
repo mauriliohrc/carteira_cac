@@ -96,6 +96,30 @@ export function FormularioNoticia({
       <div className="campo">
         <label>Conteúdo *</label>
         <EditorRico valor={d.conteudo} aoMudar={(html) => set('conteudo', html)} />
+        <details style={{ marginTop: 8 }}>
+          <summary style={{ cursor: 'pointer', color: 'var(--texto-suave)', fontSize: 13 }}>
+            Links que abrem telas do app (deep-link)
+          </summary>
+          <div style={{ color: 'var(--texto-suave)', fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
+            Selecione um texto, clique em <strong>🔗</strong> e cole uma destas URLs. No app, o toque
+            abre a tela correspondente; no site, viram um link normal.
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+              <li><code>https://carteiracac.com/ir/filiacao</code> — Filiação à Liga Brasil</li>
+              <li><code>https://carteiracac.com/ir/habitualidade</code> — Habitualidades</li>
+              <li><code>https://carteiracac.com/ir/caca</code> — Aba de Caça</li>
+              <li><code>https://carteiracac.com/ir/acervo</code> — Acervo</li>
+              <li><code>https://carteiracac.com/ir/servicos</code> — Serviços (despachante)</li>
+              <li><code>https://carteiracac.com/ir/documentos</code> — Meus documentos</li>
+              <li><code>https://carteiracac.com/ir/cadastrar-arma</code> — Cadastrar arma (escolher CRAF/foto)</li>
+              <li><code>https://carteiracac.com/ir/cadastrar-documento</code> — Cadastrar documento (escolher PDF/foto)</li>
+              <li><code>https://carteiracac.com/ir/indicacao</code> — Indicação</li>
+              <li><code>https://carteiracac.com/ir/ajustes</code> — Ajustes</li>
+              <li><code>https://carteiracac.com/ir/avaliar</code> — Avaliar o app (loja)</li>
+              <li><code>https://carteiracac.com/ir/premium</code> — Assinatura (paywall)</li>
+              <li><code>https://carteiracac.com/ir/download</code> — Página de download</li>
+            </ul>
+          </div>
+        </details>
       </div>
       {entidades && (
         <div className="campo">

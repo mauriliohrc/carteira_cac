@@ -8,8 +8,35 @@
  * vez — guardamos um marcador em `config` para nunca insistir.
  */
 import * as StoreReview from 'expo-store-review';
+import { Linking, Platform } from 'react-native';
 
 import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
+
+/** Páginas de avaliação por loja (IDs reais do app). */
+const URL_AVALIACAO_IOS =
+  'https://apps.apple.com/br/app/carteira-cac/id6814230068?action=write-review';
+const URL_AVALIACAO_ANDROID = 'market://details?id=br.com.cacbrasil.carteira';
+const URL_AVALIACAO_ANDROID_WEB =
+  'https://play.google.com/store/apps/details?id=br.com.cacbrasil.carteira';
+
+/**
+ * Abre a avaliação na loja certa (App Store no iOS, Play no Android) — usado
+ * pelo deep-link "Avaliar o aplicativo" de uma push. No Android tenta o app da
+ * Play (`market://`) e cai no site se ele não estiver instalado. Best-effort:
+ * qualquer falha é engolida (a avaliação é um bônus, nunca atrapalha).
+ */
+export async function abrirAvaliacaoNaLoja(): Promise<void> {
+  try {
+    if (Platform.OS === 'ios') {
+      await Linking.openURL(URL_AVALIACAO_IOS);
+      return;
+    }
+    const ok = await Linking.canOpenURL(URL_AVALIACAO_ANDROID).catch(() => false);
+    await Linking.openURL(ok ? URL_AVALIACAO_ANDROID : URL_AVALIACAO_ANDROID_WEB);
+  } catch {
+    // sem loja (simulador/web): ignora.
+  }
+}
 
 export async function pedirAvaliacaoUmaVez(): Promise<void> {
   try {

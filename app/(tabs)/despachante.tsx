@@ -6,7 +6,6 @@ import { router } from 'expo-router';
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { useApp } from '@/estado/AppContext';
 import { Secao, Tela, TituloTela } from '@/ui/base';
-import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { avisar } from '@/ui/dialogo';
 import { listarServicos, type ServicoDespachante } from '@/despachante/api';
 
@@ -44,7 +43,7 @@ export default function Despachante() {
   };
 
   return (
-    <Tela sobBarra acao={<AcoesCabecalho />}>
+    <Tela sobBarra semCabecalho>
       <TituloTela
         titulo="Serviços"
         sub="Deixe a burocracia com a gente. Você contrata, paga pelo app e acompanha por aqui."

@@ -1,10 +1,10 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -19,7 +19,9 @@ import { KeyboardAvoidingView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { espaco, MONO, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
+import { useFocusEffect } from 'expo-router';
 import { useFolgaBarra } from './BarraAbas';
+import { aoRolarAbas, resetarAbas, scrollYAbas } from './barraAbasScroll';
 import { Cabecalho, useFolgaCabecalho } from './Cabecalho';
 
 /**
@@ -42,6 +44,9 @@ export function Tela({
   semCabecalho,
   teclado,
   aoAtualizar,
+  aoSalvar,
+  salvarRotulo = 'Salvar',
+  salvarCarregando,
 }: {
   children: React.ReactNode;
   rolavel?: boolean;
@@ -52,13 +57,17 @@ export function Tela({
   voltar?: boolean;
   /** Canto direito do cabeçalho. */
   acao?: React.ReactNode;
-  /** Subtítulo discreto sob a marca. */
+  /** Título da tela no cabeçalho (vira o texto principal nas telas de formulário). */
   tituloCabecalho?: string;
   semCabecalho?: boolean;
   /** Formulários: afasta o conteúdo do teclado. */
   teclado?: boolean;
   /** Habilita "puxar para atualizar" na tela rolável. */
   aoAtualizar?: () => Promise<void> | void;
+  /** Formulários: salvar pelo TOPO (além do rodapé). Vira um botão no cabeçalho. */
+  aoSalvar?: () => void;
+  salvarRotulo?: string;
+  salvarCarregando?: boolean;
 }) {
   const c = useCores();
   const e = useEstilos(folha);
@@ -66,6 +75,14 @@ export function Tela({
   const folgaCabecalho = useFolgaCabecalho();
   const insets = useSafeAreaInsets();
   const [atualizando, setAtualizando] = React.useState(false);
+
+  // Ao focar uma tela de aba, devolve cabeçalho e barra ao tamanho cheio — para
+  // não herdar o estado "oculto" de uma rolagem numa tela anterior.
+  useFocusEffect(
+    React.useCallback(() => {
+      if (sobBarra) resetarAbas();
+    }, [sobBarra])
+  );
 
   // Coluna de conteúdo: centrada e com teto nas telas largas; respeita o trilho
   // lateral do Duo aberto (insets.left/right; 0 no retrato de iPhone).
@@ -77,7 +94,10 @@ export function Tela({
     paddingRight: espaco.lg + insets.right,
   };
 
-  const topo = semCabecalho ? espaco.lg : folgaCabecalho;
+  // `semCabecalho`: sem o cabeçalho flutuante da marca — o próprio título da
+  // tela (TituloTela) faz as vezes de header. Ainda reservamos a área segura do
+  // topo para o título não ficar sob o entalhe/relógio.
+  const topo = semCabecalho ? insets.top + espaco.lg : folgaCabecalho;
   const rodape = sobBarra ? folgaBarra : 48;
 
   const puxarParaAtualizar = React.useCallback(async () => {
@@ -90,14 +110,29 @@ export function Tela({
     }
   }, [aoAtualizar]);
 
+  // Telas de aba: o scroll dirige (1) o encolher/voltar da barra (direção, via
+  // aoRolarAbas) e (2) o cabeçalho preto, que acompanha o scroll proporcional
+  // (scrollYAbas, nativo). Memoizado para não recriar o Animated.event.
+  const aoRolar = React.useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollYAbas } } }], {
+        useNativeDriver: true,
+        listener: (ev: { nativeEvent: { contentOffset: { y: number } } }) =>
+          aoRolarAbas(ev.nativeEvent.contentOffset.y),
+      }),
+    []
+  );
+
   const conteudo = rolavel ? (
-    <ScrollView
+    <Animated.ScrollView
       contentContainerStyle={[
         { ...colunaConteudo, paddingTop: topo, paddingBottom: rodape },
         estilo,
       ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
+      onScroll={sobBarra ? aoRolar : undefined}
+      scrollEventThrottle={16}
       // Garante o gesto de "puxar para atualizar" mesmo com conteúdo curto.
       alwaysBounceVertical={!!aoAtualizar}
       refreshControl={
@@ -107,19 +142,19 @@ export function Tela({
             onRefresh={puxarParaAtualizar}
             tintColor={c.primario}
             // Puxa a partir do topo do conteúdo, abaixo do cabeçalho flutuante.
-            progressViewOffset={semCabecalho ? 0 : folgaCabecalho}
+            progressViewOffset={semCabecalho ? insets.top : folgaCabecalho}
           />
         ) : undefined
       }
       // Cabeçalho e barra flutuam sobre a lista; sem estes recuos o indicador
       // de rolagem corre por baixo deles.
       scrollIndicatorInsets={{
-        top: semCabecalho ? 0 : folgaCabecalho - espaco.md,
+        top: semCabecalho ? insets.top : folgaCabecalho - espaco.md,
         bottom: sobBarra ? folgaBarra - 24 : 0,
       }}
     >
       {children}
-    </ScrollView>
+    </Animated.ScrollView>
   ) : (
     <View style={[{ flex: 1, paddingTop: topo }, estilo]}>{children}</View>
   );
@@ -137,11 +172,25 @@ export function Tela({
     conteudo
   );
 
+  // Salvar pelo topo: um botão compacto no canto do cabeçalho. Se a tela já
+  // passou uma `acao`, o salvar tem prioridade (forms não usam as duas).
+  const acaoCabecalho = aoSalvar ? (
+    <Botao
+      titulo={salvarRotulo}
+      aoTocar={aoSalvar}
+      carregando={salvarCarregando}
+      compacto
+      estilo={e.salvarTopo}
+    />
+  ) : (
+    acao
+  );
+
   return (
     <View style={e.tela}>
       {corpo}
       {semCabecalho ? null : (
-        <Cabecalho voltar={voltar} acao={acao} titulo={tituloCabecalho} />
+        <Cabecalho voltar={voltar} acao={acaoCabecalho} titulo={tituloCabecalho} />
       )}
     </View>
   );
@@ -476,11 +525,14 @@ const folha = (c: Paleta) =>
       justifyContent: 'center',
       gap: espaco.sm,
       paddingVertical: 14,
-      paddingHorizontal: espaco.lg,
-      borderRadius: raio.sm,
+      paddingHorizontal: espaco.xl,
+      // Padrão novo: botões arredondados (pill). Vale pra todo o app.
+      borderRadius: raio.pill,
       borderWidth: 1,
     },
     botaoCompacto: { paddingVertical: 9, paddingHorizontal: espaco.md },
+    // Salvar no cabeçalho: compacto o bastante para caber na barra.
+    salvarTopo: { paddingVertical: 7, paddingHorizontal: espaco.lg },
     textoBotao: { fontSize: 15, fontWeight: '600', letterSpacing: 0.1 },
 
     etiqueta: {

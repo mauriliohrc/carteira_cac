@@ -1,13 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { useApp } from '@/estado/AppContext';
 import { Botao, Secao, Tela, TituloTela, Vazio } from '@/ui/base';
-import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { CartaoDocumento } from '@/ui/cartoes';
 import { AnalisandoDocumento } from '@/ui/AnalisandoDocumento';
 import { useNovoDocumento } from '@/ui/useNovoDocumento';
@@ -65,6 +64,18 @@ export default function Pessoais() {
   const { iniciar, analisando } = useNovoDocumento();
   const faltando = ORDEM.filter((t) => !SEM_SUGESTAO.includes(t) && !porTipo.has(t));
   const novo = (tipo?: TipoDocumento) => void iniciar({ escopo: 'PESSOAL', tipo });
+
+  // Deep-link "Cadastrar documento" (push): abre direto o seletor de arquivo.
+  // Dispara uma vez e limpa o param para não repetir ao voltar à aba.
+  const { novo: paramNovo } = useLocalSearchParams<{ novo?: string }>();
+  const disparouNovo = useRef(false);
+  useEffect(() => {
+    if (paramNovo === '1' && !disparouNovo.current) {
+      disparouNovo.current = true;
+      router.setParams({ novo: undefined });
+      novo();
+    }
+  }, [paramNovo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const usarDuas = duasColunas && documentosPessoais.length > 0;
   const selId = usarDuas
@@ -145,8 +156,8 @@ export default function Pessoais() {
     return (
       <Tela
         sobBarra
+        semCabecalho
         rolavel={false}
-        acao={<AcoesCabecalho />}
         estilo={{ paddingLeft: insets.left, paddingRight: insets.right }}
       >
         <View style={{ paddingHorizontal: espaco.lg }}>{cabecalho}</View>
@@ -172,7 +183,7 @@ export default function Pessoais() {
   }
 
   return (
-    <Tela sobBarra acao={<AcoesCabecalho />}>
+    <Tela sobBarra semCabecalho>
       {cabecalho}
       {listaDocs}
       <AnalisandoDocumento visivel={analisando} />

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Vidro } from './Vidro';
+import { Botao } from './base';
 import { registrarApresentador, type PedidoDialogo } from './dialogo';
 
 /**
@@ -71,7 +72,56 @@ function Folha({
 
   if (!pedido) return null;
 
-  const { titulo, mensagem, opcoes, cancelavel = true, rotuloCancelar = 'Cancelar' } = pedido;
+  const {
+    titulo,
+    mensagem,
+    opcoes,
+    cancelavel = true,
+    rotuloCancelar = 'Cancelar',
+    apresentacao = 'folha',
+  } = pedido;
+
+  // Alerta centralizado (confirmar/avisar): cartão com título, mensagem e
+  // botões em pílula — Cancelar + a ação (vermelha quando destrutiva).
+  if (apresentacao === 'alerta') {
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={() => aoFechar(null)}>
+        <Pressable
+          style={d.fundo}
+          onPress={cancelavel ? () => aoFechar(null) : undefined}
+          accessibilityRole="button"
+          accessibilityLabel="Fechar"
+        />
+        <View style={d.centro} pointerEvents="box-none">
+          <View style={d.alerta}>
+            <Text style={d.alertaTitulo}>{titulo}</Text>
+            {mensagem ? <Text style={d.alertaMensagem}>{mensagem}</Text> : null}
+            <View style={d.alertaBotoes}>
+              {cancelavel ? (
+                <Botao
+                  titulo={rotuloCancelar}
+                  variante="fantasma"
+                  compacto
+                  aoTocar={() => aoFechar(null)}
+                  estilo={{ flex: 1 }}
+                />
+              ) : null}
+              {opcoes.map((op, i) => (
+                <Botao
+                  key={`${op.rotulo}-${i}`}
+                  titulo={op.rotulo}
+                  variante={op.destrutivo ? 'perigo' : 'primario'}
+                  compacto
+                  aoTocar={() => aoFechar(i)}
+                  estilo={{ flex: 1 }}
+                />
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => aoFechar(null)}>
@@ -137,6 +187,35 @@ const folha = (c: Paleta) =>
       bottom: 0,
       backgroundColor: c.nome === 'claro' ? 'rgba(20,22,15,0.28)' : 'rgba(0,0,0,0.55)',
     },
+    // Alerta centralizado (confirmar/avisar).
+    centro: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: espaco.xl,
+    },
+    alerta: {
+      width: '100%',
+      maxWidth: 360,
+      backgroundColor: c.superficie,
+      borderRadius: raio.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borda,
+      paddingVertical: espaco.xl,
+      paddingHorizontal: espaco.lg,
+    },
+    alertaTitulo: { ...tipo.titulo, color: c.texto, textAlign: 'center' },
+    alertaMensagem: {
+      ...tipo.corpoPequeno,
+      color: c.textoMedio,
+      textAlign: 'center',
+      marginTop: espaco.sm,
+    },
+    alertaBotoes: { flexDirection: 'row', gap: espaco.sm, marginTop: espaco.xl },
     ancora: {
       position: 'absolute',
       left: 0,

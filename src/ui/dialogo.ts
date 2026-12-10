@@ -26,6 +26,11 @@ export interface PedidoDialogo {
   opcoes: OpcaoDialogo[];
   cancelavel?: boolean;
   rotuloCancelar?: string;
+  /**
+   * 'alerta' = cartão centralizado com botões (confirmar/avisar — binário).
+   * 'folha' = folha de ações no rodapé (escolher — menu com várias opções).
+   */
+  apresentacao?: 'alerta' | 'folha';
 }
 
 type Apresentador = (pedido: PedidoDialogo) => Promise<number | null>;
@@ -52,6 +57,7 @@ export async function avisar(titulo: string, mensagem?: string): Promise<void> {
     mensagem,
     opcoes: [{ rotulo: 'Entendi' }],
     cancelavel: false,
+    apresentacao: 'alerta',
   });
 }
 
@@ -90,13 +96,8 @@ export async function confirmar(opcoes: {
     titulo,
     mensagem,
     rotuloCancelar,
-    opcoes: [
-      {
-        rotulo: rotuloConfirmar,
-        destrutivo,
-        icone: destrutivo ? 'trash-outline' : 'checkmark-circle-outline',
-      },
-    ],
+    apresentacao: 'alerta',
+    opcoes: [{ rotulo: rotuloConfirmar, destrutivo }],
   });
   return escolhida === 0;
 }

@@ -3,6 +3,8 @@ import { Linking, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 import { useCores, type Paleta } from '@/tema';
+import { dadosDeLinkNoticia } from '@/notificacoes/rotas';
+import { abrirDestino } from '@/notificacoes/abrir';
 
 /** Converte texto puro (notícias antigas, sem HTML) em parágrafos. */
 function normalizar(conteudo: string): string {
@@ -82,11 +84,19 @@ export function CorpoHtml({ html }: { html: string }) {
         const h = Number(e.nativeEvent.data);
         if (h > 0) setAltura(h);
       }}
-      // Toque em link abre no navegador; iframes do YouTube carregam normalmente.
+      // Toque em link: se for um deep-link do app (carteiracac.com/ir/<alvo>),
+      // navega por dentro; senão abre no navegador. iframes do YouTube carregam.
       onShouldStartLoadWithRequest={(req) => {
-        if (req.navigationType === 'click' && /^https?:/i.test(req.url)) {
-          void Linking.openURL(req.url);
-          return false;
+        if (req.navigationType === 'click') {
+          const dados = dadosDeLinkNoticia(req.url);
+          if (dados) {
+            abrirDestino(dados);
+            return false;
+          }
+          if (/^https?:/i.test(req.url)) {
+            void Linking.openURL(req.url);
+            return false;
+          }
         }
         return true;
       }}

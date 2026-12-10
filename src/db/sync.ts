@@ -18,7 +18,7 @@ export interface RegistroSync {
 // 'favoritos' usa o mesmo maquinário genérico (PK `id` = id da arma). Apps
 // antigos não o conhecem: ignoram o tipo no pull (TABELAS_VALIDAS) e nunca o
 // enviam — por isso é seguro sincronizá-lo sem quebrar versões anteriores.
-const TABELAS_SIMPLES = ['locais_tiro', 'armas', 'documentos', 'arquivos', 'fotos', 'favoritos', 'ambitos_competicao'] as const;
+const TABELAS_SIMPLES = ['locais_tiro', 'armas', 'documentos', 'arquivos', 'fotos', 'favoritos', 'ambitos_competicao', 'perfil'] as const;
 // 'processos' e 'filiacoes' são só de leitura no app (criados/tocados pelo
 // servidor): entram em VALIDAS (aplicam no pull) mas NÃO em SIMPLES (o app nunca
 // faz push disso).

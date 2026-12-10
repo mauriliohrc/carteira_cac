@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,7 +10,6 @@ import { Sobreposicao, Tela, TituloTela } from '@/ui/base';
 import { escolher } from '@/ui/dialogo';
 import { escolherDocumento } from '@/arquivos/cofre';
 import { extrairCamposDoArquivo } from '@/integracoes/extracao';
-import { AcoesCabecalho } from '@/ui/AcoesCabecalho';
 import { ConteudoAcervo } from '@/ui/ConteudoAcervo';
 import { ConteudoHabitualidade } from '@/ui/ConteudoHabitualidade';
 import { DuasColunas } from '@/ui/layout/DuasColunas';
@@ -36,7 +35,7 @@ export default function TelaAcervo() {
   const s = useEstilos(folha);
   const { armas, premium, progressoHabitualidade, gerenciarHabitualidade, sincronizarAgora } =
     useApp();
-  const { aba: abaPedida } = useLocalSearchParams<{ aba?: string }>();
+  const { aba: abaPedida, novo: paramNovo } = useLocalSearchParams<{ aba?: string; novo?: string }>();
 
   const [aba, setAba] = useState<Aba>(abaPedida === 'habitualidade' ? 'HABITUALIDADE' : 'ARMAS');
 
@@ -86,6 +85,19 @@ export default function TelaAcervo() {
       },
     });
   };
+
+  // Deep-link "Cadastrar arma" (push): abre direto o fluxo "CRAF primeiro"
+  // (seletor de arquivo). Respeita o limite do plano. Dispara uma vez e limpa
+  // o param para não repetir ao voltar à aba.
+  const disparouNovo = useRef(false);
+  useEffect(() => {
+    if (paramNovo === '1' && !disparouNovo.current) {
+      disparouNovo.current = true;
+      router.setParams({ novo: undefined });
+      if (podeAdicionar) void cadastrarComCraf();
+      else setPaywall(true);
+    }
+  }, [paramNovo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const adicionar = () => {
     if (ehHabitualidade) {
@@ -147,13 +159,12 @@ export default function TelaAcervo() {
           onPress={adicionar}
           accessibilityRole="button"
           accessibilityLabel={ehHabitualidade ? 'Registrar habitualidade' : 'Cadastrar arma'}
-          style={({ pressed }) => [s.botaoMais, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [s.botaoAcao, pressed && { opacity: 0.75 }]}
         >
-          <Ionicons
-            name={!ehHabitualidade && !podeAdicionar ? 'lock-closed' : 'add'}
-            size={21}
-            color={c.sobrePrimario}
-          />
+          {!ehHabitualidade && !podeAdicionar ? (
+            <Ionicons name="lock-closed" size={14} color={c.sobrePrimario} />
+          ) : null}
+          <Text style={s.botaoAcaoTexto}>{ehHabitualidade ? 'Registrar' : 'Adicionar'}</Text>
         </Pressable>
       </View>
 
@@ -183,8 +194,8 @@ export default function TelaAcervo() {
     return (
       <Tela
         sobBarra
+        semCabecalho
         rolavel={false}
-        acao={<AcoesCabecalho />}
         estilo={{ paddingLeft: insets.left, paddingRight: insets.right }}
       >
         <View style={{ paddingHorizontal: espaco.lg }}>{cabecalho}</View>
@@ -216,7 +227,7 @@ export default function TelaAcervo() {
   }
 
   return (
-    <Tela sobBarra aoAtualizar={sincronizarAgora} acao={<AcoesCabecalho />}>
+    <Tela sobBarra semCabecalho aoAtualizar={sincronizarAgora}>
       {cabecalho}
       {ehHabitualidade ? (
         <ConteudoHabitualidade aoRegistrar={() => router.push('/habitualidade/editar')} />
@@ -257,7 +268,7 @@ function Segmento({
         pressed ? { opacity: 0.7 } : null,
       ]}
     >
-      <Ionicons name={nome} size={15} color={ativo ? c.primario : c.textoFraco} />
+      <Ionicons name={nome} size={15} color={ativo ? c.texto : c.textoFraco} />
       <Text style={[s.segmentoTexto, ativo ? s.segmentoTextoAtivo : null]} numberOfLines={1}>
         {rotulo}
       </Text>
@@ -273,23 +284,29 @@ function Segmento({
 const folha = (c: Paleta) =>
   StyleSheet.create({
     topo: { flexDirection: 'row', alignItems: 'center', gap: espaco.md },
-    botaoMais: {
-      width: 42,
-      height: 42,
-      borderRadius: raio.sm,
-      backgroundColor: c.primario,
+    // Botão-ação do cabeçalho: pill com texto explícito ("Adicionar"/"Registrar").
+    botaoAcao: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
+      gap: 6,
+      height: 42,
+      paddingHorizontal: espaco.lg,
+      borderRadius: raio.pill,
+      backgroundColor: c.primario,
+    },
+    botaoAcaoTexto: {
+      fontSize: 14.5,
+      fontWeight: '700',
+      letterSpacing: 0.2,
+      color: c.sobrePrimario,
     },
 
     seletor: {
       flexDirection: 'row',
-      gap: 6,
+      gap: 4,
       marginTop: espaco.lg,
       padding: 4,
-      borderRadius: raio.sm + 4,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.borda,
+      borderRadius: raio.pill,
       backgroundColor: c.nome === 'claro' ? c.superficieAlta : c.superficie,
     },
     segmento: {
@@ -299,13 +316,23 @@ const folha = (c: Paleta) =>
       justifyContent: 'center',
       gap: 6,
       paddingVertical: 9,
-      borderRadius: raio.sm,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'transparent',
+      borderRadius: raio.pill,
     },
-    segmentoAtivo: { borderColor: `${c.primario}55`, backgroundColor: c.primarioFraco },
+    // Ativo NEUTRO (sem verde): uma cápsula elevada, como o seletor do iOS.
+    segmentoAtivo: {
+      backgroundColor: c.nome === 'claro' ? '#FFFFFF' : c.superficieAlta,
+      ...Platform.select({
+        ios: {
+          shadowColor: '#000',
+          shadowOpacity: c.nome === 'claro' ? 0.1 : 0.3,
+          shadowRadius: 5,
+          shadowOffset: { width: 0, height: 2 },
+        },
+        default: { elevation: 2 },
+      }),
+    },
     segmentoTexto: { fontSize: 13, fontWeight: '600', color: c.textoFraco, flexShrink: 1 },
-    segmentoTextoAtivo: { color: c.primario },
+    segmentoTextoAtivo: { color: c.texto },
     badge: {
       minWidth: 17,
       height: 17,

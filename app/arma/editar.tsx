@@ -169,7 +169,13 @@ export default function EditorArma() {
   };
 
   return (
-    <Tela teclado voltar tituloCabecalho={editando ? 'Editar arma' : 'Nova arma'}>
+    <Tela
+      teclado
+      voltar
+      tituloCabecalho={editando ? 'Editar arma' : 'Nova arma'}
+      aoSalvar={salvar}
+      salvarCarregando={salvando}
+    >
         {params.campos ? (
           <View style={s.avisoIa}>
             <Text style={s.avisoIaTxt}>

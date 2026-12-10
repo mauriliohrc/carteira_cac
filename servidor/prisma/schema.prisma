@@ -134,6 +134,7 @@ model EntidadeTiro {
   vinculosApp VinculoEntidade[]
   noticias    Noticia[]
   competicoes Competicao[]
+  provas      ProvaEntidade[]
 
   @@map("entidades_tiro")
 }
@@ -227,6 +228,185 @@ model ResultadoCompeticao {
   @@map("resultados_competicao")
 }
 
+// ============================================================================
+// PROVAS DA LIGA
+// Competição de âmbito nacional criada pela LIGA no backoffice. Diferente da
+// `Competicao` (que é da entidade e alimentada pela Shooting House), a prova tem
+// inscrição paga (Asaas), arma + CRAF vinculados, execução filmada (YouTube),
+// foto do alvo + contagem por IA (Gemini) e MODERAÇÃO antes de entrar no ranking.
+// Reaproveita `ranquear()` (dominio/ranking.ts). Dados servidos por rotas
+// dedicadas /api/v1/app/provas/* (não pelo sync genérico) — app antigo não vê.
+// ============================================================================
+
+/// Uma prova da liga. `abrangencia`: NACIONAL (todo filiado ativo) ou ESPECIFICA
+/// (filiado ativo E vinculado a uma das entidades em `entidades`). Agrupa
+/// modalidades; só aparece no app enquanto `ativo` e dentro do prazo.
+model ProvaLiga {
+  id                  String   @id @default(cuid())
+  nome                String
+  descricao           String?  @db.Text
+  /// Foto/banner (URL). Exibido no app.
+  bannerUrl           String?  @db.Text
+  /// Regulamento completo (texto livre).
+  regras              String?  @db.LongText
+  /// NACIONAL | ESPECIFICA (validado por Zod).
+  abrangencia         String   @default("NACIONAL")
+  /// Valor do PACOTE (todas as modalidades) em centavos. Null = sem pacote
+  /// (o usuário paga modalidade a modalidade).
+  valorPacoteCentavos Int?
+  dataInicio          DateTime
+  dataFim             DateTime
+  ativo               Boolean  @default(true)
+  criadoEm            DateTime @default(now())
+  atualizadoEm        DateTime @updatedAt
+
+  entidades   ProvaEntidade[]
+  modalidades ModalidadeProva[]
+  inscricoes  InscricaoProva[]
+
+  @@index([ativo, dataFim])
+  @@map("provas_liga")
+}
+
+/// Entidade elegível numa prova ESPECIFICA (N:N). Vazio numa prova NACIONAL.
+model ProvaEntidade {
+  id         String   @id @default(cuid())
+  provaId    String
+  entidadeId String
+  criadoEm   DateTime @default(now())
+
+  prova    ProvaLiga    @relation(fields: [provaId], references: [id], onDelete: Cascade)
+  entidade EntidadeTiro @relation(fields: [entidadeId], references: [id], onDelete: Cascade)
+
+  @@unique([provaId, entidadeId])
+  @@index([entidadeId])
+  @@map("provas_entidades")
+}
+
+/// Modalidade de uma prova. Tem o próprio ranking (`ordenamento` MAIOR|MENOR),
+/// exige uma categoria de armamento e opcionalmente restringe calibre, e define
+/// o valor da inscrição.
+model ModalidadeProva {
+  id                         String    @id @default(cuid())
+  provaId                    String
+  nome                       String
+  descricao                  String?   @db.Text
+  regras                     String?   @db.LongText
+  /// MAIOR | MENOR (validado por Zod). Sentido do ranking.
+  ordenamento                String    @default("MAIOR")
+  /// PISTOLA | REVOLVER | CARABINA | FUZIL | ESPINGARDA. Casa com `especie` da arma.
+  categoriaArmamento         String
+  /// JSON array de calibres aceitos (ex.: ["\.22 LR","\.38 SPL"]). Null = qualquer.
+  calibresPermitidos         String?   @db.Text
+  /// Valor da inscrição em centavos. 0 = gratuita.
+  valorCentavos              Int       @default(0)
+  /// Se o usuário pode se inscrever mais de uma vez na mesma modalidade.
+  permiteMultiplasInscricoes Boolean   @default(false)
+  dataInicio                 DateTime?
+  dataFim                    DateTime?
+  criadoEm                   DateTime  @default(now())
+  atualizadoEm               DateTime  @updatedAt
+
+  prova      ProvaLiga        @relation(fields: [provaId], references: [id], onDelete: Cascade)
+  inscricoes InscricaoProva[]
+
+  @@index([provaId])
+  @@map("modalidades_prova")
+}
+
+/// Inscrição de um usuário numa modalidade. Server-owned. Guarda o SNAPSHOT da
+/// arma e do CRAF no momento da inscrição (auditoria). Uma inscrição concede uma
+/// execução; repetir (quando permitido) é uma nova inscrição.
+model InscricaoProva {
+  id              String    @id @default(cuid())
+  provaId         String
+  modalidadeId    String
+  usuarioId       String
+  /// Id LOCAL da arma no app (referência; a arma vive no acervo do usuário).
+  armaId          String
+  /// Snapshot para auditoria (a arma pode mudar/ser removida depois).
+  armaEspecie     String?
+  armaCalibre     String?
+  armaNumeroSerie String?
+  /// Nº do CRAF (registro) no momento da inscrição.
+  crafNumero      String?
+  /// PENDENTE_PAGAMENTO | PAGA | CANCELADA (validado por Zod).
+  status          String    @default("PENDENTE_PAGAMENTO")
+  /// Valor cobrado em centavos (0 = gratuita).
+  valorCentavos   Int       @default(0)
+  /// Id do pagamento no Asaas (null quando gratuita). Casa com o webhook.
+  asaasPaymentId  String?   @unique
+  invoiceUrl      String?   @db.Text
+  pagoEm          DateTime?
+  criadoEm        DateTime  @default(now())
+  atualizadoEm    DateTime  @updatedAt
+
+  prova      ProvaLiga       @relation(fields: [provaId], references: [id], onDelete: Cascade)
+  modalidade ModalidadeProva @relation(fields: [modalidadeId], references: [id], onDelete: Cascade)
+  usuario    UsuarioApp      @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  craf       CrafInscricao?
+  execucao   ExecucaoProva?
+
+  @@index([provaId])
+  @@index([modalidadeId])
+  @@index([usuarioId])
+  @@map("inscricoes_prova")
+}
+
+/// CÓPIA IMUTÁVEL do arquivo do CRAF no momento da inscrição. Fica no nosso
+/// backend e NÃO depende do documento do usuário — se ele apagar o CRAF do app
+/// depois da prova, esta cópia continua disponível no backoffice para auditoria.
+model CrafInscricao {
+  id          String   @id @default(cuid())
+  inscricaoId String   @unique
+  mime        String
+  tamanho     Int
+  dados       Bytes
+  numero      String?
+  criadoEm    DateTime @default(now())
+
+  inscricao InscricaoProva @relation(fields: [inscricaoId], references: [id], onDelete: Cascade)
+
+  @@map("crafs_inscricao")
+}
+
+/// Execução (a prova de fato): vídeo no YouTube + foto do alvo + contagem do
+/// Gemini (sugestão) + moderação. Vira resultado no ranking só quando ACEITA.
+/// Uma por inscrição.
+model ExecucaoProva {
+  id                     String    @id @default(cuid())
+  inscricaoId            String    @unique
+  /// Código único de auditoria (título do vídeo no YouTube; NÃO expõe o usuário).
+  identificadorAuditoria String    @unique
+  /// Quando a prova foi feita no device (pode ter sido offline).
+  realizadaEm            DateTime?
+  youtubeVideoId         String?
+  youtubeUrl             String?   @db.Text
+  /// PENDENTE | ENVIANDO | CONCLUIDO | ERRO (upload do vídeo).
+  statusUpload           String    @default("PENDENTE")
+  /// Upload (foto do alvo) servido em GET /uploads/:id.
+  alvoUploadId           String?
+  /// JSON com a análise do Gemini (disparos, região, pontuação sugerida).
+  geminiContagem         String?   @db.LongText
+  geminiPontuacao        Float?
+  /// PENDENTE | ACEITO | REJEITADO (validado por Zod).
+  statusModeracao        String    @default("PENDENTE")
+  /// Pontuação final confirmada pelo moderador (entra no ranking).
+  pontuacaoFinal         Float?
+  /// Justificativa do moderador (obrigatória ao aceitar OU rejeitar).
+  justificativa          String?   @db.Text
+  /// Id do UsuarioAdmin que moderou (sem FK, auditoria leve).
+  moderadorId            String?
+  moderadoEm             DateTime?
+  criadoEm               DateTime  @default(now())
+  atualizadoEm           DateTime  @updatedAt
+
+  inscricao InscricaoProva @relation(fields: [inscricaoId], references: [id], onDelete: Cascade)
+
+  @@index([statusModeracao])
+  @@map("execucoes_prova")
+}
+
 /// Usuário FINAL do aplicativo (o CAC). Conta opcional: o app funciona 100%
 /// offline sem ela. Não se confunde com UsuarioAdmin nem UsuarioEntidade.
 /// Futuramente poderá ser vinculado a uma ou mais entidades.
@@ -280,6 +460,7 @@ model UsuarioApp {
   vinculos        VinculoEntidade[]
   usosCupom       UsoCupom[]
   resultadosComp  ResultadoCompeticao[]
+  inscricoesProva InscricaoProva[]
   logsNotificacao LogNotificacao[]
   logsEmail       LogEmail[]
   conversasWhats  ConversaWhats[]
@@ -291,12 +472,12 @@ model UsuarioApp {
   // Marketplace
   lojas              Loja[]
   anuncios           Anuncio[]
-  conversasComprador Conversa[]        @relation("conversaComprador")
-  conversasVendedor  Conversa[]        @relation("conversaVendedor")
+  conversasComprador Conversa[]            @relation("conversaComprador")
+  conversasVendedor  Conversa[]            @relation("conversaVendedor")
   mensagensMarket    Mensagem[]
   denunciasMarket    Denuncia[]
-  bloqueiosFeitos    BloqueioUsuario[] @relation("bloqueioDono")
-  bloqueiosRecebidos BloqueioUsuario[] @relation("bloqueioAlvo")
+  bloqueiosFeitos    BloqueioUsuario[]     @relation("bloqueioDono")
+  bloqueiosRecebidos BloqueioUsuario[]     @relation("bloqueioAlvo")
   destaquesCompra    DestaqueCompra[]
   assinaturas        AssinaturaApp[]
   eventos            EventoUsuario[]
@@ -805,7 +986,7 @@ model LeadColuna {
 /// filiação ou usuário, no caso de Premium), e o par (usuário, origem,
 /// referência) é único para não duplicar nem ressuscitar um lead já movido.
 model Lead {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   usuarioId     String
   /// PROCESSO | LIGA | PREMIUM
   origem        String
@@ -816,14 +997,14 @@ model Lead {
   titulo        String
   /// Valor da oportunidade, quando conhecido (centavos).
   valorCentavos Int?
-  observacao    String?  @db.Text
-  ordem         Int      @default(0)
+  observacao    String?   @db.Text
+  ordem         Int       @default(0)
   /// Data do sinal que originou o lead (para o filtro por período).
-  sinalEm       DateTime @default(now())
+  sinalEm       DateTime  @default(now())
   /// Quando o operador moveu o lead pela última vez (null = nunca movido).
   movidoEm      DateTime?
-  criadoEm      DateTime @default(now())
-  atualizadoEm  DateTime @updatedAt
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @updatedAt
 
   usuario UsuarioApp @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   coluna  LeadColuna @relation(fields: [colunaId], references: [id], onDelete: Cascade)
@@ -1135,21 +1316,21 @@ model TokenEmail {
 /// Guarda o código em texto claro de propósito: é o que o suporte lê para
 /// informar ao usuário quando o e-mail não chega. Acesso só pelo backoffice.
 model LogEmail {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   usuarioId String?
   /// VERIFICACAO | RESET
   tipo      String
   /// E-mail de destino.
   destino   String
-  assunto   String?  @db.Text
+  assunto   String?   @db.Text
   /// Código de 6 dígitos enviado (texto claro — para o suporte).
   codigo    String?
   /// Até quando o código é válido (quando aplicável).
   expiraEm  DateTime?
   /// OK | FALHOU | PULADO
   status    String
-  erro      String?  @db.Text
-  criadoEm  DateTime @default(now())
+  erro      String?   @db.Text
+  criadoEm  DateTime  @default(now())
 
   usuario UsuarioApp? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
 
@@ -1287,36 +1468,36 @@ model ConversaWhats {
 /// Mensagem de uma conversa de WhatsApp (entrada ou saída). A mídia recebida é
 /// guardada em base64 (LONGBLOB) no próprio banco e servida por endpoint admin.
 model MensagemWhats {
-  id         String   @id @default(cuid())
-  conversaId String
+  id                String   @id @default(cuid())
+  conversaId        String
   /// Id da mensagem no WhatsApp (key.id), para dedupe do eco e receipts.
-  waId       String?
+  waId              String?
   /// ENTRADA | SAIDA
-  direcao    String
+  direcao           String
   /// TEXTO | IMAGEM | AUDIO | VIDEO | DOCUMENTO | STICKER | OUTRO
-  tipo       String
-  texto      String?  @db.Text
+  tipo              String
+  texto             String?  @db.Text
   /// Bytes da mídia (quando houver). Nulo para texto.
-  midiaDados Bytes?
-  midiaMime  String?
-  midiaNome  String?
+  midiaDados        Bytes?
+  midiaMime         String?
+  midiaNome         String?
   /// Para saída: ENVIADA | FALHOU. Nulo na entrada.
-  status     String?
+  status            String?
   /// pushName do remetente (entrada), quando disponível.
-  remetente  String?
+  remetente         String?
   /// Apagada pelo remetente (revoke). Mantemos a linha e só sinalizamos.
-  apagada    Boolean  @default(false)
+  apagada           Boolean  @default(false)
   /// Editada pelo remetente (o texto acima já é a última versão).
-  editada    Boolean  @default(false)
+  editada           Boolean  @default(false)
   /// Mensagem encaminhada (forwardingScore/isForwarded).
-  encaminhada Boolean @default(false)
+  encaminhada       Boolean  @default(false)
   /// Resposta (quoted): snapshot da mensagem citada, para exibir a referência.
-  respostaId       String? /// waId (stanzaId) da mensagem citada
-  respostaTexto    String? @db.Text
+  respostaId        String? /// waId (stanzaId) da mensagem citada
+  respostaTexto     String?  @db.Text
   respostaRemetente String?
   /// Horário da mensagem (do WhatsApp).
-  timestamp  DateTime
-  criadoEm   DateTime @default(now())
+  timestamp         DateTime
+  criadoEm          DateTime @default(now())
 
   conversa ConversaWhats @relation(fields: [conversaId], references: [id], onDelete: Cascade)
 

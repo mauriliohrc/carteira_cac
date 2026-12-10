@@ -231,6 +231,15 @@ export interface PerfilUsuarioApp {
   filiacao: (FiliacaoAdmin & { docArquivoId: string | null }) | null;
   /** Processos de despachante contratados pelo usuário. */
   processos?: ProcessoUsuarioResumo[];
+  /**
+   * Perfil de habitualidade (ano de início da contagem). Null quando o usuário
+   * nunca ajustou — nesse caso o início é automático (ano do CR, piso 2022).
+   * `inicio_habitualidade_manual` = 1 quando foi fixado (pelo usuário ou aqui).
+   */
+  perfil: {
+    ano_inicio_habitualidade: number | null;
+    inicio_habitualidade_manual: number;
+  } | null;
 }
 
 export interface ProcessoUsuarioResumo {
@@ -377,7 +386,15 @@ export interface PublicoPush {
   inativosDias?: number;
   /** Só aparelhos com versão do app menor que esta (desatualizados). */
   versaoMenorQue?: string;
+  /** Plano premium (AND). Ausente = qualquer. */
+  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO';
+  /** Filiação à liga (AND). Ausente = qualquer. */
+  filiado?: 'SIM' | 'NAO';
+  /** Tem arma em QUALQUER destes acervos (OR entre eles; AND com o resto). */
+  acervos?: AcervoPush[];
 }
+
+export type AcervoPush = 'ATIRADOR' | 'CACA' | 'COLECAO' | 'DEFESA_PESSOAL';
 
 /** Distribuição de versões do app (cards no envio de push). */
 export interface AppVersoes {

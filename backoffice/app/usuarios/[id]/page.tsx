@@ -518,6 +518,7 @@ function Perfil({ id }: { id: string }) {
 
       {aba === 'habitualidades' && (
         <>
+      <SecaoInicioHabitualidade usuarioId={id} perfil={perfil.perfil} aoMudar={carregar} />
       {/* --------------------------- Habitualidades --------------------------- */}
       <div className="cabeca-secao" style={{ marginTop: 0 }}>
         <h2 style={{ margin: 0 }}>Habitualidades ({perfil.habitualidades.length})</h2>
@@ -579,6 +580,80 @@ function Perfil({ id }: { id: string }) {
 
       <ZonaPerigo id={id} nome={u.nome} />
     </>
+  );
+}
+
+const ANO_INICIO_MINIMO = 2022;
+
+/**
+ * Ajuste do "ano de início das habitualidades" pelo backoffice. Grava o mesmo
+ * registro 'perfil' que o app sincroniza (last-write-wins): some aqui e desce
+ * para o aparelho no próximo sync. Padrão 2022 — não derivamos do CR (validar o
+ * CR daria emissão recente e empurraria o início pra frente).
+ */
+function SecaoInicioHabitualidade({
+  usuarioId,
+  perfil,
+  aoMudar,
+}: {
+  usuarioId: string;
+  perfil: PerfilUsuarioApp['perfil'];
+  aoMudar: () => void;
+}) {
+  const manual = perfil?.inicio_habitualidade_manual === 1;
+  const efetivo = manual ? perfil?.ano_inicio_habitualidade ?? ANO_INICIO_MINIMO : ANO_INICIO_MINIMO;
+  const [salvando, setSalvando] = useState(false);
+
+  const anoAtual = new Date().getFullYear();
+  const anos: number[] = [];
+  for (let a = anoAtual; a >= ANO_INICIO_MINIMO; a--) anos.push(a);
+
+  async function salvar(valor: string) {
+    if (salvando) return;
+    setSalvando(true);
+    try {
+      // 2022 = padrão (manual=0, não fixa); acima disso fixa (manual=1).
+      const ano = Number(valor);
+      const ehPadrao = ano <= ANO_INICIO_MINIMO;
+      await api(`/api/admin/usuarios-app/${usuarioId}/registros`, {
+        metodo: 'POST',
+        corpo: {
+          tipo: 'perfil',
+          registroId: 'perfil',
+          dados: {
+            ano_inicio_habitualidade: ehPadrao ? null : ano,
+            inicio_habitualidade_manual: ehPadrao ? 0 : 1,
+          },
+        },
+      });
+      aoMudar();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Falha ao salvar');
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className="cartao" style={{ marginTop: 0, marginBottom: 16 }}>
+      <h2 style={{ marginTop: 0, fontSize: 16 }}>Início das habitualidades</h2>
+      <p style={{ color: 'var(--texto-fraco, #8a8f98)', fontSize: 13, marginTop: 4 }}>
+        A contagem de habitualidade começa em <strong>{efetivo}</strong>
+        {manual ? ' (fixado manualmente)' : ' (padrão)'}. Períodos anteriores não são cobrados —
+        útil para quem tem CR recente e aparecia como irregular sem ter obrigação.
+      </p>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+        <span style={{ fontSize: 13 }}>Começar a contar em:</span>
+        <select value={String(efetivo)} disabled={salvando} onChange={(e) => salvar(e.target.value)}>
+          {anos.map((a) => (
+            <option key={a} value={a}>
+              {a}
+              {a === ANO_INICIO_MINIMO ? ' (padrão)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   );
 }
 

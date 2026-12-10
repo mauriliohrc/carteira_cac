@@ -1,9 +1,10 @@
 /**
- * Duas paletas de campo, de baixa saturação.
+ * Duas paletas monocromáticas com um acento verde.
  *
- * O partido visual é "manual de campo": verde-oliva e latão sobre grafite no
- * escuro, tinta sobre papel-osso no claro. Nada de neon nem gradiente — a
- * hierarquia vem de tipografia, fio de cabelo e espaço, não de cor forte.
+ * O partido é moderno e sóbrio: grafite quase-preto + off-white, com UM acento —
+ * um verde limpo e vivo — usado com parcimônia (ação, estado ativo). Saiu o
+ * verde-oliva "manual de campo" e o latão espalhado; o preto é o personagem, o
+ * verde pontua. A hierarquia vem de tipografia, espaço e superfície.
  */
 
 export interface Paleta {
@@ -51,81 +52,84 @@ export interface Paleta {
 export const PALETA_ESCURA: Paleta = {
   nome: 'escuro',
 
-  fundo: '#101310',
-  superficie: '#171B16',
-  superficieAlta: '#1F241D',
-  borda: '#2A3027',
-  bordaForte: '#3B4336',
+  fundo: '#0B0B0C',
+  superficie: '#141416',
+  superficieAlta: '#1E1E21',
+  borda: '#2A2A2F',
+  bordaForte: '#3A3A41',
 
-  texto: '#E7EAE1',
-  textoMedio: '#A9B09E',
-  textoFraco: '#79806F',
-  sobrePrimario: '#0E1209',
+  texto: '#F4F4F5',
+  textoMedio: '#A1A1AA',
+  textoFraco: '#71717A',
+  sobrePrimario: '#05160C',
 
-  primario: '#93AD65',
-  primarioForte: '#AEC585',
-  primarioFraco: 'rgba(147, 173, 101, 0.14)',
+  primario: '#22C55E',
+  primarioForte: '#4ADE80',
+  primarioFraco: 'rgba(34, 197, 94, 0.14)',
 
-  latao: '#C9A227',
-  lataoFraco: 'rgba(201, 162, 39, 0.14)',
+  // Âmbar moderno (ex-latão): Premium e aviso de 30 dias, sem o tom "brass".
+  latao: '#E0A82E',
+  lataoFraco: 'rgba(224, 168, 46, 0.14)',
 
-  perigo: '#CB5B45',
-  perigoFraco: 'rgba(203, 91, 69, 0.16)',
-  critico: '#D98E34',
-  criticoFraco: 'rgba(217, 142, 52, 0.16)',
-  aviso: '#C9A227',
-  avisoFraco: 'rgba(201, 162, 39, 0.14)',
-  info: '#6E8FAE',
-  infoFraco: 'rgba(110, 143, 174, 0.16)',
+  perigo: '#F26A4B',
+  perigoFraco: 'rgba(242, 106, 75, 0.16)',
+  critico: '#F59E0B',
+  criticoFraco: 'rgba(245, 158, 11, 0.16)',
+  aviso: '#E0A82E',
+  avisoFraco: 'rgba(224, 168, 46, 0.14)',
+  info: '#60A5FA',
+  infoFraco: 'rgba(96, 165, 250, 0.16)',
 
-  acervoDefesa: '#6E8FAE',
-  acervoAtirador: '#93AD65',
-  acervoCaca: '#B4763F',
-  acervoColecao: '#C9A227',
+  acervoDefesa: '#60A5FA',
+  acervoAtirador: '#22C55E',
+  acervoCaca: '#D98E5A',
+  acervoColecao: '#E0A82E',
 
   sombra: 'transparent',
-  leitor: '#0A0C0A',
+  leitor: '#060607',
 };
 
 export const PALETA_CLARA: Paleta = {
   nome: 'claro',
 
-  // Fundo branco puro e neutros sem viés de cor: a personalidade vem do
-  // oliva e do latão dos acentos, não de um papel tingido.
+  // Neutros frios e sem viés de cor: a personalidade vem do preto/off-white e
+  // do único acento verde, não mais de oliva/latão.
   fundo: '#FFFFFF',
   superficie: '#FFFFFF',
-  superficieAlta: '#F2F3EF',
-  borda: '#E5E6E1',
-  bordaForte: '#C6C8C0',
+  superficieAlta: '#F4F4F5',
+  borda: '#E8E8EB',
+  bordaForte: '#CACACF',
 
-  texto: '#14160F',
-  textoMedio: '#4A5044',
-  textoFraco: '#81877B',
+  texto: '#0B0B0C',
+  textoMedio: '#52525B',
+  textoFraco: '#8A8A93',
   sobrePrimario: '#FFFFFF',
 
-  primario: '#4A6526',
-  primarioForte: '#38501B',
-  primarioFraco: 'rgba(74, 101, 38, 0.09)',
+  // No claro o verde do preenchimento é um tom mais fundo, para o texto branco
+  // do botão contrastar (o acento continua "verde vivo" nos ícones/estados).
+  primario: '#15803D',
+  primarioForte: '#166534',
+  primarioFraco: 'rgba(21, 128, 61, 0.10)',
 
-  latao: '#8A6A16',
-  lataoFraco: 'rgba(138, 106, 22, 0.10)',
+  latao: '#B4821A',
+  lataoFraco: 'rgba(180, 130, 26, 0.10)',
 
-  perigo: '#A83C24',
-  perigoFraco: 'rgba(168, 60, 36, 0.09)',
-  critico: '#95590C',
-  criticoFraco: 'rgba(149, 89, 12, 0.09)',
-  aviso: '#8A6A16',
-  avisoFraco: 'rgba(138, 106, 22, 0.10)',
-  info: '#3A587A',
-  infoFraco: 'rgba(58, 88, 122, 0.09)',
+  perigo: '#DC2626',
+  perigoFraco: 'rgba(220, 38, 38, 0.09)',
+  critico: '#D97706',
+  criticoFraco: 'rgba(217, 119, 6, 0.09)',
+  aviso: '#B4821A',
+  avisoFraco: 'rgba(180, 130, 26, 0.10)',
+  info: '#2563EB',
+  infoFraco: 'rgba(37, 99, 235, 0.09)',
 
-  acervoDefesa: '#3A587A',
-  acervoAtirador: '#4A6526',
-  acervoCaca: '#8A5220',
-  acervoColecao: '#8A6A16',
+  acervoDefesa: '#2563EB',
+  acervoAtirador: '#15803D',
+  acervoCaca: '#B45309',
+  acervoColecao: '#B4821A',
 
-  sombra: '#14160F',
-  leitor: '#2A2C26',
+  sombra: '#0B0B0C',
+  leitor: '#1C1C1F',
 };
 
 export const espaco = {

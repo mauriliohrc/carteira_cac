@@ -7,11 +7,11 @@ import { AppState, Pressable, ScrollView, Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { hrefDeDados, type DadosNotificacao } from '@/notificacoes/rotas';
+import { type DadosNotificacao } from '@/notificacoes/rotas';
+import { abrirDestino } from '@/notificacoes/abrir';
 import { registrarEvento } from '@/metricas';
 import { cancelarReengajamento } from '@/notificacoes';
 import * as Linking from 'expo-linking';
-import { consultarPremiumCache } from '@/billing';
 import { deveOfertarLiga, registrarOfertaExibida, rearmarOfertaSessao } from '@/liga/oferta';
 import { AppProvider, useApp } from '@/estado/AppContext';
 import { ContaProvider, useConta } from '@/conta/ContaContext';
@@ -251,16 +251,9 @@ function Raiz() {
         void registrarEvento('reeng_aberto', { meta: { variante: dados.variante } });
         void cancelarReengajamento();
       }
-      // Paywall só faz sentido para quem ainda não assinou; quem já é Premium
-      // cai no acervo em vez de bater numa tela de "você já é Premium".
-      if (dados?.tela === '/premium') {
-        void consultarPremiumCache().then((ehPremium) =>
-          router.push((ehPremium ? '/(tabs)/acervo' : '/premium') as never)
-        );
-        return;
-      }
-      const destino = hrefDeDados(dados);
-      router.push((destino ?? '/(tabs)/avisos') as never);
+      // Resolve o destino (avaliação/loja, link externo, paywall ou rota); sem
+      // destino, cai no Painel. Mesma lógica usada pelos links de notícia.
+      abrirDestino(dados, { fallbackInicio: true });
     });
     return () => sub.remove();
   }, []);
