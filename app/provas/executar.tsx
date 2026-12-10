@@ -318,7 +318,7 @@ export default function ExecutarProva() {
       {etapa === 'enviandoAlvo' ? (
         <Progresso
           fracao={progresso}
-          texto={progresso < 1 ? 'Enviando a foto…' : 'Analisando o alvo com a IA…'}
+          texto={progresso < 1 ? 'Enviando a foto do alvo…' : 'Finalizando o envio…'}
         />
       ) : null}
 

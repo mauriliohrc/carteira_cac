@@ -7,7 +7,7 @@ import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Cartao, Etiqueta, Secao, Tela, Vazio } from '@/ui/base';
 import { ErroConta } from '@/conta/api';
 import { formatarData, obterProva, rankingModalidade, reais } from '@/provas/api';
-import { AlvoAnalisado } from '@/provas/AlvoAnalisado';
+import { FotoAlvo } from '@/provas/FotoAlvo';
 import {
   ROTULO_CATEGORIA_ARMAMENTO,
   type Inscricao,
@@ -284,16 +284,11 @@ function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova:
       {alvoId ? (
         <Pressable onPress={() => setVerAlvo(true)} style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}>
           <Ionicons name="image-outline" size={16} color={c.primario} />
-          <Text style={p.botaoSecTexto}>Ver alvo analisado</Text>
+          <Text style={p.botaoSecTexto}>Ver foto do alvo</Text>
         </Pressable>
       ) : null}
       {alvoId ? (
-        <AlvoAnalisado
-          alvoUploadId={alvoId}
-          analise={ex?.geminiContagem ?? null}
-          visivel={verAlvo}
-          aoFechar={() => setVerAlvo(false)}
-        />
+        <FotoAlvo alvoUploadId={alvoId} visivel={verAlvo} aoFechar={() => setVerAlvo(false)} />
       ) : null}
     </View>
   );
