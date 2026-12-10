@@ -228,7 +228,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
           include: {
             usuario: { select: { nome: true, cpf: true } },
             modalidade: { select: { nome: true, ordenamento: true } },
-            prova: { select: { nome: true } },
+            prova: { select: { id: true, nome: true } },
           },
         },
       },
@@ -236,6 +236,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
     return {
       execucoes: execucoes.map((e) => ({
         ...apresentarExecucao(e),
+        provaId: e.inscricao.prova.id,
         provaNome: e.inscricao.prova.nome,
         modalidadeNome: e.inscricao.modalidade.nome,
         ordenamento: e.inscricao.modalidade.ordenamento,

@@ -1090,7 +1090,7 @@ export interface ModalidadeProva {
 
 /** Sugestão da IA (Gemini) para a foto do alvo — formato de `geminiContagem`. */
 export interface AnaliseAlvo {
-  disparos: { regiao: string; pontos: number }[];
+  disparos: { regiao: string; pontos: number; x: number; y: number }[];
   quantidade: number;
   pontuacaoTotal: number;
   observacao?: string;
@@ -1140,6 +1140,7 @@ export interface InscricaoProva {
 
 /** Item da fila de moderação: execução + contexto da prova/inscrição. */
 export interface ExecucaoModeracao extends ExecucaoProva {
+  provaId: string;
   provaNome: string;
   modalidadeNome: string;
   ordenamento: Ordenamento;
