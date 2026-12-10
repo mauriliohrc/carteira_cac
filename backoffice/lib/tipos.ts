@@ -1088,6 +1088,14 @@ export interface ModalidadeProva {
   totalInscricoes: number;
 }
 
+/** Sugestão da IA (Gemini) para a foto do alvo — formato de `geminiContagem`. */
+export interface AnaliseAlvo {
+  disparos: { regiao: string; pontos: number }[];
+  quantidade: number;
+  pontuacaoTotal: number;
+  observacao?: string;
+}
+
 export interface ExecucaoProva {
   id: string;
   inscricaoId: string;
