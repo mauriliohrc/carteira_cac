@@ -9,7 +9,7 @@ import { Botao, Cartao, Secao, Tela, Vazio } from '@/ui/base';
 import { avisar } from '@/ui/dialogo';
 import { useApp } from '@/estado/AppContext';
 import { ErroConta } from '@/conta/api';
-import { armaServeCategoria, calibreAceito, inscrever, obterProva, reais } from '@/provas/api';
+import { inscrever, obterProva, reais } from '@/provas/api';
 import { ROTULO_CATEGORIA_ARMAMENTO, type Modalidade, type Prova } from '@/provas/tipos';
 
 /** Mensagens amigáveis para os códigos de erro do servidor. */
@@ -57,16 +57,6 @@ export default function InscreverProva() {
     [prova, modalidadeId]
   );
 
-  // Armas elegíveis: espécie casa com a categoria e o calibre é aceito.
-  const elegiveis = useMemo(() => {
-    if (!modalidade) return [];
-    return armas.filter(
-      (a) =>
-        armaServeCategoria(a.especie, modalidade.categoriaArmamento) &&
-        calibreAceito(a.calibre, modalidade.calibresPermitidos)
-    );
-  }, [armas, modalidade]);
-
   /** Documento CRAF (com arquivo físico) da arma, se houver. */
   const crafDaArma = useCallback(
     (armaId: string) => {
@@ -76,7 +66,7 @@ export default function InscreverProva() {
     [documentosDaArma]
   );
 
-  const armaSel = elegiveis.find((a) => a.id === armaSelId) ?? null;
+  const armaSel = armas.find((a) => a.id === armaSelId) ?? null;
   const crafSel = armaSel ? crafDaArma(armaSel.id) : null;
   const prontoParaEnviar = Boolean(armaSel && crafSel);
 
@@ -137,25 +127,38 @@ export default function InscreverProva() {
           <Text style={p.resumoValor}>{reais(modalidade.valorCentavos, true)}</Text>
         </View>
         <Text style={p.resumoMeta}>
-          {ROTULO_CATEGORIA_ARMAMENTO[modalidade.categoriaArmamento]}
+          Recomendado: {ROTULO_CATEGORIA_ARMAMENTO[modalidade.categoriaArmamento]}
           {modalidade.calibresPermitidos.length > 0
             ? ` · calibres: ${modalidade.calibresPermitidos.join(', ')}`
             : ' · qualquer calibre'}
         </Text>
       </Cartao>
 
+      {/* Aviso: a conferência do equipamento é responsabilidade do atirador. */}
+      <View style={p.disclaimer}>
+        <Ionicons name="warning-outline" size={18} color={c.aviso} />
+        <Text style={p.disclaimerTexto}>
+          Confira se a arma escolhida atende a esta modalidade
+          {' ('}
+          {ROTULO_CATEGORIA_ARMAMENTO[modalidade.categoriaArmamento].toLowerCase()}
+          {modalidade.calibresPermitidos.length > 0
+            ? `, calibres ${modalidade.calibresPermitidos.join(', ')}`
+            : ''}
+          {'). '}
+          Equipamento ou calibre divergente do CRAF pode ser desclassificado na análise da liga.
+        </Text>
+      </View>
+
       <Secao titulo="Escolha a arma">
-        {elegiveis.length === 0 ? (
+        {armas.length === 0 ? (
           <Vazio
             icone="browsers-outline"
-            titulo="Nenhuma arma compatível"
-            descricao={`Você não tem ${ROTULO_CATEGORIA_ARMAMENTO[modalidade.categoriaArmamento].toLowerCase()}${
-              modalidade.calibresPermitidos.length ? ` nos calibres aceitos (${modalidade.calibresPermitidos.join(', ')})` : ''
-            } no seu acervo.`}
+            titulo="Nenhuma arma cadastrada"
+            descricao="Cadastre a arma no seu acervo (com o CRAF) para poder se inscrever."
             acao={<Botao titulo="Cadastrar arma" icone="add-outline" aoTocar={() => router.push('/arma/editar')} />}
           />
         ) : (
-          elegiveis.map((a) => {
+          armas.map((a) => {
             const temCraf = Boolean(crafDaArma(a.id));
             const sel = a.id === armaSelId;
             return (
@@ -194,10 +197,10 @@ export default function InscreverProva() {
       {/* Aviso + atalho quando a arma escolhida não tem CRAF. */}
       {armaSel && !crafSel ? (
         <Cartao estilo={{ borderColor: c.aviso }} corBorda={c.aviso}>
-          <Text style={p.avisoTitulo}>É preciso anexar o CRAF</Text>
+          <Text style={p.avisoTitulo}>Esta arma precisa do CRAF</Text>
           <Text style={p.avisoTexto}>
-            A inscrição guarda uma cópia do CRAF desta arma para a auditoria da liga. Anexe o CRAF à
-            arma e volte para concluir.
+            A inscrição exige uma cópia do CRAF (Certificado de Registro de Arma de Fogo) para a
+            auditoria da liga. Anexe o documento — em PDF ou foto — a esta arma e volte para concluir.
           </Text>
           <Pressable
             onPress={() => router.push({ pathname: '/arma/[id]', params: { id: armaSel.id } })}
@@ -253,6 +256,19 @@ const folha = (c: Paleta) =>
     resumoLinha: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: espaco.sm },
     resumoValor: { ...tipo.numero, fontSize: 18, color: c.latao },
     resumoMeta: { ...tipo.legenda, color: c.textoFraco, marginTop: 6 },
+
+    disclaimer: {
+      flexDirection: 'row',
+      gap: espaco.sm,
+      alignItems: 'flex-start',
+      backgroundColor: c.avisoFraco,
+      borderRadius: raio.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${c.aviso}66`,
+      padding: espaco.md,
+      marginTop: espaco.md,
+    },
+    disclaimerTexto: { ...tipo.corpoPequeno, color: c.textoMedio, flex: 1, lineHeight: 18 },
 
     arma: {
       flexDirection: 'row',

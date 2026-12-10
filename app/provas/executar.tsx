@@ -171,7 +171,11 @@ export default function ExecutarProva() {
       <View style={p.camRaiz}>
         <CameraView ref={cameraRef} style={{ flex: 1 }} facing="back" mode="video" />
         <View style={p.camBarra}>
-          <Text style={p.camDica}>{gravando ? 'Gravando… toque para parar' : 'Toque para iniciar'}</Text>
+          <Text style={p.camDica}>
+            {gravando
+              ? 'Gravando… toque para parar'
+              : 'Mostre a arma e o nº de série na bancada, depois toque para iniciar'}
+          </Text>
           <Pressable onPress={gravando ? pararGravacao : gravar} style={p.gatilho}>
             <View style={[p.gatilhoInterno, gravando && p.gatilhoGravando]} />
           </Pressable>
@@ -188,9 +192,17 @@ export default function ExecutarProva() {
         <Cartao>
           <Text style={p.titulo}>{inscricao.modalidadeNome ?? prova.nome}</Text>
           <Text style={p.texto}>
-            Você vai: 1) gravar um vídeo contínuo dos seus disparos (até 3 min) e 2) fotografar o
-            alvo ao final. A liga analisa e aprova sua pontuação.
+            Você vai gravar um vídeo contínuo (até 3 min) e, ao final, fotografar o alvo. A liga
+            analisa e aprova sua pontuação.
           </Text>
+          <View style={p.dicaBox}>
+            <Ionicons name="information-circle-outline" size={18} color={c.primario} />
+            <Text style={p.dicaTexto}>
+              Comece o vídeo mostrando o equipamento sobre a bancada, com o{' '}
+              <Text style={{ fontWeight: '700' }}>número de série visível</Text> para conferência.
+              Depois, grave os disparos sem cortes.
+            </Text>
+          </View>
           <Botao titulo="Gravar vídeo da prova" icone="videocam-outline" aoTocar={comecarGravacao} />
         </Cartao>
       ) : null}
@@ -284,6 +296,16 @@ const folha = (c: Paleta) =>
     centro: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     titulo: { ...tipo.titulo, fontSize: 18, color: c.texto, marginBottom: espaco.sm },
     texto: { ...tipo.corpo, color: c.textoMedio, marginBottom: espaco.lg },
+    dicaBox: {
+      flexDirection: 'row',
+      gap: espaco.sm,
+      alignItems: 'flex-start',
+      backgroundColor: c.primarioFraco,
+      borderRadius: raio.md,
+      padding: espaco.md,
+      marginBottom: espaco.lg,
+    },
+    dicaTexto: { ...tipo.corpoPequeno, color: c.textoMedio, flex: 1, lineHeight: 18 },
     linhaBotoes: { flexDirection: 'row', gap: espaco.md, flexWrap: 'wrap' },
     previa: {
       width: '100%',
@@ -322,7 +344,7 @@ const folha = (c: Paleta) =>
       gap: espaco.md,
       backgroundColor: 'rgba(0,0,0,0.35)',
     },
-    camDica: { ...tipo.corpo, color: '#fff' },
+    camDica: { ...tipo.corpo, color: '#fff', textAlign: 'center', paddingHorizontal: espaco.xl },
     gatilho: {
       width: 74,
       height: 74,
