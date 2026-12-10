@@ -122,7 +122,11 @@ export default function ExecutarProva() {
       }
       setEtapa('alvo');
     } catch (e) {
-      const msg = e instanceof ErroConta && e.offline ? 'Sem conexão. Tente novamente com internet.' : 'Não foi possível enviar o vídeo.';
+      const detalhe = e instanceof Error ? e.message : '';
+      const msg =
+        e instanceof ErroConta && e.offline
+          ? 'Sem conexão. Tente novamente com internet.'
+          : `Não foi possível enviar o vídeo.${detalhe ? `\n(${detalhe})` : ''}`;
       await avisar('Falha no envio', msg);
       setEtapa('revisar');
     }
@@ -169,7 +173,14 @@ export default function ExecutarProva() {
   if (etapa === 'gravar') {
     return (
       <View style={p.camRaiz}>
-        <CameraView ref={cameraRef} style={{ flex: 1 }} facing="back" mode="video" />
+        <CameraView
+          ref={cameraRef}
+          style={{ flex: 1 }}
+          facing="back"
+          mode="video"
+          videoQuality="720p"
+          videoBitrate={2500000}
+        />
         <View style={p.camBarra}>
           <Text style={p.camDica}>
             {gravando
