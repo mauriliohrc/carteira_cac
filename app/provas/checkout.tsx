@@ -22,8 +22,11 @@ export default function CheckoutProva() {
   const webref = useRef<WebView>(null);
 
   function concluir() {
-    if (router.canDismiss()) router.dismissAll();
-    router.replace('/provas');
+    // Volta para a tela da prova (que recarrega o status da inscrição no foco).
+    // Nada de dismissAll: o checkout substituiu a tela de inscrição na pilha,
+    // então um simples voltar cai direto no detalhe da prova.
+    if (router.canGoBack()) router.back();
+    else router.replace('/provas');
   }
 
   function aoTentarNavegar(req: WebViewNavigation): boolean {

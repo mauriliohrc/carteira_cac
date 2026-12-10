@@ -19,7 +19,7 @@ import { fotografar } from '@/arquivos/cofre';
 import { ErroConta } from '@/conta/api';
 import {
   confirmarVideo,
-  enviarAlvo,
+  enviarAlvoServidor,
   enviarVideoServidor,
   iniciarExecucao,
   obterProva,
@@ -49,6 +49,7 @@ export default function ExecutarProva() {
   const [videoUri, setVideoUri] = useState<string | null>(null);
   const [execucaoId, setExecucaoId] = useState<string | null>(null);
   const [alvoUri, setAlvoUri] = useState<string | null>(null);
+  const [progresso, setProgresso] = useState(0);
 
   const cameraRef = useRef<CameraView>(null);
   const [permCam, pedirCam] = useCameraPermissions();
@@ -142,6 +143,7 @@ export default function ExecutarProva() {
 
   async function enviarVideo() {
     if (!videoUri || !inscricao) return;
+    setProgresso(0);
     setEtapa('enviandoVideo');
     try {
       const info = await FS.getInfoAsync(videoUri);
@@ -162,8 +164,8 @@ export default function ExecutarProva() {
         if (!videoId) throw new Error('sem_video_id');
         await confirmarVideo(inicio.execucao.id, videoId);
       } else {
-        // Plano B: envia o arquivo direto para o servidor.
-        await enviarVideoServidor(inicio.execucao.id, videoUri, mime);
+        // Plano B: envia o arquivo direto para o servidor (com progresso).
+        await enviarVideoServidor(inicio.execucao.id, videoUri, mime, setProgresso);
       }
       await marcarVideoEnviado(String(inscricaoId), inicio.execucao.id);
       setEtapa('alvo');
@@ -188,11 +190,11 @@ export default function ExecutarProva() {
 
   async function enviarAlvoFoto() {
     if (!alvoUri || !execucaoId) return;
+    setProgresso(0);
     setEtapa('enviandoAlvo');
     try {
-      const base64 = await FS.readAsStringAsync(alvoUri, { encoding: FS.EncodingType.Base64 });
       const mime = alvoUri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-      await enviarAlvo(execucaoId, { base64, mime });
+      await enviarAlvoServidor(execucaoId, alvoUri, mime, setProgresso);
       // Enviou tudo: pode limpar a captura local.
       await descartarCaptura(String(inscricaoId));
       setEtapa('concluido');
@@ -287,7 +289,12 @@ export default function ExecutarProva() {
         </Cartao>
       ) : null}
 
-      {etapa === 'enviandoVideo' ? <Progresso texto="Enviando o vídeo… não feche o app." /> : null}
+      {etapa === 'enviandoVideo' ? (
+        <Progresso
+          fracao={progresso}
+          texto={progresso < 1 ? 'Enviando o vídeo… não feche o app.' : 'Finalizando envio do vídeo…'}
+        />
+      ) : null}
 
       {etapa === 'alvo' ? (
         <Cartao>
@@ -308,7 +315,12 @@ export default function ExecutarProva() {
         </Cartao>
       ) : null}
 
-      {etapa === 'enviandoAlvo' ? <Progresso texto="Enviando a foto e analisando…" /> : null}
+      {etapa === 'enviandoAlvo' ? (
+        <Progresso
+          fracao={progresso}
+          texto={progresso < 1 ? 'Enviando a foto…' : 'Analisando o alvo com a IA…'}
+        />
+      ) : null}
 
       {etapa === 'concluido' ? (
         <Cartao>
@@ -349,13 +361,22 @@ function Passos({ etapa }: { etapa: Etapa }) {
   );
 }
 
-function Progresso({ texto }: { texto: string }) {
+function Progresso({ texto, fracao }: { texto: string; fracao: number }) {
   const c = useCores();
   const p = useEstilos(folha);
+  const pct = Math.round(Math.min(1, Math.max(0, fracao)) * 100);
+  const indeterminado = fracao >= 1; // 100% enviado; aguardando servidor (ex.: IA)
   return (
     <View style={p.progresso}>
-      <ActivityIndicator color={c.primario} />
-      <Text style={p.texto}>{texto}</Text>
+      <Text style={[p.texto, { marginBottom: 0, textAlign: 'center' }]}>{texto}</Text>
+      <View style={p.barraFundo}>
+        <View style={[p.barraPreenche, { width: `${pct}%` }]} />
+      </View>
+      {indeterminado ? (
+        <ActivityIndicator color={c.primario} />
+      ) : (
+        <Text style={p.barraPct}>{pct}%</Text>
+      )}
     </View>
   );
 }
@@ -393,7 +414,16 @@ const folha = (c: Paleta) =>
       marginBottom: espaco.lg,
     },
     sucessoIcone: { alignItems: 'center', marginBottom: espaco.md },
-    progresso: { alignItems: 'center', gap: espaco.md, paddingVertical: espaco.xxl },
+    progresso: { alignItems: 'center', gap: espaco.md, paddingVertical: espaco.xxl, width: '100%' },
+    barraFundo: {
+      width: '100%',
+      height: 10,
+      borderRadius: 999,
+      backgroundColor: c.superficieAlta,
+      overflow: 'hidden',
+    },
+    barraPreenche: { height: '100%', borderRadius: 999, backgroundColor: c.primario },
+    barraPct: { ...tipo.numero, fontSize: 15, color: c.texto },
 
     passos: { flexDirection: 'row', justifyContent: 'center', gap: espaco.xl, marginBottom: espaco.lg },
     passo: { alignItems: 'center', gap: 4 },

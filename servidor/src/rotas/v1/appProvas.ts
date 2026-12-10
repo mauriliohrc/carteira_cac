@@ -51,9 +51,35 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
   // Upload do vídeo (plano B, sem YouTube) chega como corpo binário cru: não
   // bufferizamos — devolvemos o próprio stream para gravar direto em disco.
   app.addContentTypeParser(
-    ['application/octet-stream', 'video/mp4', 'video/quicktime', 'video/webm'],
+    [
+      'application/octet-stream',
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
+      'image/jpeg',
+      'image/png',
+    ],
     (_req, payload, done) => done(null, payload)
   );
+
+  /** Lê um stream inteiro em um Buffer (uso só p/ imagens pequenas: foto do alvo). */
+  function lerStreamBuffer(stream: import('node:stream').Readable, max: number): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const partes: Buffer[] = [];
+      let tamanho = 0;
+      stream.on('data', (c: Buffer) => {
+        tamanho += c.length;
+        if (tamanho > max) {
+          stream.destroy();
+          reject(new Error('alvo_muito_grande'));
+          return;
+        }
+        partes.push(c);
+      });
+      stream.on('end', () => resolve(Buffer.concat(partes)));
+      stream.on('error', reject);
+    });
+  }
 
   /** Entidades às quais o usuário está vinculado (para provas específicas). */
   async function entidadesDoUsuario(usuarioId: string): Promise<string[]> {
@@ -461,6 +487,49 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     });
     return { execucao: apresentarExecucao(execucao) };
   });
+
+  // Versão BINÁRIA do envio do alvo (bytes crus) — permite barra de progresso no
+  // app (upload com acompanhamento), igual ao vídeo. Guarda a imagem + Gemini.
+  app.post(
+    '/app/provas/execucoes/:id/alvo-arquivo',
+    { bodyLimit: 20 * 1024 * 1024 },
+    async (req) => {
+      const usuarioId = req.usuario!.id;
+      const { id } = req.params as { id: string };
+      await execucaoDoUsuario(id, usuarioId);
+
+      const stream = req.body as import('node:stream').Readable | undefined;
+      if (!stream || typeof stream.pipe !== 'function') throw invalido('alvo_invalido');
+      const mime = (req.headers['content-type'] ?? 'image/jpeg').split(';')[0].trim();
+
+      let buf: Buffer;
+      try {
+        buf = await lerStreamBuffer(stream, 20 * 1024 * 1024);
+      } catch (e) {
+        if (e instanceof Error && e.message === 'alvo_muito_grande') throw invalido('alvo_muito_grande');
+        throw e;
+      }
+      if (buf.byteLength === 0) throw invalido('alvo_invalido');
+
+      const dados = new Uint8Array(buf.byteLength);
+      dados.set(buf);
+      const upload = await prisma.upload.create({
+        data: { mime, tamanho: dados.byteLength, dados },
+      });
+
+      const analise = await analisarAlvo(buf.toString('base64'), mime).catch(() => null);
+      const execucao = await prisma.execucaoProva.update({
+        where: { id },
+        data: {
+          alvoUploadId: upload.id,
+          geminiContagem: analise ? JSON.stringify(analise) : null,
+          geminiPontuacao: analise ? analise.pontuacaoTotal : null,
+          statusModeracao: 'PENDENTE',
+        },
+      });
+      return { execucao: apresentarExecucao(execucao) };
+    }
+  );
 
   // =================================================== RANKING (app) ========
   app.get('/app/provas/modalidades/:id/ranking', async (req) => {

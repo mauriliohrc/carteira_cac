@@ -74,18 +74,19 @@ export async function confirmarVideo(execucaoId: string, youtubeVideoId: string)
   });
 }
 
-/**
- * Plano B: sobe o arquivo de vídeo direto para o servidor (bytes crus), sem
- * carregá-lo na memória do JS — `uploadAsync` faz streaming do arquivo.
- */
-export async function enviarVideoServidor(
-  execucaoId: string,
+/** Progresso de upload: fração 0..1. */
+export type AoProgredir = (fracao: number) => void;
+
+/** Sobe um arquivo (bytes crus) com acompanhamento de progresso. */
+async function uploadComProgresso(
+  url: string,
   fileUri: string,
-  mime = 'video/mp4'
+  mime: string,
+  aoProgredir?: AoProgredir
 ): Promise<void> {
   const token = await lerToken();
-  const resp = await FS.uploadAsync(
-    `${API_APP}/provas/execucoes/${execucaoId}/video-arquivo`,
+  const task = FS.createUploadTask(
+    url,
     fileUri,
     {
       httpMethod: 'POST',
@@ -94,11 +95,47 @@ export async function enviarVideoServidor(
         'Content-Type': mime,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
+    },
+    (d) => {
+      if (aoProgredir && d.totalBytesExpectedToSend > 0) {
+        aoProgredir(Math.min(1, d.totalBytesSent / d.totalBytesExpectedToSend));
+      }
     }
   );
-  if (resp.status < 200 || resp.status >= 300) {
-    throw new Error(`Falha ao enviar o vídeo (${resp.status})`);
+  const resp = await task.uploadAsync();
+  if (!resp || resp.status < 200 || resp.status >= 300) {
+    throw new Error(`Falha no envio (${resp?.status ?? 0})`);
   }
+}
+
+/** Plano B: sobe o vídeo direto para o servidor (streaming + progresso). */
+export async function enviarVideoServidor(
+  execucaoId: string,
+  fileUri: string,
+  mime = 'video/mp4',
+  aoProgredir?: AoProgredir
+): Promise<void> {
+  await uploadComProgresso(
+    `${API_APP}/provas/execucoes/${execucaoId}/video-arquivo`,
+    fileUri,
+    mime,
+    aoProgredir
+  );
+}
+
+/** Sobe a foto do alvo (binário, com progresso) — roda o Gemini no servidor. */
+export async function enviarAlvoServidor(
+  execucaoId: string,
+  fileUri: string,
+  mime = 'image/jpeg',
+  aoProgredir?: AoProgredir
+): Promise<void> {
+  await uploadComProgresso(
+    `${API_APP}/provas/execucoes/${execucaoId}/alvo-arquivo`,
+    fileUri,
+    mime,
+    aoProgredir
+  );
 }
 
 export async function enviarAlvo(

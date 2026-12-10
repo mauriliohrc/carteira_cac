@@ -32,6 +32,22 @@ export interface Modalidade {
   totalInscricoes: number;
 }
 
+/** Um disparo identificado pela IA no alvo (coords normalizadas 0..1). */
+export interface DisparoAlvo {
+  regiao: string;
+  pontos: number;
+  x: number;
+  y: number;
+}
+
+/** Análise do alvo pela IA (sugestão). */
+export interface AnaliseAlvo {
+  disparos: DisparoAlvo[];
+  quantidade: number;
+  pontuacaoTotal: number;
+  observacao?: string;
+}
+
 export interface ExecucaoProva {
   id: string;
   inscricaoId: string;
@@ -43,6 +59,7 @@ export interface ExecucaoProva {
   temVideoServidor: boolean;
   videoCompactado: boolean;
   alvoUploadId: string | null;
+  geminiContagem: AnaliseAlvo | null;
   geminiPontuacao: number | null;
   statusModeracao: StatusModeracaoProva;
   pontuacaoFinal: number | null;
@@ -55,6 +72,7 @@ export interface Inscricao {
   provaId: string;
   modalidadeId: string;
   modalidadeNome: string | null;
+  usuarioId: string;
   armaId: string;
   armaEspecie: string | null;
   armaCalibre: string | null;

@@ -7,6 +7,7 @@ import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Cartao, Etiqueta, Secao, Tela, Vazio } from '@/ui/base';
 import { ErroConta } from '@/conta/api';
 import { formatarData, obterProva, rankingModalidade, reais } from '@/provas/api';
+import { AlvoAnalisado } from '@/provas/AlvoAnalisado';
 import {
   ROTULO_CATEGORIA_ARMAMENTO,
   type Inscricao,
@@ -115,6 +116,7 @@ export default function DetalheProva() {
               prova={prova}
               modalidade={m}
               inscricoes={inscricoesPorModalidade.get(m.id) ?? []}
+              meuUsuarioId={prova.minhasInscricoes[0]?.usuarioId ?? null}
             />
           ))
         )}
@@ -143,14 +145,16 @@ function CartaoModalidade({
   prova,
   modalidade: m,
   inscricoes,
+  meuUsuarioId,
 }: {
   prova: Prova;
   modalidade: Modalidade;
   inscricoes: Inscricao[];
+  meuUsuarioId: string | null;
 }) {
   const c = useCores();
   const p = useEstilos(folha);
-  const [verRanking, setVerRanking] = useState(false);
+  const [verMeus, setVerMeus] = useState(false);
 
   // Inscrições ativas (não canceladas) desta modalidade.
   const ativas = inscricoes.filter((i) => i.status !== 'CANCELADA');
@@ -194,15 +198,15 @@ function CartaoModalidade({
           </Pressable>
         ) : null}
         <Pressable
-          onPress={() => setVerRanking((v) => !v)}
+          onPress={() => setVerMeus((v) => !v)}
           style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}
         >
           <Ionicons name="podium-outline" size={16} color={c.primario} />
-          <Text style={p.botaoSecTexto}>{verRanking ? 'Fechar ranking' : 'Ranking'}</Text>
+          <Text style={p.botaoSecTexto}>{verMeus ? 'Fechar' : 'Meus resultados'}</Text>
         </Pressable>
       </View>
 
-      {verRanking ? <RankingInline modalidadeId={m.id} /> : null}
+      {verMeus ? <MeusResultados modalidadeId={m.id} meuUsuarioId={meuUsuarioId} /> : null}
     </Cartao>
   );
 }
@@ -210,19 +214,20 @@ function CartaoModalidade({
 function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova: Prova }) {
   const c = useCores();
   const p = useEstilos(folha);
+  const [verAlvo, setVerAlvo] = useState(false);
+  const ex = i.execucao;
 
   function pagar() {
     if (i.invoiceUrl) router.push({ pathname: '/provas/checkout', params: { url: i.invoiceUrl } });
   }
-
   function executar() {
     router.push({ pathname: '/provas/executar', params: { inscricaoId: i.id, provaId: prova.id } });
   }
 
-  // Pagamento pendente.
+  let conteudo: React.ReactNode;
   if (i.status === 'PENDENTE_PAGAMENTO') {
-    return (
-      <View style={p.estado}>
+    conteudo = (
+      <>
         <Etiqueta texto="Pagamento pendente" cor={c.aviso} fundo={c.avisoFraco} icone="time-outline" />
         {i.invoiceUrl ? (
           <Pressable onPress={pagar} style={({ pressed }) => [p.botao, pressed && { opacity: 0.8 }]}>
@@ -230,59 +235,78 @@ function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova:
             <Text style={p.botaoTexto}>Pagar inscrição</Text>
           </Pressable>
         ) : null}
-      </View>
+      </>
     );
-  }
-
-  // Paga: depende da execução.
-  const ex = i.execucao;
-  if (!ex || (!ex.temVideoServidor && !ex.youtubeVideoId && !ex.alvoUploadId)) {
-    return (
-      <View style={p.estado}>
+  } else if (!ex || (!ex.temVideoServidor && !ex.youtubeVideoId && !ex.alvoUploadId)) {
+    conteudo = (
+      <>
         <Etiqueta texto="Inscrição confirmada" cor={c.primario} fundo={c.primarioFraco} icone="checkmark-circle" />
         <Pressable onPress={executar} style={({ pressed }) => [p.botao, pressed && { opacity: 0.8 }]}>
           <Ionicons name="videocam-outline" size={16} color={c.sobrePrimario} />
           <Text style={p.botaoTexto}>Realizar prova</Text>
         </Pressable>
-      </View>
+      </>
+    );
+  } else if (ex.statusModeracao === 'ACEITO') {
+    conteudo = (
+      <Etiqueta
+        texto={`Aprovada${ex.pontuacaoFinal != null ? ` · ${ex.pontuacaoFinal} pts` : ''}`}
+        cor={c.primario}
+        fundo={c.primarioFraco}
+        icone="trophy-outline"
+      />
+    );
+  } else if (ex.statusModeracao === 'REJEITADO') {
+    conteudo = (
+      <>
+        <Etiqueta texto="Rejeitada" cor={c.perigo} fundo={c.perigoFraco} icone="close-circle-outline" />
+        {ex.justificativa ? <Text style={p.justificativa}>Motivo: {ex.justificativa}</Text> : null}
+      </>
+    );
+  } else {
+    conteudo = (
+      <>
+        <Etiqueta texto="Em análise pela liga" cor={c.info} fundo={c.infoFraco} icone="hourglass-outline" />
+        {!ex.alvoUploadId ? (
+          <Pressable onPress={executar} style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}>
+            <Ionicons name="camera-outline" size={16} color={c.primario} />
+            <Text style={p.botaoSecTexto}>Continuar envio</Text>
+          </Pressable>
+        ) : null}
+      </>
     );
   }
 
-  if (ex.statusModeracao === 'ACEITO') {
-    return (
-      <View style={p.estado}>
-        <Etiqueta
-          texto={`Aprovada${ex.pontuacaoFinal != null ? ` · ${ex.pontuacaoFinal} pts` : ''}`}
-          cor={c.primario}
-          fundo={c.primarioFraco}
-          icone="trophy-outline"
-        />
-      </View>
-    );
-  }
-  if (ex.statusModeracao === 'REJEITADO') {
-    return (
-      <View style={p.estado}>
-        <Etiqueta texto="Rejeitada" cor={c.perigo} fundo={c.perigoFraco} icone="close-circle-outline" />
-        {ex.justificativa ? <Text style={p.justificativa}>Motivo: {ex.justificativa}</Text> : null}
-      </View>
-    );
-  }
-  // Enviada, aguardando moderação.
+  const alvoId = ex?.alvoUploadId ?? null;
   return (
     <View style={p.estado}>
-      <Etiqueta texto="Em análise pela liga" cor={c.info} fundo={c.infoFraco} icone="hourglass-outline" />
-      {!ex.alvoUploadId ? (
-        <Pressable onPress={executar} style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}>
-          <Ionicons name="camera-outline" size={16} color={c.primario} />
-          <Text style={p.botaoSecTexto}>Continuar envio</Text>
+      {conteudo}
+      {alvoId ? (
+        <Pressable onPress={() => setVerAlvo(true)} style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}>
+          <Ionicons name="image-outline" size={16} color={c.primario} />
+          <Text style={p.botaoSecTexto}>Ver alvo analisado</Text>
         </Pressable>
+      ) : null}
+      {alvoId ? (
+        <AlvoAnalisado
+          alvoUploadId={alvoId}
+          analise={ex?.geminiContagem ?? null}
+          visivel={verAlvo}
+          aoFechar={() => setVerAlvo(false)}
+        />
       ) : null}
     </View>
   );
 }
 
-function RankingInline({ modalidadeId }: { modalidadeId: string }) {
+/** Mostra APENAS o resultado do próprio atirador na modalidade (sem ranking geral). */
+function MeusResultados({
+  modalidadeId,
+  meuUsuarioId,
+}: {
+  modalidadeId: string;
+  meuUsuarioId: string | null;
+}) {
   const c = useCores();
   const p = useEstilos(folha);
   const [linhas, setLinhas] = useState<LinhaRankingProva[] | null>(null);
@@ -306,25 +330,28 @@ function RankingInline({ modalidadeId }: { modalidadeId: string }) {
       </View>
     );
   }
-  if (linhas.length === 0) {
-    return <Text style={p.rankVazio}>Nenhum resultado aprovado ainda.</Text>;
+
+  const minha = meuUsuarioId ? linhas.find((l) => l.usuarioId === meuUsuarioId) ?? null : null;
+  if (!minha) {
+    return (
+      <Text style={p.rankVazio}>
+        Você ainda não tem resultado aprovado nesta modalidade. Assim que a liga aprovar sua
+        execução, sua pontuação e posição aparecem aqui.
+      </Text>
+    );
   }
+  const medalha = minha.posicao === 1 ? c.latao : minha.posicao === 2 ? c.textoMedio : minha.posicao === 3 ? '#B07A4F' : null;
   return (
-    <View style={p.rank}>
-      {linhas.map((l) => {
-        const medalha = l.posicao === 1 ? c.latao : l.posicao === 2 ? c.textoMedio : l.posicao === 3 ? '#B07A4F' : null;
-        return (
-          <View key={l.usuarioId} style={p.rankLinha}>
-            <View style={[p.rankPos, medalha ? { borderColor: medalha, backgroundColor: `${medalha}22` } : null]}>
-              <Text style={[p.rankPosTexto, medalha ? { color: medalha } : null]}>{l.posicao}</Text>
-            </View>
-            <Text style={p.rankNome} numberOfLines={1}>
-              {l.nome}
-            </Text>
-            <Text style={p.rankPts}>{l.pontuacao}</Text>
-          </View>
-        );
-      })}
+    <View style={p.meu}>
+      <View style={[p.meuPos, medalha ? { borderColor: medalha, backgroundColor: `${medalha}22` } : null]}>
+        <Text style={[p.meuPosNum, medalha ? { color: medalha } : null]}>{minha.posicao}º</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={p.meuRotulo}>Sua colocação</Text>
+        <Text style={p.meuDetalhe}>
+          {minha.posicao}º lugar de {linhas.length} · {minha.pontuacao} pts
+        </Text>
+      </View>
     </View>
   );
 }
@@ -387,6 +414,28 @@ const folha = (c: Paleta) =>
 
     rankCarregando: { paddingVertical: espaco.md, alignItems: 'center' },
     rankVazio: { ...tipo.corpoPequeno, color: c.textoFraco, marginTop: espaco.md },
+    meu: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
+      marginTop: espaco.md,
+      padding: espaco.md,
+      borderRadius: raio.md,
+      backgroundColor: c.primarioFraco,
+    },
+    meuPos: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borda,
+      backgroundColor: c.superficieAlta,
+    },
+    meuPosNum: { ...tipo.numero, fontSize: 16, color: c.texto },
+    meuRotulo: { ...tipo.etiqueta, fontSize: 10, color: c.textoFraco },
+    meuDetalhe: { ...tipo.subtitulo, fontSize: 15, color: c.texto, marginTop: 2 },
     rank: { marginTop: espaco.md, gap: 2 },
     rankLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingVertical: 7 },
     rankPos: {
