@@ -164,6 +164,9 @@ a:hover .cartao.clicavel,
   transition: transform var(--transicao), box-shadow var(--transicao), border-color var(--transicao);
 }
 a > .cartao { transition: transform var(--transicao), box-shadow var(--transicao), border-color var(--transicao); }
+/* Cartão dentro de link não deve herdar o verde do <a>: o conteúdo fica neutro
+   (a afordância de clique vem da elevação no hover e do "›"). */
+a > .cartao, a .cartao { color: var(--texto); }
 
 .grade { display: grid; gap: 12px; }
 .grade.cols-2 { grid-template-columns: 1fr 1fr; }
