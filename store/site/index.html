@@ -51,6 +51,8 @@
   .nav-contato:hover{color:var(--ink);background:var(--surface2)}
   .nav-club{display:inline-flex;align-items:center;gap:7px;background:var(--surface2);color:var(--ink);font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px;border:1px solid var(--line2);white-space:nowrap;transition:background .15s,border-color .15s}
   .nav-club:hover{background:var(--surface3);border-color:var(--green-line)}
+  .nav-download{display:none;align-items:center;gap:6px;background:var(--green);color:var(--over-green);font-size:13px;font-weight:700;padding:8px 15px;border-radius:10px;white-space:nowrap;transition:background .15s}
+  .nav-download:hover{background:var(--green-hi)}
 
   /* ---------------- botões ---------------- */
   .stores{display:flex;gap:12px;flex-wrap:wrap}
@@ -246,6 +248,8 @@
     .assist .trio{grid-template-columns:1fr}
     .nav-links{display:none}
     .nav-contato{display:none}
+    .nav-club{display:none}
+    .nav-download{display:inline-flex}
   }
   /* No celular os mockups de iPhone são redundantes (é o próprio aparelho) e
      tomam muita tela — escondemos e deixamos o conteúdo respirar. */
@@ -305,6 +309,7 @@
       </a>
       <a class="nav-contato" href="#contato">Falar com a equipe</a>
       <a class="nav-club" href="https://backoffice.carteiracac.com/entidade/login" target="_blank" rel="noopener">🔐 Acesso de clubes</a>
+      <a class="nav-download" href="/download">⬇ Download grátis</a>
     </div>
   </div>
 </header>
