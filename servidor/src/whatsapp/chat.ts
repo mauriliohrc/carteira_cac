@@ -347,6 +347,51 @@ async function marcarAlteracao(
 }
 
 /**
+ * Ticks de entrega (estilo WhatsApp) para mensagens de SAÍDA:
+ *   ENVIADA   → um tick  (recebida no servidor do WhatsApp)
+ *   ENTREGUE  → dois ticks (chegou no celular do destinatário)
+ *   LIDA      → dois ticks azuis (lida/ouvida)
+ * O ack chega no messages.update como `update.status` (enum numérico do Baileys).
+ * Ranque garante que o status só AVANÇA — um ack atrasado nunca regride o tick.
+ */
+const RANK_STATUS: Record<string, number> = { FALHOU: 0, ENVIADA: 1, ENTREGUE: 2, LIDA: 3 };
+
+type StatusTick = 'ENVIADA' | 'ENTREGUE' | 'LIDA';
+
+/** Converte o status numérico do Baileys no nosso rótulo de tick (ou null). */
+function statusDoAck(n: number | null | undefined): StatusTick | null {
+  switch (n) {
+    case proto.WebMessageInfo.Status.SERVER_ACK: // 2 — um tick (no servidor)
+      return 'ENVIADA';
+    case proto.WebMessageInfo.Status.DELIVERY_ACK: // 3 — dois ticks (no celular)
+      return 'ENTREGUE';
+    case proto.WebMessageInfo.Status.READ: // 4 — dois ticks azuis (lida)
+    case proto.WebMessageInfo.Status.PLAYED: // 5 — áudio ouvido (também azul)
+      return 'LIDA';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Avança o status de entrega de uma mensagem de SAÍDA (localizada pelo waId),
+ * sem nunca regredir o tick. Emite o evento ao vivo para o backoffice.
+ */
+async function marcarStatus(waId: string | null | undefined, novo: StatusTick): Promise<void> {
+  if (!waId) return;
+  const alvo = await prisma.mensagemWhats.findFirst({
+    where: { waId, direcao: 'SAIDA' },
+    orderBy: { criadoEm: 'desc' },
+    select: { id: true, status: true },
+  });
+  if (!alvo) return;
+  const atualRank = RANK_STATUS[alvo.status ?? ''] ?? 0;
+  if ((RANK_STATUS[novo] ?? 0) <= atualRank) return; // já está igual ou à frente
+  const atual = await prisma.mensagemWhats.update({ where: { id: alvo.id }, data: { status: novo } });
+  emitirEventoChat({ tipo: 'mensagem-alterada', conversaId: atual.conversaId, mensagem: mensagemDTO(atual) });
+}
+
+/**
  * Trata uma mensagem de protocolo (vinda do upsert): REVOKE marca a mensagem como
  * apagada (sem removê-la); MESSAGE_EDIT atualiza o texto.
  */
@@ -488,7 +533,7 @@ export function conectarListenersChat(sock: WASocket): void {
       try {
         const waId = u.key?.id;
         if (!waId) continue;
-        const upd = u.update as { message?: WAMessageContent | null; messageStubType?: number };
+        const upd = u.update as { message?: WAMessageContent | null; messageStubType?: number; status?: number | null };
         if (upd.messageStubType === WAMessageStubType.REVOKE || upd.message === null) {
           await marcarAlteracao(waId, { apagada: true });
         } else if (upd.message) {
@@ -497,6 +542,10 @@ export function conectarListenersChat(sock: WASocket): void {
             await marcarAlteracao(waId, { editada: true, texto: novo.texto ?? undefined });
           }
         }
+        // Ack de entrega/leitura (um/dois/dois-azul). Vem em updates próprios, só
+        // com `status` — por isso é avaliado fora do if de edição/revoke.
+        const tick = statusDoAck(upd.status);
+        if (tick) await marcarStatus(waId, tick);
       } catch (e) {
         console.error('[chat] erro no messages.update', e);
       }

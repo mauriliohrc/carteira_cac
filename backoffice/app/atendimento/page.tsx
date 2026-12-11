@@ -840,6 +840,29 @@ function Thread({
   );
 }
 
+/**
+ * Confirmação de entrega (estilo WhatsApp) das mensagens enviadas:
+ *   ENVIADA  → um tick (recebida no servidor)
+ *   ENTREGUE → dois ticks (chegou no celular)
+ *   LIDA     → dois ticks azuis (lida)
+ *   FALHOU   → ⚠
+ */
+function Ticks({ status }: { status: string | null }) {
+  if (status === 'FALHOU') return <span className="at-tick-erro" title="Falha no envio"> ⚠</span>;
+  const duplo = status === 'ENTREGUE' || status === 'LIDA';
+  const lido = status === 'LIDA';
+  const titulo = lido ? 'Lida' : status === 'ENTREGUE' ? 'Entregue no celular' : 'Enviada';
+  return (
+    <svg className={`at-ticks${lido ? ' lido' : ''}`} viewBox="0 0 18 11" width="17" height="11" role="img" aria-label={titulo}>
+      <title>{titulo}</title>
+      <path d="M1.5 6.2 L4.6 9.2 L10 2.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      {duplo && (
+        <path d="M7 6.2 L10.1 9.2 L15.5 2.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
 function Balao({
   m,
   contato,
@@ -927,7 +950,7 @@ function Balao({
         <span className="at-balao-meta">
           {m.editada && !m.apagada && <span className="at-editada">editada</span>}
           {hora(m.timestamp)}
-          {saida && !m.apagada && (m.status === 'FALHOU' ? ' ⚠' : ' ✓')}
+          {saida && !m.apagada && <Ticks status={m.status} />}
         </span>
       </div>
       {saida &&
@@ -1082,6 +1105,10 @@ const CSS = `
 .at-balao a{color:inherit}
 .at-texto{white-space:pre-wrap;word-break:break-word}
 .at-balao-meta{display:block;text-align:right;font-size:10.5px;opacity:.7;margin-top:2px}
+.at-ticks{display:inline-block;vertical-align:-1px;margin-left:3px}
+.at-ticks.lido{color:#53bdeb}
+.at-tick-erro{color:#ffcdd2}
+:root[data-theme='light'] .at-tick-erro{color:#b23b2a}
 .at-img{border-radius:8px;display:block}
 .at-audio{display:block;max-width:240px;margin:2px 0}
 .at-video{max-width:260px;border-radius:8px;display:block}
