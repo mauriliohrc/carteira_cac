@@ -214,7 +214,7 @@ function Conteudo() {
           <Link href="/dashboard/online" style={{ textDecoration: 'none', color: 'inherit' }}>
             <div
               className="cartao"
-              style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, borderColor: 'rgba(48,164,108,.4)', cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, borderColor: 'rgba(34,197,94,.4)', cursor: 'pointer' }}
             >
               <span className="ponto online" style={{ width: 12, height: 12 }} />
               <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1 }}>{d.online}</div>
@@ -261,7 +261,7 @@ function Conteudo() {
                   textDecoration: 'none',
                   cursor: 'pointer',
                   ...(v.versao && v.versao !== versoes.latest
-                    ? { color: 'var(--latao)', borderColor: 'rgba(197,160,40,.4)' }
+                    ? { color: 'var(--latao)', borderColor: 'rgba(224,168,46,.4)' }
                     : {}),
                 }}
               >
@@ -376,7 +376,7 @@ function MapaRegioes() {
     const n = d?.ufs[uf] ?? 0;
     if (!noEscopo(uf) || n === 0) return 'var(--superficie-2)';
     const alpha = 0.2 + 0.8 * (n / max);
-    return `rgba(147, 173, 101, ${alpha.toFixed(3)})`;
+    return `rgba(34, 197, 94, ${alpha.toFixed(3)})`;
   }
 
   return (
@@ -745,7 +745,7 @@ function GraficosSemana() {
 
       <div
         className="cartao"
-        style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, borderColor: 'rgba(147,173,101,.4)' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, borderColor: 'rgba(34,197,94,.4)' }}
       >
         <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1 }}>{d ? d.mediaAtivosPorDia : '—'}</div>
         <div style={{ color: 'var(--texto-suave)', fontSize: 14 }}>

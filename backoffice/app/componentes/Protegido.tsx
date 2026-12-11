@@ -155,8 +155,8 @@ export function Protegido({ children }: { children: React.ReactNode }) {
                   <span
                     style={{
                       marginLeft: 6,
-                      background: '#16a34a',
-                      color: '#fff',
+                      background: 'var(--acento)',
+                      color: 'var(--sobre-acento)',
                       borderRadius: 999,
                       fontSize: 11,
                       fontWeight: 700,
@@ -188,10 +188,10 @@ export function Protegido({ children }: { children: React.ReactNode }) {
               style={{
                 width: 220,
                 maxWidth: '40vw',
-                padding: '7px 12px',
-                borderRadius: 8,
+                padding: '8px 12px',
+                borderRadius: 'var(--raio-sm)',
                 border: '1px solid var(--borda)',
-                background: 'var(--superficie, #fff)',
+                background: 'var(--superficie-2)',
                 color: 'var(--texto)',
                 font: 'inherit',
                 fontSize: 13,
@@ -266,7 +266,7 @@ function NavDropdown({ rotulo, itens, ativo }: { rotulo: string; itens: ItemMenu
         aria-haspopup="menu"
         aria-expanded={aberto}
         onClick={() => setAberto((v) => !v)}
-        style={{ background: 'none', border: 'none', fontFamily: 'inherit', cursor: 'pointer' }}
+        style={{ background: aberto ? 'var(--superficie-2)' : 'none', border: 'none', fontFamily: 'inherit', cursor: 'pointer', boxShadow: 'none' }}
       >
         {rotulo} ▾
       </button>
@@ -277,11 +277,11 @@ function NavDropdown({ rotulo, itens, ativo }: { rotulo: string; itens: ItemMenu
             position: 'absolute',
             top: 'calc(100% + 8px)',
             left: 0,
-            minWidth: 200,
-            background: 'var(--superficie, #fff)',
+            minWidth: 208,
+            background: 'var(--superficie)',
             border: '1px solid var(--borda)',
-            borderRadius: 8,
-            boxShadow: '0 8px 24px rgba(0,0,0,.18)',
+            borderRadius: 'var(--raio-sm)',
+            boxShadow: 'var(--sombra-3)',
             padding: 6,
             zIndex: 50,
             display: 'flex',
@@ -293,12 +293,7 @@ function NavDropdown({ rotulo, itens, ativo }: { rotulo: string; itens: ItemMenu
             'sep' in o ? (
               <div key={`sep-${i}`} style={{ height: 1, background: 'var(--borda)', margin: '4px 6px' }} />
             ) : (
-              <Link
-                key={o.href}
-                href={o.href}
-                role="menuitem"
-                style={{ padding: '7px 10px', borderRadius: 6, whiteSpace: 'nowrap' }}
-              >
+              <Link key={o.href} href={o.href} role="menuitem" className="menu-item">
                 {o.rotulo}
               </Link>
             )

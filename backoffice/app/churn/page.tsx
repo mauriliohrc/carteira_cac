@@ -223,7 +223,7 @@ function Conteudo() {
       </div>
 
       {metricas && !metricas.apiAtiva && (
-        <div className="cartao" style={{ marginBottom: 16, borderColor: 'rgba(197,160,40,.4)' }}>
+        <div className="cartao" style={{ marginBottom: 16, borderColor: 'rgba(224,168,46,.4)' }}>
           <strong>App Store Server API não configurada.</strong>{' '}
           <span style={{ color: 'var(--texto-suave)' }}>
             O churn é capturado pelas notificações da Apple (iOS) e do Google Play (Android, via
