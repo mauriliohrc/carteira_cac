@@ -13,7 +13,7 @@
     --void:#09090A; --surface:#121214; --surface2:#1A1A1D; --surface3:#232327;
     --line:#26262B; --line2:#35353C;
     --ink:#F4F4F5; --mut:#A1A1AA; --faint:#71717A;
-    --green:#22C55E; --green-hi:#4ADE80; --green-dim:rgba(34,197,94,.13); --green-line:rgba(34,197,94,.32);
+    --green:#10B981; --green-hi:#34D399; --green-dim:rgba(16,185,129,.13); --green-line:rgba(16,185,129,.32);
     --over-green:#05160C;
     --gold:#E0A82E; --gold-dim:rgba(224,168,46,.12); --gold-line:rgba(224,168,46,.34);
     --radius:18px;
@@ -63,8 +63,8 @@
   .store.apple svg path{fill:#000}
 
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;font-weight:700;font-size:16px;padding:14px 26px;border-radius:13px;cursor:pointer;border:1px solid transparent;transition:transform .15s,box-shadow .15s,background .15s}
-  .btn-green{background:var(--green);color:var(--over-green);box-shadow:0 10px 30px rgba(34,197,94,.22)}
-  .btn-green:hover{background:var(--green-hi);transform:translateY(-2px);box-shadow:0 16px 40px rgba(34,197,94,.32)}
+  .btn-green{background:var(--green);color:var(--over-green);box-shadow:0 10px 30px rgba(16,185,129,.22)}
+  .btn-green:hover{background:var(--green-hi);transform:translateY(-2px);box-shadow:0 16px 40px rgba(16,185,129,.32)}
   .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line2)}
   .btn-ghost:hover{background:var(--surface2);border-color:var(--green-line)}
   .btn-gold{background:var(--gold);color:#241803;box-shadow:0 10px 30px rgba(224,168,46,.22)}
@@ -73,11 +73,12 @@
   /* ---------------- hero ---------------- */
   .hero{position:relative;padding:76px 0 40px;overflow:hidden}
   .hero::before{content:"";position:absolute;inset:0;background:
-    radial-gradient(720px 420px at 72% 12%,rgba(34,197,94,.14),transparent 62%),
-    radial-gradient(600px 500px at 8% 90%,rgba(34,197,94,.05),transparent 60%);pointer-events:none}
+    radial-gradient(720px 420px at 72% 12%,rgba(16,185,129,.14),transparent 62%),
+    radial-gradient(600px 500px at 8% 90%,rgba(16,185,129,.05),transparent 60%);pointer-events:none}
   .hero-grid{position:relative;display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:center}
   .hero-grid>*{min-width:0}
-  .hero h1{font-size:clamp(33px,5.2vw,62px);line-height:1.04;letter-spacing:-.03em;font-weight:800;margin:20px 0 0;overflow-wrap:break-word}
+  .hero-sobre{font-size:clamp(17px,1.9vw,22px);color:var(--mut);font-weight:600;letter-spacing:-.01em;margin:18px 0 0}
+  .hero h1{font-size:clamp(36px,5.6vw,66px);line-height:1.03;letter-spacing:-.03em;font-weight:800;margin:8px 0 0;overflow-wrap:break-word}
   .hero h1 em{font-style:normal;color:var(--green)}
   .hero .lead{font-size:clamp(17px,1.4vw,20px);color:var(--mut);max-width:540px;margin:22px 0 30px}
   .hero .cta-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
@@ -87,7 +88,7 @@
 
   /* device / mockup iphone */
   .stage{position:relative;display:flex;justify-content:center}
-  .stage .glow{position:absolute;width:76%;height:70%;top:14%;left:12%;background:radial-gradient(circle,rgba(34,197,94,.26),transparent 68%);filter:blur(42px);z-index:0}
+  .stage .glow{position:absolute;width:76%;height:70%;top:14%;left:12%;background:radial-gradient(circle,rgba(16,185,129,.26),transparent 68%);filter:blur(42px);z-index:0}
   .device{position:relative;z-index:1;width:min(300px,78%);border-radius:46px;padding:11px;background:linear-gradient(155deg,#2a2a2e,#0d0d0f 60%);box-shadow:0 2px 0 rgba(255,255,255,.06) inset,0 40px 90px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.04);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
   .device:hover{transform:translateY(-6px)}
   .device img{width:100%;display:block;border-radius:36px;background:#000}
@@ -114,16 +115,17 @@
   .checklist li span.m{font-family:var(--mono);font-size:13px;color:var(--mut)}
 
   /* trio compacto do "assistente" */
-  .assist{padding:88px 0;border-bottom:1px solid var(--line)}
-  .assist .head{max-width:680px}
-  .assist h2{font-size:clamp(26px,3vw,36px);letter-spacing:-.02em;font-weight:800;margin:14px 0 0}
-  .assist .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:44px}
-  .mod{border:1px solid var(--line);border-radius:var(--radius);padding:26px;background:var(--surface);transition:border-color .2s,transform .2s,background .2s}
-  .mod:hover{border-color:var(--green-line);transform:translateY(-3px);background:var(--surface2)}
-  .mod .mic{width:44px;height:44px;border-radius:12px;background:var(--green-dim);border:1px solid var(--green-line);display:flex;align-items:center;justify-content:center;color:var(--green);margin-bottom:16px}
-  .mod .mic svg{width:22px;height:22px}
-  .mod h3{font-size:18px;margin:0 0 7px;letter-spacing:-.01em}
+  .assist{padding:92px 0;border-bottom:1px solid var(--line)}
+  .assist .head{max-width:740px}
+  .assist h2{font-size:clamp(28px,3.4vw,42px);line-height:1.08;letter-spacing:-.025em;font-weight:800;margin:14px 0 0}
+  .assist .assist-lead{font-size:17px;color:var(--mut);margin:18px 0 0;max-width:640px}
+  .assist .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;margin-top:50px}
+  .mod{border-top:2px solid var(--green-line);padding:22px 0 0;background:none}
+  .mod .mic{width:40px;height:40px;border-radius:11px;background:var(--green-dim);display:flex;align-items:center;justify-content:center;color:var(--green);margin-bottom:15px}
+  .mod .mic svg{width:21px;height:21px}
+  .mod h3{font-size:17.5px;margin:0 0 7px;letter-spacing:-.01em;color:var(--ink)}
   .mod p{font-size:14.5px;color:var(--mut);margin:0}
+  .mod p .m{font-family:var(--mono);font-size:12.5px;color:var(--faint)}
 
   /* ---------------- Liga Brasil ---------------- */
   .liga{position:relative;padding:96px 0;overflow:hidden;background:
@@ -173,7 +175,7 @@
 
   /* ---------------- CTA final ---------------- */
   .cta{padding:100px 0;text-align:center;position:relative;overflow:hidden}
-  .cta::before{content:"";position:absolute;inset:0;background:radial-gradient(600px 300px at 50% 0,rgba(34,197,94,.14),transparent 60%);pointer-events:none}
+  .cta::before{content:"";position:absolute;inset:0;background:radial-gradient(600px 300px at 50% 0,rgba(16,185,129,.14),transparent 60%);pointer-events:none}
   .cta h2{position:relative;font-size:clamp(30px,4vw,48px);letter-spacing:-.03em;font-weight:800;margin:14px 0 0}
   .cta p{position:relative;color:var(--mut);font-size:18px;margin:16px auto 30px;max-width:520px}
   .cta .stores{position:relative;justify-content:center}
@@ -190,7 +192,7 @@
   .form-contato input:focus,.form-contato textarea:focus{border-color:var(--green);box-shadow:0 0 0 3px var(--green-dim)}
   .form-contato textarea{resize:vertical;min-height:130px}
   .btn-contato{background:var(--green);color:var(--over-green);font-weight:800;font-size:16px;border:0;border-radius:13px;padding:15px 20px;cursor:pointer;transition:transform .15s,box-shadow .15s,background .15s}
-  .btn-contato:hover{background:var(--green-hi);transform:translateY(-2px);box-shadow:0 14px 34px rgba(34,197,94,.26)}
+  .btn-contato:hover{background:var(--green-hi);transform:translateY(-2px);box-shadow:0 14px 34px rgba(16,185,129,.26)}
   .btn-contato:disabled{opacity:.6;cursor:default;transform:none;box-shadow:none}
   .form-status{text-align:center;font-size:14px;min-height:20px}
   .form-status.ok{color:var(--green);font-weight:600}
@@ -215,7 +217,7 @@
   .dlpop{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:22px;background:rgba(5,6,6,.72);backdrop-filter:blur(8px)}
   .dlpop.on{display:flex;animation:dlfade .25s ease-out}
   .dlpop-card{position:relative;width:100%;max-width:400px;background:var(--surface);border:1px solid var(--line2);border-radius:24px;overflow:hidden;box-shadow:0 40px 100px rgba(0,0,0,.7);animation:dlpop .3s cubic-bezier(.2,.8,.2,1)}
-  .dlpop-top{position:relative;text-align:center;padding:34px 24px 24px;background:radial-gradient(420px 220px at 50% -40%,rgba(34,197,94,.22),transparent 65%)}
+  .dlpop-top{position:relative;text-align:center;padding:34px 24px 24px;background:radial-gradient(420px 220px at 50% -40%,rgba(16,185,129,.22),transparent 65%)}
   .dlpop-top svg.logo{width:58px;height:58px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
   .dlpop-top h3{font-size:22px;margin:14px 0 0;letter-spacing:-.02em}
   .dlpop-top p{color:var(--mut);font-size:14px;margin:8px auto 0;max-width:290px}
@@ -244,6 +246,15 @@
     .assist .trio{grid-template-columns:1fr}
     .nav-links{display:none}
     .nav-contato{display:none}
+  }
+  /* No celular os mockups de iPhone são redundantes (é o próprio aparelho) e
+     tomam muita tela — escondemos e deixamos o conteúdo respirar. */
+  @media(max-width:700px){
+    .stage{display:none}
+    .moment{padding:58px 0}
+    .assist{padding:60px 0}
+    .liga,.suporte{padding:68px 0}
+    .manifesto{padding:56px 0}
   }
   @media(max-width:560px){
     .wrap{padding:0 20px}
@@ -292,7 +303,7 @@
       <a class="ig" href="https://www.instagram.com/carteiracac/" target="_blank" rel="noopener" aria-label="Instagram da Carteira CAC">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.06 1.8.25 2.2.42.56.22.96.48 1.38.9.42.42.68.82.9 1.38.17.4.36 1 .42 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.06 1.2-.25 1.8-.42 2.2a3.7 3.7 0 0 1-.9 1.38 3.7 3.7 0 0 1-1.38.9c-.4.17-1 .36-2.2.42-1.3.06-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.06-1.8-.25-2.2-.42a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.17-.4-.36-1-.42-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.06-1.2.25-1.8.42-2.2.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.4-.17 1-.36 2.2-.42C8.4 2.2 8.8 2.2 12 2.2m0 1.8c-3.1 0-3.5 0-4.7.07-.9.04-1.4.2-1.7.32-.43.17-.73.37-1.05.69-.32.32-.52.62-.69 1.05-.12.3-.28.8-.32 1.7C3.8 8.5 3.8 8.9 3.8 12s0 3.5.07 4.7c.04.9.2 1.4.32 1.7.17.43.37.73.69 1.05.32.32.62.52 1.05.69.3.12.8.28 1.7.32 1.2.07 1.6.07 4.7.07s3.5 0 4.7-.07c.9-.04 1.4-.2 1.7-.32.43-.17.73-.37 1.05-.69.32-.32.52-.62.69-1.05.12-.3.28-.8.32-1.7.07-1.2.07-1.6.07-4.7s0-3.5-.07-4.7c-.04-.9-.2-1.4-.32-1.7a2.9 2.9 0 0 0-.69-1.05 2.9 2.9 0 0 0-1.05-.69c-.3-.12-.8-.28-1.7-.32C15.5 4 15.1 4 12 4m0 3.05A4.95 4.95 0 1 1 12 17a4.95 4.95 0 0 1 0-9.95m0 1.8a3.15 3.15 0 1 0 0 6.3 3.15 3.15 0 0 0 0-6.3M17.4 5.95a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3"/></svg>
       </a>
-      <a class="nav-contato" href="#contato">Falar com a gente</a>
+      <a class="nav-contato" href="#contato">Falar com a equipe</a>
       <a class="nav-club" href="https://backoffice.carteiracac.com/entidade/login" target="_blank" rel="noopener">🔐 Acesso de clubes</a>
     </div>
   </div>
@@ -303,7 +314,8 @@
   <div class="wrap hero-grid">
     <div>
       <span class="kicker">Caçador · Atirador · Colecionador</span>
-      <h1>A burocracia trabalha contra você.<br>O Carteira CAC trabalha <em>por você.</em></h1>
+      <p class="hero-sobre">A burocracia trabalha contra você.</p>
+      <h1>O Carteira CAC trabalha <em>por você.</em></h1>
       <p class="lead">CRAF, guias de tráfego, laudos, CR e habitualidade — organizados num só lugar, com aviso antes de cada vencimento. Seu assistente particular para se manter regular, sem depender de ninguém.</p>
       <div class="cta-row">
         <div class="stores">
@@ -330,7 +342,7 @@
 <section class="manifesto">
   <div class="wrap">
     <span class="kicker" style="justify-content:center">Nosso propósito</span>
-    <p>Querem te cansar na papelada até você desistir. <span class="hl">A gente simplifica</span> para você continuar firme — e sempre em dia.</p>
+    <p>Querem te cansar na papelada até você desistir. <span class="hl">Nós simplificamos</span> para você continuar firme — e sempre em dia.</p>
     <p class="sub">Ser CAC no Brasil é nadar contra a corrente. A Carteira CAC existe para tirar o peso da burocracia do seu ombro: você cuida do tiro, o app cuida do resto.</p>
   </div>
 </section>
@@ -379,24 +391,25 @@
 <section class="assist">
   <div class="wrap">
     <div class="head">
-      <span class="kicker">O assistente também cuida</span>
-      <h2>Menos tempo em repartição. Mais tempo no estande.</h2>
+      <span class="kicker">Quando ninguém resolve</span>
+      <h2>Se o seu clube não te responde, nós resolvemos.</h2>
+      <p class="assist-lead">Sistema da PF fora do ar, clube que some, exigência de última hora — você não fica na mão. O Carteira CAC assume a papelada e a nossa equipe acompanha até o fim.</p>
     </div>
     <div class="trio">
       <div class="mod">
         <div class="mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
-        <h3>Avisa antes de vencer</h3>
-        <p>No último mês antes de cada vencimento, todo dia — mesmo com o app fechado. Você nunca perde um prazo.</p>
+        <h3>Prazo apertado?</h3>
+        <p>Avisamos antes de cada vencimento, todo dia no último mês — mesmo com o app fechado. Você nunca é pego de surpresa.</p>
       </div>
       <div class="mod">
         <div class="mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></div>
-        <h3>Despachante no app</h3>
-        <p>Renove o CRAF, emita guias e resolva exigências sem sair do app. Acompanhe cada etapa e pague no PIX ou cartão.</p>
+        <h3>Precisa renovar ou emitir guia?</h3>
+        <p>Despachante no app: do pedido ao documento, com acompanhamento de cada etapa e pagamento no PIX ou cartão.</p>
       </div>
       <div class="mod">
         <div class="mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4z"/><path d="m9 12 2 2 4-4"/></svg></div>
-        <h3>Nuvem e segurança</h3>
-        <p>Trocou de celular? Seu acervo volta inteiro. Bloqueio por PIN, Face ID e backup criptografado <span class="m">AES-256</span>.</p>
+        <h3>Perdeu seu histórico?</h3>
+        <p>Seu acervo e documentos ficam seguros na nuvem, só seus — com PIN, Face ID e backup <span class="m">AES-256</span>. Trocou de celular, voltou tudo.</p>
       </div>
     </div>
   </div>
@@ -454,7 +467,7 @@
     <div>
       <span class="kicker">Suporte de verdade</span>
       <h2>Do seu lado, sempre perto.</h2>
-      <p class="desc">Nada de robô que não resolve. Fale com gente que entende de CAC pelo WhatsApp e tenha resposta rápida — da dúvida de documento ao processo de despachante. A gente acompanha de perto, de verdade.</p>
+      <p class="desc">Nada de robô que não resolve. Fale com gente que entende de CAC pelo WhatsApp e tenha resposta rápida — da dúvida de documento ao processo de despachante. Acompanhamos de perto, de verdade.</p>
       <div class="quem"><span class="av">CAC</span> Atendimento humano · resposta no mesmo dia</div>
     </div>
     <div class="chat" aria-label="Exemplo de conversa com o suporte">
@@ -488,7 +501,7 @@
 <section class="contato" id="contato">
   <div class="wrap">
     <div class="sec-title">
-      <span class="kicker" style="justify-content:center">Fale com a gente</span>
+      <span class="kicker" style="justify-content:center">Fale com a equipe</span>
       <h2>A um toque de quem entende de CAC</h2>
       <p>Dúvidas, parcerias ou filiação à Liga? Chame no WhatsApp e fale direto com a nossa equipe — de gente para gente.</p>
     </div>
