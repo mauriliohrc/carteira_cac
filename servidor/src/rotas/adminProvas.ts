@@ -218,35 +218,77 @@ export async function rotasAdminProvas(app: FastifyInstance) {
   });
 
   // -------------------------------------------------------------- moderação
+  // Include + mapeamento comuns do contexto de moderação de uma execução.
+  const incluirContexto = {
+    inscricao: {
+      include: {
+        usuario: { select: { nome: true, cpf: true } },
+        modalidade: { select: { nome: true, ordenamento: true } },
+        prova: { select: { id: true, nome: true } },
+      },
+    },
+  } as const;
+
+  type ExecComContexto = Parameters<typeof apresentarExecucao>[0] & {
+    inscricao: {
+      id: string;
+      armaEspecie: string | null;
+      armaCalibre: string | null;
+      crafNumero: string | null;
+      usuario: { nome: string };
+      modalidade: { nome: string; ordenamento: string };
+      prova: { id: string; nome: string };
+    };
+  };
+
+  function comContexto(e: ExecComContexto) {
+    return {
+      ...apresentarExecucao(e),
+      provaId: e.inscricao.prova.id,
+      provaNome: e.inscricao.prova.nome,
+      modalidadeNome: e.inscricao.modalidade.nome,
+      ordenamento: e.inscricao.modalidade.ordenamento,
+      usuarioNome: e.inscricao.usuario.nome,
+      armaEspecie: e.inscricao.armaEspecie,
+      armaCalibre: e.inscricao.armaCalibre,
+      crafNumero: e.inscricao.crafNumero,
+      inscricaoId: e.inscricao.id,
+    };
+  }
+
   // Fila de moderação: execuções pendentes (com contexto para conferência).
   app.get('/api/admin/execucoes/pendentes', async () => {
     const execucoes = await prisma.execucaoProva.findMany({
       where: { statusModeracao: 'PENDENTE', alvoUploadId: { not: null } },
       orderBy: { criadoEm: 'asc' },
-      include: {
-        inscricao: {
-          include: {
-            usuario: { select: { nome: true, cpf: true } },
-            modalidade: { select: { nome: true, ordenamento: true } },
-            prova: { select: { id: true, nome: true } },
-          },
-        },
-      },
+      include: incluirContexto,
     });
-    return {
-      execucoes: execucoes.map((e) => ({
-        ...apresentarExecucao(e),
-        provaId: e.inscricao.prova.id,
-        provaNome: e.inscricao.prova.nome,
-        modalidadeNome: e.inscricao.modalidade.nome,
-        ordenamento: e.inscricao.modalidade.ordenamento,
-        usuarioNome: e.inscricao.usuario.nome,
-        armaEspecie: e.inscricao.armaEspecie,
-        armaCalibre: e.inscricao.armaCalibre,
-        crafNumero: e.inscricao.crafNumero,
-        inscricaoId: e.inscricao.id,
-      })),
-    };
+    return { execucoes: execucoes.map(comContexto) };
+  });
+
+  // TODAS as execuções (com alvo) de uma prova — pendentes e já moderadas —
+  // para permitir REANALISAR a qualquer momento. Pendentes primeiro, depois as
+  // mais recentes.
+  app.get('/api/admin/provas/:id/execucoes', async (req) => {
+    const { id } = req.params as { id: string };
+    const execucoes = await prisma.execucaoProva.findMany({
+      where: { alvoUploadId: { not: null }, inscricao: { provaId: id } },
+      orderBy: { criadoEm: 'desc' },
+      include: incluirContexto,
+    });
+    const itens = execucoes.map(comContexto);
+    // Pendentes no topo.
+    itens.sort((a, b) => (a.statusModeracao === 'PENDENTE' ? -1 : 0) - (b.statusModeracao === 'PENDENTE' ? -1 : 0));
+    return { execucoes: itens };
+  });
+
+  // Uma execução específica (com contexto) — para abrir a moderação direto de
+  // uma inscrição/ranking, inclusive para rever/remarcar.
+  app.get('/api/admin/execucoes/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const e = await prisma.execucaoProva.findUnique({ where: { id }, include: incluirContexto });
+    if (!e) throw naoEncontrado('Execução não encontrada');
+    return { execucao: comContexto(e) };
   });
 
   app.patch('/api/admin/execucoes/:id/moderar', async (req) => {

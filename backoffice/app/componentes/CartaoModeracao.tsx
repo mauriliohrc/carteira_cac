@@ -1,25 +1,33 @@
 'use client';
 
 import { useState } from 'react';
-import { abrirArquivoApi, api, ErroApi, lerToken, urlApi } from '@/lib/api';
+import { abrirArquivoApi, api, baixarArquivoApi, ErroApi, lerToken, urlApi } from '@/lib/api';
 import { dataHora } from '@/lib/formato';
-import { ROTULO_ORDENAMENTO, type AnaliseAlvo, type ExecucaoModeracao } from '@/lib/tipos';
+import {
+  ROTULO_ORDENAMENTO,
+  ROTULO_STATUS_MODERACAO,
+  type AnaliseAlvo,
+  type ExecucaoModeracao,
+} from '@/lib/tipos';
 
-/** Card de moderação de uma execução: vídeo + alvo (original/IA) + decisão. */
+/** Card de moderação de uma execução: vídeo + alvo (original/IA) + decisão.
+ *  Serve tanto para moderar pela 1ª vez quanto para REANALISAR (remarcar). */
 export function CartaoModeracao({
   execucao: e,
   aoResolver,
+  destacado,
 }: {
   execucao: ExecucaoModeracao;
   aoResolver: () => void;
+  destacado?: boolean;
 }) {
+  const statusAtual = ROTULO_STATUS_MODERACAO[e.statusModeracao];
   const gemini = (e.geminiContagem as AnaliseAlvo | null) ?? null;
   const sugerida = e.geminiPontuacao ?? gemini?.pontuacaoTotal ?? null;
   const [pontuacao, setPontuacao] = useState<string>(sugerida != null ? String(sugerida) : '');
   const [justificativa, setJustificativa] = useState('');
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState<null | 'ACEITO' | 'REJEITADO'>(null);
-  const [verIa, setVerIa] = useState(true);
 
   async function moderar(status: 'ACEITO' | 'REJEITADO') {
     setErro('');
@@ -56,15 +64,39 @@ export function CartaoModeracao({
     }
   }
 
+  async function baixarVideo() {
+    try {
+      await baixarArquivoApi(`/api/admin/execucoes/${e.id}/video`, `video-${e.identificadorAuditoria}.mp4`);
+    } catch (err) {
+      alert(err instanceof ErroApi ? err.message : 'Vídeo indisponível');
+    }
+  }
+
+  async function baixarAlvo() {
+    if (!e.alvoUploadId) return;
+    try {
+      await baixarArquivoApi(`/uploads/${e.alvoUploadId}`, `alvo-${e.identificadorAuditoria}.jpg`);
+    } catch (err) {
+      alert(err instanceof ErroApi ? err.message : 'Foto indisponível');
+    }
+  }
+
   const alvoUrl = e.alvoUploadId ? urlApi(`/uploads/${e.alvoUploadId}`) : null;
   const disparos = gemini?.disparos ?? [];
 
   return (
-    <div className="cartao">
+    <div
+      className="cartao"
+      id={`exec-${e.id}`}
+      style={destacado ? { borderColor: 'var(--acento)', boxShadow: '0 0 0 2px var(--acento)' } : undefined}
+    >
       <div className="cabeca-secao" style={{ marginBottom: 8 }}>
         <div>
           <h3 style={{ margin: 0 }}>
-            {e.provaNome} — {e.modalidadeNome}
+            {e.provaNome} — {e.modalidadeNome}{' '}
+            <span className={`etiqueta ${statusAtual.classe}`} style={{ verticalAlign: 'middle' }}>
+              {statusAtual.rotulo}
+            </span>
           </h3>
           <p className="subtitulo" style={{ margin: '4px 0 0' }}>
             {e.usuarioNome} · {ROTULO_ORDENAMENTO[e.ordenamento]} ·{' '}
@@ -113,11 +145,14 @@ export function CartaoModeracao({
                 src={`${urlApi(`/api/admin/execucoes/${e.id}/video`)}?token=${encodeURIComponent(lerToken() ?? '')}`}
                 style={{ width: '100%', maxHeight: 280, borderRadius: 10, border: '1px solid var(--borda)', background: '#000' }}
               />
-              {e.videoCompactado && (
-                <p className="subtitulo" style={{ margin: '6px 0 0' }}>
-                  Vídeo arquivado (compactado após a moderação).
-                </p>
-              )}
+              <div className="linha-acoes" style={{ marginTop: 6 }}>
+                <button className="secundario pequeno" onClick={baixarVideo}>
+                  ⬇ Baixar vídeo
+                </button>
+                {e.videoCompactado && (
+                  <span className="subtitulo" style={{ fontSize: 12 }}>Arquivado (compactado)</span>
+                )}
+              </div>
             </>
           ) : (
             <div className="vazio" style={{ borderRadius: 10, border: '1px dashed var(--borda)' }}>
@@ -128,53 +163,72 @@ export function CartaoModeracao({
 
         {/* Foto do alvo com marcação da IA */}
         <div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 6,
-            }}
-          >
-            <span style={{ fontSize: 12, color: 'var(--texto-suave)' }}>Foto do alvo</span>
-            {disparos.length > 0 && (
-              <label style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
-                <input type="checkbox" checked={verIa} onChange={(ev) => setVerIa(ev.target.checked)} style={{ width: 'auto' }} />
-                Marcações da IA
-              </label>
-            )}
-          </div>
+          <div style={{ fontSize: 12, color: 'var(--texto-suave)', marginBottom: 6 }}>Foto do alvo</div>
           {alvoUrl ? (
-            <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--borda)', background: 'var(--superficie-2)' }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={alvoUrl} alt="Foto do alvo" style={{ display: 'block', width: '100%', maxHeight: 320, objectFit: 'contain' }} />
-              {verIa &&
-                disparos.map((d, i) => (
-                  <span
-                    key={i}
-                    title={`${d.regiao} · ${d.pontos} pts`}
-                    style={{
-                      position: 'absolute',
-                      left: `${(d.x ?? 0) * 100}%`,
-                      top: `${(d.y ?? 0) * 100}%`,
-                      transform: 'translate(-50%, -50%)',
-                      width: 22,
-                      height: 22,
-                      borderRadius: 999,
-                      border: '2px solid #F2C94C',
-                      background: 'rgba(242,201,76,0.28)',
-                      color: '#fff',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {i + 1}
-                  </span>
-                ))}
-            </div>
+            <>
+              {/* Análise da IA (original + marcação dos disparos sobreposta) */}
+              {disparos.length > 0 ? (
+                <>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--latao)', marginBottom: 4 }}>
+                    Análise da IA
+                  </div>
+                  <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--borda)', background: 'var(--superficie-2)' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={alvoUrl} alt="Alvo analisado pela IA" style={{ display: 'block', width: '100%', maxHeight: 260, objectFit: 'contain' }} />
+                    {disparos.map((d, i) => (
+                      <span
+                        key={i}
+                        title={`${d.regiao} · ${d.pontos} pts`}
+                        style={{
+                          position: 'absolute',
+                          left: `${(d.x ?? 0) * 100}%`,
+                          top: `${(d.y ?? 0) * 100}%`,
+                          transform: 'translate(-50%, -50%)',
+                          width: 22,
+                          height: 22,
+                          borderRadius: 999,
+                          border: '2px solid #F2C94C',
+                          background: 'rgba(242,201,76,0.28)',
+                          color: '#fff',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {i + 1}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              {/* Original (clicável: abre em tela cheia em nova aba) */}
+              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-suave)', margin: '10px 0 4px' }}>
+                Original
+              </div>
+              <a href={alvoUrl} target="_blank" rel="noreferrer" title="Ver original em tela cheia">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={alvoUrl}
+                  alt="Foto original do alvo"
+                  style={{ display: 'block', width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--borda)', background: 'var(--superficie-2)', cursor: 'zoom-in' }}
+                />
+              </a>
+
+              <div className="linha-acoes" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <a href={alvoUrl} target="_blank" rel="noreferrer">
+                  <button className="secundario pequeno">Ver original</button>
+                </a>
+                <button className="secundario pequeno" onClick={baixarAlvo}>
+                  ⬇ Baixar foto
+                </button>
+                <button className="secundario pequeno" onClick={verCraf}>
+                  Ver CRAF
+                </button>
+              </div>
+            </>
           ) : (
             <div className="vazio" style={{ borderRadius: 10, border: '1px dashed var(--borda)' }}>
               Foto ainda não enviada.

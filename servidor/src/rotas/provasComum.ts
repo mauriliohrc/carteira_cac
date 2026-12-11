@@ -149,13 +149,17 @@ export async function montarRankingModalidade(modalidadeId: string) {
   });
 
   const melhorPorUsuario = new Map<string, { usuarioId: string; nome: string; pontuacao: number }>();
+  const execPorUsuario = new Map<string, string>();
   for (const e of execs) {
     const u = e.inscricao.usuario;
     const pont = e.pontuacaoFinal as number;
     const atual = melhorPorUsuario.get(u.id);
     const melhor =
       !atual || (modalidade.ordenamento === 'MENOR' ? pont < atual.pontuacao : pont > atual.pontuacao);
-    if (melhor) melhorPorUsuario.set(u.id, { usuarioId: u.id, nome: u.nome, pontuacao: pont });
+    if (melhor) {
+      melhorPorUsuario.set(u.id, { usuarioId: u.id, nome: u.nome, pontuacao: pont });
+      execPorUsuario.set(u.id, e.id);
+    }
   }
 
   const ranqueados = ranquear([...melhorPorUsuario.values()], modalidade.ordenamento);
@@ -166,6 +170,7 @@ export async function montarRankingModalidade(modalidadeId: string) {
       nome: r.nome,
       pontuacao: r.pontuacao,
       posicao: r.posicao,
+      execucaoId: execPorUsuario.get(r.usuarioId) ?? null,
     })),
   };
 }

@@ -59,6 +59,28 @@ export async function abrirArquivoApi(caminho: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/**
+ * Baixa um arquivo de uma rota (com Bearer) e força o download com um nome.
+ * Funciona mesmo cross-origin (API ≠ backoffice), pois busca como blob.
+ */
+export async function baixarArquivoApi(caminho: string, nomeArquivo: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const t = lerToken();
+  if (t) headers['Authorization'] = `Bearer ${t}`;
+  const resp = await fetch(`${BASE}${caminho}`, { headers });
+  if (!resp.ok) {
+    const dados = await resp.json().catch(() => ({}));
+    throw new ErroApi(resp.status, dados?.erro ?? 'Arquivo indisponível');
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 export class ErroApi extends Error {
   constructor(
     public status: number,

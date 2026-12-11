@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { baixarCsv } from '@/lib/csv';
 import { ROTULO_CATEGORIA_ARMAMENTO, type LinhaRankingModalidade, type ProvaLiga } from '@/lib/tipos';
@@ -42,7 +42,14 @@ function Ranking() {
         </div>
       ) : (
         prova.modalidades.map((m) => (
-          <RankingModalidade key={m.id} modalidadeId={m.id} nome={m.nome} categoria={m.categoriaArmamento} provaNome={prova.nome} />
+          <RankingModalidade
+            key={m.id}
+            provaId={id}
+            modalidadeId={m.id}
+            nome={m.nome}
+            categoria={m.categoriaArmamento}
+            provaNome={prova.nome}
+          />
         ))
       )}
     </>
@@ -50,16 +57,19 @@ function Ranking() {
 }
 
 function RankingModalidade({
+  provaId,
   modalidadeId,
   nome,
   categoria,
   provaNome,
 }: {
+  provaId: string;
   modalidadeId: string;
   nome: string;
   categoria: keyof typeof ROTULO_CATEGORIA_ARMAMENTO;
   provaNome: string;
 }) {
+  const router = useRouter();
   const [linhas, setLinhas] = useState<LinhaRankingModalidade[] | null>(null);
 
   useEffect(() => {
@@ -107,7 +117,12 @@ function RankingModalidade({
             </thead>
             <tbody>
               {linhas.map((l) => (
-                <tr key={l.usuarioId}>
+                <tr
+                  key={l.usuarioId}
+                  onClick={l.execucaoId ? () => router.push(`/provas/${provaId}/moderacao?exec=${l.execucaoId}`) : undefined}
+                  style={l.execucaoId ? { cursor: 'pointer' } : undefined}
+                  title={l.execucaoId ? 'Abrir moderação desta execução' : undefined}
+                >
                   <td>{l.posicao}º</td>
                   <td>{l.nome}</td>
                   <td style={{ textAlign: 'right' }}>{l.pontuacao}</td>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { reais } from '@/lib/formato';
 import { baixarCsv } from '@/lib/csv';
@@ -35,6 +35,7 @@ function Tile({ rotulo, valor, cor }: { rotulo: string; valor: string; cor?: str
 
 function Visao() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [prova, setProva] = useState<ProvaLiga | null>(null);
   const [inscricoes, setInscricoes] = useState<InscricaoProva[] | null>(null);
   const [filtroMod, setFiltroMod] = useState<string>('');
@@ -147,8 +148,14 @@ function Visao() {
               {filtradas.map((i) => {
                 const pg = ROTULO_STATUS_INSCRICAO[i.status];
                 const mod = i.execucao ? ROTULO_STATUS_MODERACAO[i.execucao.statusModeracao] : null;
+                const execId = i.execucao?.id;
                 return (
-                  <tr key={i.id}>
+                  <tr
+                    key={i.id}
+                    onClick={execId ? () => router.push(`/provas/${id}/moderacao?exec=${execId}`) : undefined}
+                    style={execId ? { cursor: 'pointer' } : undefined}
+                    title={execId ? 'Abrir moderação desta execução' : undefined}
+                  >
                     <td>{i.usuarioNome}</td>
                     <td>{i.modalidadeNome}</td>
                     <td>

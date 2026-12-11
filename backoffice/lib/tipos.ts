@@ -1156,4 +1156,5 @@ export interface LinhaRankingModalidade {
   nome: string;
   pontuacao: number;
   posicao: number;
+  execucaoId: string | null;
 }
