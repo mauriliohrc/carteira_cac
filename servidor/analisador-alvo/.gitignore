@@ -1,0 +1,6 @@
+# Virtualenv (criado localmente/no servidor; nunca versionar)
+.venv/
+# Saídas de teste do protótipo de CV
+saida/
+__pycache__/
+*.pyc

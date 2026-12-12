@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ErroApi } from '@/lib/api';
 import {
+  ABRANGENCIAS_COM_ENTIDADE,
   ROTULO_ABRANGENCIA,
   type AbrangenciaProva,
   type Entidade,
@@ -57,6 +58,12 @@ export interface DadosProva {
   dataInicio: string; // YYYY-MM-DD
   dataFim: string; // YYYY-MM-DD
   ativo: boolean;
+  disponivel: boolean;
+}
+
+/** True se a abrangência escolhida exige lista de entidades. */
+function exigeEntidade(a: AbrangenciaProva): boolean {
+  return ABRANGENCIAS_COM_ENTIDADE.includes(a);
 }
 
 function inicial(p?: ProvaLiga): DadosProva {
@@ -71,6 +78,7 @@ function inicial(p?: ProvaLiga): DadosProva {
     dataInicio: paraData(p?.dataInicio ?? null),
     dataFim: paraData(p?.dataFim ?? null),
     ativo: p?.ativo ?? true,
+    disponivel: p?.disponivel ?? false,
   };
 }
 
@@ -82,11 +90,12 @@ export function paraPayload(d: DadosProva) {
     bannerUrl: ou(d.bannerUrl),
     regras: ou(d.regras),
     abrangencia: d.abrangencia,
-    entidadeIds: d.abrangencia === 'ESPECIFICA' ? d.entidadeIds : [],
+    entidadeIds: exigeEntidade(d.abrangencia) ? d.entidadeIds : [],
     valorPacoteCentavos: campoParaCentavos(d.valorPacote),
     dataInicio: d.dataInicio,
     dataFim: d.dataFim,
     ativo: d.ativo,
+    disponivel: d.disponivel,
   };
 }
 
@@ -165,8 +174,8 @@ export function FormularioProva({
       setErro('A data de fim não pode ser antes do início.');
       return;
     }
-    if (d.abrangencia === 'ESPECIFICA' && d.entidadeIds.length === 0) {
-      setErro('Escolha ao menos uma entidade para a abrangência específica.');
+    if (exigeEntidade(d.abrangencia) && d.entidadeIds.length === 0) {
+      setErro('Escolha ao menos uma entidade para este público.');
       return;
     }
     setSalvando(true);
@@ -271,7 +280,7 @@ export function FormularioProva({
             </label>
           ))}
         </div>
-        {d.abrangencia === 'ESPECIFICA' && (
+        {exigeEntidade(d.abrangencia) && (
           <div
             style={{
               marginTop: 10,
@@ -305,8 +314,11 @@ export function FormularioProva({
           </div>
         )}
         <p className="ajuda-previa">
-          Nacional: todo filiado ativo da liga vê e pode se inscrever. Específica: só filiados
-          vinculados às entidades escolhidas.
+          <strong>Nacional:</strong> todo filiado ativo da liga.{' '}
+          <strong>Entidades específicas:</strong> filiados vinculados às entidades escolhidas.{' '}
+          <strong>Aberta a todos:</strong> qualquer usuário do app, sem exigir filiação nem
+          vínculo. <strong>Entidade:</strong> quem tem vínculo com as entidades escolhidas, mesmo
+          sem ser filiado à liga.
         </p>
       </div>
 
@@ -358,11 +370,26 @@ export function FormularioProva({
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
           <input
             type="checkbox"
+            checked={d.disponivel}
+            onChange={(e) => set('disponivel', e.target.checked)}
+            style={{ width: 'auto' }}
+          />
+          Disponível no app (publicada — aparece na listagem para quem tem acesso)
+        </label>
+        <p className="ajuda-previa">
+          Desmarque para manter como rascunho: a prova não é listada na API do app.
+        </p>
+      </div>
+
+      <div className="campo">
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
             checked={d.ativo}
             onChange={(e) => set('ativo', e.target.checked)}
             style={{ width: 'auto' }}
           />
-          Ativa (visível no app enquanto dentro do prazo)
+          Ativa (não arquivada; respeita o prazo de início/fim)
         </label>
       </div>
 

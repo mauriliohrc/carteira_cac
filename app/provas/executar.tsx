@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as FS from 'expo-file-system/legacy';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -26,28 +35,67 @@ import {
 } from '@/provas/api';
 import type { Inscricao, Prova } from '@/provas/tipos';
 
-type Etapa = 'intro' | 'gravar' | 'revisar' | 'enviandoVideo' | 'alvo' | 'enviandoAlvo' | 'concluido';
+type Etapa =
+  | 'intro'
+  | 'seguranca'
+  | 'gravar'
+  | 'revisar'
+  | 'enviandoVideo'
+  | 'alvo'
+  | 'enviandoAlvo'
+  | 'concluido';
 
 /** Sub-etapas DENTRO da gravação única e contínua (só overlays mudam). */
-type SubGravacao = 'alvo' | 'arma' | 'posicionar' | 'prova';
+type SubGravacao = 'alvo' | 'arma' | 'posicionar' | 'prova' | 'alvoFinal';
 
 /** Duração da prova em segundos (tempo de execução dos disparos). */
 const TEMPO_PROVA_SEG = 300; // 5 min
 
-const PASSOS: Record<SubGravacao, { n: number; titulo: string; dica: string; dur?: number }> = {
-  alvo: { n: 1, titulo: 'Aponte para o alvo', dica: 'Enquadre o alvo por alguns segundos.', dur: 3 },
+/** Total de passos guiados dentro do vídeo contínuo (exibido como "Etapa N de X"). */
+const TOTAL_PASSOS = 5;
+
+type Passo = {
+  n: number;
+  titulo: string;
+  dica: string;
+  icone: keyof typeof Ionicons.glyphMap;
+  dur?: number;
+};
+
+const PASSOS: Record<SubGravacao, Passo> = {
+  alvo: {
+    n: 1,
+    titulo: 'Aponte para o alvo',
+    dica: 'Ao continuar, você terá alguns segundos para enquadrar o alvo. Deixe-o bem visível no centro da tela.',
+    icone: 'locate-outline',
+    dur: 3,
+  },
   arma: {
     n: 2,
     titulo: 'Mostre a arma',
-    dica: 'Arma na bancada, DESMUNICIADA, com o número de série visível.',
+    dica: 'Arma na bancada, DESMUNICIADA, com o número de série visível. Ao continuar, você terá alguns segundos para filmá-la de perto.',
+    icone: 'lock-closed-outline',
     dur: 3,
   },
   posicionar: {
     n: 3,
     titulo: 'Posicione o celular',
-    dica: 'Deixe o celular firme, filmando a linha de tiro e o alvo. Quando estiver pronto, inicie a prova.',
+    dica: 'Deixe o celular firme, filmando a linha de tiro e o alvo. Confira o enquadramento acima. Quando estiver pronto, inicie a prova.',
+    icone: 'phone-portrait-outline',
   },
-  prova: { n: 4, titulo: 'Prova em andamento', dica: 'Faça seus disparos — o tempo está correndo.' },
+  prova: {
+    n: 4,
+    titulo: 'Prova em andamento',
+    dica: 'Faça seus disparos — o tempo está correndo.',
+    icone: 'timer-outline',
+  },
+  alvoFinal: {
+    n: 5,
+    titulo: 'Filme o alvo de perto',
+    dica: 'Terminou os disparos? Ao continuar, aproxime o celular do alvo e enquadre os disparos de perto por alguns segundos. Isso comprova que o alvo não foi alterado após a prova.',
+    icone: 'scan-outline',
+    dur: 3,
+  },
 };
 
 function mmss(seg: number): string {
@@ -215,6 +263,10 @@ export default function ExecutarProva() {
       porContando(false);
       porSub('posicionar');
     } else if (sub === 'prova') {
+      // Fim do tempo: não encerra ainda — vai filmar o alvo de perto (prova
+      // anti-adulteração dentro do mesmo vídeo contínuo).
+      irParaAlvoFinal();
+    } else if (sub === 'alvoFinal') {
       encerrar();
     }
   }
@@ -231,6 +283,14 @@ export default function ExecutarProva() {
     porSub('prova');
     porSeg(TEMPO_PROVA_SEG);
     porContando(true);
+  }
+
+  /** Fim dos disparos: abre o passo final de filmar o alvo de perto (ainda
+   *  gravando). O usuário confirma e a contagem de 3s roda antes de encerrar. */
+  function irParaAlvoFinal() {
+    porContando(false);
+    porSub('alvoFinal');
+    porSeg(0);
   }
 
   /** Encerra a gravação (fim do tempo ou "Encerrar"): para o vídeo e salva. */
@@ -349,9 +409,28 @@ export default function ExecutarProva() {
     );
   }
 
+  const modalidade = prova.modalidades.find((m) => m.id === inscricao.modalidadeId) ?? null;
+  const distanciaMetros = modalidade?.distanciaMetros ?? null;
+
+  // Onboarding de SEGURANÇA (tela cheia): passos obrigatórios antes de gravar.
+  if (etapa === 'seguranca') {
+    return (
+      <OnboardingSeguranca
+        distanciaMetros={distanciaMetros}
+        aoVoltar={() => setEtapa('intro')}
+        aoConcluir={comecarGravacao}
+      />
+    );
+  }
+
   // Tela cheia da câmera: um ÚNICO vídeo contínuo, com etapas guiadas por cima.
   if (etapa === 'gravar') {
     const passo = PASSOS[subetapa];
+    // Enquanto o usuário não confirma (e fora da prova), mostra um painel de
+    // onboarding por cima da câmera: deixa claro que é PREPARAÇÃO, não a prova
+    // valendo. A câmera continua gravando atrás (chip REC no topo).
+    const aguardando = !contando && subetapa !== 'prova';
+    const ehAlerta = subetapa === 'arma';
     return (
       <View style={p.camRaiz}>
         <CameraView
@@ -370,7 +449,9 @@ export default function ExecutarProva() {
             <View style={p.gravandoPonto} />
             <Text style={p.gravandoTexto}>REC</Text>
           </View>
-          <Text style={p.etapaTexto}>Etapa {passo.n} de 4</Text>
+          <Text style={p.etapaTexto}>
+            Etapa {passo.n} de {TOTAL_PASSOS}
+          </Text>
           <Pressable onPress={cancelarGravacao} hitSlop={8}>
             <Ionicons name="close" size={24} color="#fff" />
           </Pressable>
@@ -385,32 +466,59 @@ export default function ExecutarProva() {
           </View>
         ) : null}
 
-        {/* Rodapé: instrução + ação da etapa */}
-        <View style={p.camBarra}>
-          <Text style={p.passoTitulo}>{passo.titulo}</Text>
-          <Text style={p.camDica}>{passo.dica}</Text>
-
-          {!contando && (subetapa === 'alvo' || subetapa === 'arma') ? (
-            <Pressable onPress={confirmarEtapa} style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}>
-              <Ionicons name="timer-outline" size={18} color="#05160C" />
-              <Text style={p.botaoCamTexto}>Estou pronto — contar {passo.dur ?? 3}s</Text>
-            </Pressable>
-          ) : null}
-
-          {subetapa === 'posicionar' ? (
-            <Pressable onPress={iniciarProva} style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}>
-              <Ionicons name="play" size={18} color="#05160C" />
-              <Text style={p.botaoCamTexto}>Iniciar prova ({mmss(TEMPO_PROVA_SEG)})</Text>
-            </Pressable>
-          ) : null}
-
-          {subetapa === 'prova' ? (
-            <Pressable onPress={encerrar} style={({ pressed }) => [p.botaoCamPerigo, pressed && { opacity: 0.85 }]}>
+        {/* Barra inferior só durante a prova (encerrar os disparos) */}
+        {subetapa === 'prova' ? (
+          <View style={p.camBarra}>
+            <Text style={p.passoTitulo}>{passo.titulo}</Text>
+            <Text style={p.camDica}>{passo.dica}</Text>
+            <Pressable
+              onPress={irParaAlvoFinal}
+              style={({ pressed }) => [p.botaoCamPerigo, pressed && { opacity: 0.85 }]}
+            >
               <Ionicons name="stop" size={18} color="#fff" />
-              <Text style={p.botaoCamPerigoTexto}>Encerrar prova</Text>
+              <Text style={p.botaoCamPerigoTexto}>Encerrar disparos</Text>
             </Pressable>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
+
+        {/* Painel de onboarding: instrução prominente + ação. A câmera fica
+            visível (atenuada) acima, então o atirador confere o enquadramento. */}
+        {aguardando ? (
+          <View style={p.prepScrim}>
+            <View style={p.prepCard}>
+              <View style={[p.prepEmblema, ehAlerta && p.prepEmblemaAlerta]}>
+                <Ionicons
+                  name={passo.icone}
+                  size={34}
+                  color={ehAlerta ? '#F3B0A4' : '#B9D08A'}
+                />
+              </View>
+              <Text style={p.prepPasso}>
+                Passo {passo.n} de {TOTAL_PASSOS}
+              </Text>
+              <Text style={p.prepTitulo}>{passo.titulo}</Text>
+              <Text style={p.prepDica}>{passo.dica}</Text>
+
+              {subetapa === 'posicionar' ? (
+                <Pressable
+                  onPress={iniciarProva}
+                  style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}
+                >
+                  <Ionicons name="play" size={18} color="#05160C" />
+                  <Text style={p.botaoCamTexto}>Iniciar prova ({mmss(TEMPO_PROVA_SEG)})</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={confirmarEtapa}
+                  style={({ pressed }) => [p.botaoCam, pressed && { opacity: 0.85 }]}
+                >
+                  <Ionicons name="timer-outline" size={18} color="#05160C" />
+                  <Text style={p.botaoCamTexto}>Estou pronto — contar {passo.dur ?? 3}s</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -431,10 +539,11 @@ export default function ExecutarProva() {
             <Ionicons name="information-circle-outline" size={18} color={c.primario} />
             <Text style={p.dicaTexto}>
               1. Aponte para o alvo (3s) · 2. Mostre a arma e o nº de série (3s) · 3. Posicione o
-              celular · 4. Faça a prova ({mmss(TEMPO_PROVA_SEG)}). Não feche o app durante a gravação.
+              celular · 4. Faça a prova ({mmss(TEMPO_PROVA_SEG)}) · 5. Filme o alvo de perto (3s).
+              Não feche o app durante a gravação.
             </Text>
           </View>
-          <Botao titulo="Iniciar gravação" icone="videocam-outline" aoTocar={comecarGravacao} />
+          <Botao titulo="Continuar" icone="arrow-forward-outline" aoTocar={() => setEtapa('seguranca')} />
         </Cartao>
       ) : null}
 
@@ -503,6 +612,138 @@ export default function ExecutarProva() {
         </Cartao>
       ) : null}
     </Tela>
+  );
+}
+
+type PassoSeguranca = {
+  icone: keyof typeof Ionicons.glyphMap;
+  titulo: string;
+  descricao: string;
+  /** Passo crítico (destacado em vermelho): arma desmuniciada. */
+  alerta?: boolean;
+};
+
+/**
+ * Onboarding de SEGURANÇA antes de gravar. Três passos ilustrados (distância do
+ * alvo, arma desmuniciada, iniciar gravação) que o atirador avança um a um —
+ * critério de segurança para evitar acidentes. A distância vem da modalidade.
+ */
+function OnboardingSeguranca({
+  distanciaMetros,
+  aoVoltar,
+  aoConcluir,
+}: {
+  distanciaMetros: number | null;
+  aoVoltar: () => void;
+  aoConcluir: () => void;
+}) {
+  const c = useCores();
+  const p = useEstilos(folha);
+  const { width } = useWindowDimensions();
+  const scroll = useRef<ScrollView>(null);
+  const [indice, setIndice] = useState(0);
+
+  const passos = useMemo<PassoSeguranca[]>(
+    () => [
+      {
+        icone: 'flag-outline',
+        titulo: distanciaMetros
+          ? `Posicione o alvo a ${distanciaMetros} metros`
+          : 'Posicione o alvo na distância da modalidade',
+        descricao: distanciaMetros
+          ? `A regra desta modalidade exige o alvo a ${distanciaMetros} metros da linha de tiro. Monte o alvo exatamente nessa distância antes de continuar.`
+          : 'Monte o alvo na distância exigida pelo regulamento da modalidade antes de continuar.',
+      },
+      {
+        icone: 'lock-closed-outline',
+        titulo: 'Arma desmuniciada na bancada',
+        descricao:
+          'Deixe a arma SEM MUNIÇÃO sobre a bancada, apontada para a área de tiro. Confirme que não há munição na câmara nem no carregador. Só manuseie a arma quando a gravação pedir.',
+        alerta: true,
+      },
+      {
+        icone: 'videocam-outline',
+        titulo: 'Inicie a gravação no app',
+        descricao:
+          'Com o alvo posicionado e a arma desmuniciada na bancada, inicie a gravação. O app vai guiar você pelas etapas: alvo, arma com o nº de série, posicionar o celular, a prova e, no fim, filmar o alvo de perto.',
+      },
+    ],
+    [distanciaMetros]
+  );
+
+  const ultimo = indice === passos.length - 1;
+
+  function avancar() {
+    if (ultimo) {
+      aoConcluir();
+      return;
+    }
+    const prox = indice + 1;
+    scroll.current?.scrollTo({ x: prox * width, animated: true });
+    setIndice(prox);
+  }
+
+  function aoRolar(e: { nativeEvent: { contentOffset: { x: number } } }) {
+    const i = Math.round(e.nativeEvent.contentOffset.x / width);
+    if (i !== indice) setIndice(i);
+  }
+
+  return (
+    <View style={p.segRaiz}>
+      <View style={p.segTopo}>
+        <Pressable onPress={aoVoltar} hitSlop={10} style={p.segVoltar}>
+          <Ionicons name="arrow-back" size={22} color={c.texto} />
+        </Pressable>
+        <View style={p.segBadge}>
+          <Ionicons name="shield-checkmark" size={14} color={c.primario} />
+          <Text style={p.segBadgeTexto}>Segurança</Text>
+        </View>
+        <View style={{ width: 22 }} />
+      </View>
+
+      <ScrollView
+        ref={scroll}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={aoRolar}
+      >
+        {passos.map((s, i) => (
+          <View key={s.titulo} style={[p.segSlide, { width }]}>
+            <View style={[p.segEmblema, s.alerta && p.segEmblemaAlerta]}>
+              <Ionicons name={s.icone} size={60} color={s.alerta ? c.perigo : c.primario} />
+            </View>
+            <Text style={p.segPassoN}>
+              Passo {i + 1} de {passos.length}
+            </Text>
+            <Text style={p.segTitulo}>{s.titulo}</Text>
+            <Text style={p.segDescricao}>{s.descricao}</Text>
+            {s.alerta ? (
+              <View style={p.segAlerta}>
+                <Ionicons name="warning-outline" size={18} color={c.perigo} />
+                <Text style={p.segAlertaTexto}>
+                  Nunca manuseie a arma municiada fora da hora do disparo. Segurança em primeiro
+                  lugar.
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ))}
+      </ScrollView>
+
+      <View style={p.segPontos}>
+        {passos.map((s, i) => (
+          <View key={s.titulo} style={[p.segPonto, i === indice && p.segPontoAtivo]} />
+        ))}
+      </View>
+      <View style={p.segRodape}>
+        <Botao
+          titulo={ultimo ? 'Entendi — iniciar gravação' : 'Continuar'}
+          icone={ultimo ? 'videocam-outline' : 'arrow-forward-outline'}
+          aoTocar={avancar}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -607,6 +848,68 @@ const folha = (c: Paleta) =>
     passoNum: { ...tipo.etiqueta, fontSize: 12, color: c.textoFraco },
     passoTexto: { ...tipo.legenda, color: c.textoFraco },
 
+    // ----- Onboarding de segurança -----
+    segRaiz: { flex: 1, backgroundColor: c.fundo },
+    segTopo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 56,
+      paddingHorizontal: espaco.lg,
+      paddingBottom: espaco.md,
+    },
+    segVoltar: { padding: 2 },
+    segBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: c.primarioFraco,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    segBadgeTexto: { ...tipo.etiqueta, fontSize: 12, color: c.primario, fontWeight: '700' },
+    segSlide: {
+      flex: 1,
+      paddingHorizontal: espaco.xl,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: espaco.md,
+    },
+    segEmblema: {
+      width: 128,
+      height: 128,
+      borderRadius: 64,
+      backgroundColor: c.primarioFraco,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: espaco.sm,
+    },
+    segEmblemaAlerta: { backgroundColor: c.perigoFraco },
+    segPassoN: { ...tipo.etiqueta, fontSize: 12, color: c.textoFraco, letterSpacing: 0.5 },
+    segTitulo: { ...tipo.titulo, fontSize: 22, color: c.texto, textAlign: 'center' },
+    segDescricao: {
+      ...tipo.corpo,
+      color: c.textoMedio,
+      textAlign: 'center',
+      lineHeight: 22,
+      paddingHorizontal: espaco.sm,
+    },
+    segAlerta: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: espaco.sm,
+      backgroundColor: c.perigoFraco,
+      borderRadius: raio.md,
+      padding: espaco.md,
+      marginTop: espaco.sm,
+    },
+    segAlertaTexto: { ...tipo.corpoPequeno, color: c.perigo, flex: 1, fontWeight: '600', lineHeight: 18 },
+    segPontos: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: espaco.lg },
+    segPonto: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.superficieAlta },
+    segPontoAtivo: { backgroundColor: c.primario, width: 22 },
+    segRodape: { paddingHorizontal: espaco.lg, paddingBottom: 40 },
+
     camRaiz: { flex: 1, backgroundColor: '#000' },
     camTopo: {
       position: 'absolute',
@@ -639,6 +942,53 @@ const folha = (c: Paleta) =>
       textShadowOffset: { width: 0, height: 2 },
     },
     passoTitulo: { ...tipo.titulo, fontSize: 18, color: '#fff', textAlign: 'center' },
+
+    // ----- Painel de onboarding sobreposto à câmera -----
+    prepScrim: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(5,10,7,0.5)',
+      justifyContent: 'flex-end',
+    },
+    prepCard: {
+      backgroundColor: '#0E1512',
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.12)',
+      paddingHorizontal: espaco.xl,
+      paddingTop: espaco.xl,
+      paddingBottom: 44,
+      alignItems: 'center',
+      gap: espaco.sm,
+    },
+    prepEmblema: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: 'rgba(147,173,101,0.16)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: espaco.xs,
+    },
+    prepEmblemaAlerta: { backgroundColor: 'rgba(203,91,69,0.18)' },
+    prepPasso: {
+      ...tipo.etiqueta,
+      fontSize: 12,
+      color: 'rgba(255,255,255,0.55)',
+      letterSpacing: 0.5,
+    },
+    prepTitulo: { ...tipo.titulo, fontSize: 22, color: '#fff', textAlign: 'center' },
+    prepDica: {
+      ...tipo.corpo,
+      color: 'rgba(255,255,255,0.82)',
+      textAlign: 'center',
+      lineHeight: 21,
+      marginBottom: espaco.md,
+    },
     botaoCam: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -99,6 +99,8 @@ function Push() {
   const [excluirEntidades, setExcluirEntidades] = useState(false);
   const [excluirIds, setExcluirIds] = useState<string[]>([]);
   const [soDesatualizados, setSoDesatualizados] = useState(false);
+  const [versaoIgualAtivo, setVersaoIgualAtivo] = useState(false);
+  const [versaoIgual, setVersaoIgual] = useState('');
   const [versoes, setVersoes] = useState<AppVersoes | null>(null);
   const [semArma, setSemArma] = useState(false);
   const [semEmail, setSemEmail] = useState(false);
@@ -111,6 +113,13 @@ function Push() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [resultado, setResultado] = useState<string | null>(null);
+  // Pop-up de confirmação: prévia (dry-run) de quem será atingido antes de enviar.
+  const [previa, setPrevia] = useState<{
+    resumo: string;
+    totalUsuarios: number;
+    totalTokens: number;
+  } | null>(null);
+  const [carregandoPrevia, setCarregandoPrevia] = useState(false);
 
   // ---- Lembrete de habitualidade (push personalizado por usuário) ----
   const [tituloFalta, setTituloFalta] = useState('🎯 Faltam {faltam} habitualidades');
@@ -180,17 +189,39 @@ function Push() {
     // Exclusão por entidade e filtro de versão valem para qualquer base.
     if (excluirEntidades && excluirIds.length) pub.excluirEntidadeIds = excluirIds;
     if (soDesatualizados && versoes?.latest) pub.versaoMenorQue = versoes.latest;
+    if (versaoIgualAtivo && versaoIgual) pub.versaoIgual = versaoIgual;
     return pub;
   }
 
   const publicoValido =
     (base !== 'USUARIO' || !!usuarioId) &&
     (!permiteFiltroConta || !entidadeAtiva || !!entidadeId) &&
-    (!permiteFiltroConta || !inativosAtivo || dias >= 1);
+    (!permiteFiltroConta || !inativosAtivo || dias >= 1) &&
+    (!versaoIgualAtivo || !!versaoIgual);
 
+  /** Passo 1: calcula a prévia (sem enviar) e abre o pop-up de confirmação. */
+  async function abrirConfirmacao() {
+    setErro('');
+    setResultado(null);
+    setCarregandoPrevia(true);
+    try {
+      const r = await api<{ resumo: string; totalUsuarios: number; totalTokens: number }>(
+        '/api/admin/push/previa',
+        { metodo: 'POST', corpo: { publico: montarPublico() } }
+      );
+      setPrevia(r);
+    } catch (e) {
+      setErro(e instanceof ErroApi ? e.message : 'Falha ao calcular o público');
+    } finally {
+      setCarregandoPrevia(false);
+    }
+  }
+
+  /** Passo 2: envia de fato (chamado só ao confirmar no pop-up). */
   async function enviar() {
     setErro('');
     setResultado(null);
+    setPrevia(null);
     setEnviando(true);
     const dadosDoDestino = DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
     try {
@@ -549,6 +580,39 @@ function Push() {
                   Só desatualizados{' '}
                   {versoes?.latest ? `(versão < ${versoes.latest})` : '(sem dados de versão)'}
                 </label>
+
+                <label
+                  className="radio-opcao"
+                  style={{
+                    cursor: versoes?.versoes?.length ? 'pointer' : 'not-allowed',
+                    opacity: versoes?.versoes?.length ? 1 : 0.6,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={versaoIgualAtivo}
+                    onChange={(e) => setVersaoIgualAtivo(e.target.checked)}
+                    disabled={!versoes?.versoes?.length}
+                    style={{ width: 'auto' }}
+                  />
+                  Só atualizados na versão
+                </label>
+                {versaoIgualAtivo && (
+                  <select
+                    value={versaoIgual}
+                    onChange={(e) => setVersaoIgual(e.target.value)}
+                    style={{ marginLeft: 26, maxWidth: 240 }}
+                  >
+                    <option value="">Escolha a versão…</option>
+                    {versoes?.versoes
+                      ?.filter((v) => v.versao)
+                      .map((v) => (
+                        <option key={v.versao} value={v.versao as string}>
+                          {v.versao} ({v.usuarios})
+                        </option>
+                      ))}
+                  </select>
+                )}
               </div>
             </div>
           )}
@@ -557,10 +621,32 @@ function Push() {
         {resultado && <div className="resultado-ok">{resultado}</div>}
         {erro && <p className="erro">{erro}</p>}
 
-        <button onClick={enviar} disabled={enviando || !titulo || !corpo || !publicoValido}>
-          {enviando ? 'Enviando…' : 'Enviar push'}
+        <button
+          onClick={abrirConfirmacao}
+          disabled={enviando || carregandoPrevia || !titulo || !corpo || !publicoValido}
+        >
+          {carregandoPrevia ? 'Calculando público…' : enviando ? 'Enviando…' : 'Enviar push'}
         </button>
       </div>
+      )}
+
+      {previa && (
+        <ConfirmacaoPush
+          previa={previa}
+          titulo={titulo}
+          corpo={corpo}
+          acaoRotulo={DESTINOS_PUSH.find((d) => d.valor === destino)?.rotulo ?? 'Abre o app'}
+          versaoRotulo={
+            versaoIgualAtivo && versaoIgual
+              ? `Somente versão ${versaoIgual}`
+              : soDesatualizados && versoes?.latest
+                ? `Desatualizados (< ${versoes.latest})`
+                : 'Todas as versões'
+          }
+          enviando={enviando}
+          aoCancelar={() => setPrevia(null)}
+          aoConfirmar={enviar}
+        />
       )}
 
       {aba === 'habitualidade' && (
@@ -755,6 +841,175 @@ function BuscaUsuario({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Pop-up de confirmação antes do envio real: mostra quem será atingido, uma
+ *  prévia de como o push aparece e a ação ao tocar. Só envia se confirmar. */
+function ConfirmacaoPush({
+  previa,
+  titulo,
+  corpo,
+  acaoRotulo,
+  versaoRotulo,
+  enviando,
+  aoCancelar,
+  aoConfirmar,
+}: {
+  previa: { resumo: string; totalUsuarios: number; totalTokens: number };
+  titulo: string;
+  corpo: string;
+  acaoRotulo: string;
+  versaoRotulo: string;
+  enviando: boolean;
+  aoCancelar: () => void;
+  aoConfirmar: () => void;
+}) {
+  const semNinguem = previa.totalTokens === 0;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={aoCancelar}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0,0,0,0.55)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 16,
+        zIndex: 1000,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: 'var(--superficie)',
+          border: '1px solid var(--borda)',
+          borderRadius: 14,
+          padding: 20,
+          width: '100%',
+          maxWidth: 460,
+          maxHeight: '90vh',
+          overflowY: 'auto',
+          boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
+        }}
+      >
+        <h3 style={{ margin: '0 0 4px' }}>Confirmar envio do push</h3>
+        <p className="subtitulo" style={{ marginTop: 0 }}>
+          Revise antes de disparar. O envio é imediato e não pode ser desfeito.
+        </p>
+
+        {/* Quantidade atingida — destaque */}
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            margin: '14px 0',
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              background: 'var(--acento-fraco)',
+              border: '1px solid var(--borda)',
+              borderRadius: 10,
+              padding: '12px 14px',
+            }}
+          >
+            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--texto)' }}>
+              {previa.totalUsuarios}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--texto-suave)' }}>pessoa(s) atingida(s)</div>
+          </div>
+          <div
+            style={{
+              flex: 1,
+              background: 'var(--superficie-2)',
+              border: '1px solid var(--borda)',
+              borderRadius: 10,
+              padding: '12px 14px',
+            }}
+          >
+            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--texto)' }}>
+              {previa.totalTokens}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--texto-suave)' }}>aparelho(s)</div>
+          </div>
+        </div>
+
+        {/* Prévia de como o push aparece */}
+        <div style={{ fontSize: 12, color: 'var(--texto-suave)', marginBottom: 6 }}>
+          Como vai aparecer:
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            alignItems: 'flex-start',
+            background: 'var(--superficie-3)',
+            border: '1px solid var(--borda)',
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              background: 'var(--acento)',
+              color: 'var(--sobre-acento)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              flexShrink: 0,
+            }}
+          >
+            CAC
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: 'var(--texto-fraco)', textTransform: 'uppercase' }}>
+              Carteira CAC · agora
+            </div>
+            <div style={{ fontWeight: 700, color: 'var(--texto)', wordBreak: 'break-word' }}>
+              {titulo || '(sem título)'}
+            </div>
+            <div style={{ color: 'var(--texto-suave)', fontSize: 13, wordBreak: 'break-word' }}>
+              {corpo || '(sem mensagem)'}
+            </div>
+          </div>
+        </div>
+
+        {/* Dados a confirmar */}
+        <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px' }}>
+          <dt style={{ color: 'var(--texto-suave)', fontSize: 13 }}>Público-alvo</dt>
+          <dd style={{ margin: 0, color: 'var(--texto)', fontSize: 13 }}>{previa.resumo}</dd>
+          <dt style={{ color: 'var(--texto-suave)', fontSize: 13 }}>Versão do app</dt>
+          <dd style={{ margin: 0, color: 'var(--texto)', fontSize: 13 }}>{versaoRotulo}</dd>
+          <dt style={{ color: 'var(--texto-suave)', fontSize: 13 }}>Ação ao tocar</dt>
+          <dd style={{ margin: 0, color: 'var(--texto)', fontSize: 13 }}>{acaoRotulo}</dd>
+        </dl>
+
+        {semNinguem && (
+          <p className="erro" style={{ marginTop: 14 }}>
+            Nenhum aparelho corresponde a este público — não há para quem enviar.
+          </p>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
+          <button type="button" className="secundario" onClick={aoCancelar} disabled={enviando}>
+            Cancelar
+          </button>
+          <button type="button" onClick={aoConfirmar} disabled={enviando || semNinguem}>
+            {enviando ? 'Enviando…' : `Confirmar e enviar`}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

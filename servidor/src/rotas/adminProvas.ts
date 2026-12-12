@@ -7,9 +7,11 @@ import {
   criarProvaSchema,
   moderarExecucaoSchema,
 } from '../dominio/validacao.js';
+import { ABRANGENCIAS_COM_ENTIDADE } from '../dominio/tipos.js';
 import { naoEncontrado } from '../http/erros.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { compactarVideo } from '../integracoes/videoProvas.js';
+import { alinharAlvo } from '../integracoes/alinharAlvo.js';
 import {
   apresentarExecucao,
   apresentarInscricao,
@@ -52,7 +54,9 @@ export async function rotasAdminProvas(app: FastifyInstance) {
 
   app.post('/api/admin/provas', async (req, reply) => {
     const d = criarProvaSchema.parse(req.body);
-    const entidadeIds = d.abrangencia === 'ESPECIFICA' ? d.entidadeIds : [];
+    const entidadeIds = (ABRANGENCIAS_COM_ENTIDADE as string[]).includes(d.abrangencia)
+      ? d.entidadeIds
+      : [];
     const prova = await prisma.provaLiga.create({
       data: {
         nome: d.nome,
@@ -64,6 +68,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
         dataInicio: d.dataInicio,
         dataFim: d.dataFim,
         ativo: d.ativo ?? true,
+        ...(d.disponivel !== undefined ? { disponivel: d.disponivel } : {}),
         entidades: { create: entidadeIds.map((entidadeId) => ({ entidadeId })) },
       },
       include: { entidades: { select: { entidadeId: true } }, _count: { select: { modalidades: true, inscricoes: true } } },
@@ -107,12 +112,17 @@ export async function rotasAdminProvas(app: FastifyInstance) {
           ...(d.dataInicio !== undefined ? { dataInicio: d.dataInicio } : {}),
           ...(d.dataFim !== undefined ? { dataFim: d.dataFim } : {}),
           ...(d.ativo !== undefined ? { ativo: d.ativo } : {}),
+          ...(d.disponivel !== undefined ? { disponivel: d.disponivel } : {}),
         },
       });
-      // Reconcilia entidades elegíveis quando a lista é enviada.
+      // Reconcilia entidades elegíveis quando a lista é enviada. Públicos sem
+      // entidade (NACIONAL/TODOS) zeram a lista.
       if (d.entidadeIds !== undefined) {
         await tx.provaEntidade.deleteMany({ where: { provaId: id } });
-        const ids = d.abrangencia === 'NACIONAL' ? [] : d.entidadeIds;
+        const semEntidade =
+          d.abrangencia !== undefined &&
+          !(ABRANGENCIAS_COM_ENTIDADE as string[]).includes(d.abrangencia);
+        const ids = semEntidade ? [] : d.entidadeIds;
         if (ids.length > 0) {
           await tx.provaEntidade.createMany({
             data: ids.map((entidadeId) => ({ provaId: id, entidadeId })),
@@ -149,10 +159,12 @@ export async function rotasAdminProvas(app: FastifyInstance) {
         ordenamento: d.ordenamento ?? 'MAIOR',
         categoriaArmamento: d.categoriaArmamento,
         calibresPermitidos: serializarCalibres(d.calibresPermitidos),
+        distanciaMetros: d.distanciaMetros ?? null,
         valorCentavos: d.valorCentavos ?? 0,
         permiteMultiplasInscricoes: d.permiteMultiplasInscricoes ?? false,
         dataInicio: d.dataInicio ?? null,
         dataFim: d.dataFim ?? null,
+        modeloAlvoId: d.modeloAlvoId ?? null,
       },
     });
     reply.code(201);
@@ -172,10 +184,12 @@ export async function rotasAdminProvas(app: FastifyInstance) {
         ...(d.ordenamento !== undefined ? { ordenamento: d.ordenamento } : {}),
         ...(d.categoriaArmamento !== undefined ? { categoriaArmamento: d.categoriaArmamento } : {}),
         ...(d.calibresPermitidos !== undefined ? { calibresPermitidos: serializarCalibres(d.calibresPermitidos) } : {}),
+        ...(d.distanciaMetros !== undefined ? { distanciaMetros: d.distanciaMetros } : {}),
         ...(d.valorCentavos !== undefined ? { valorCentavos: d.valorCentavos } : {}),
         ...(d.permiteMultiplasInscricoes !== undefined ? { permiteMultiplasInscricoes: d.permiteMultiplasInscricoes } : {}),
         ...(d.dataInicio !== undefined ? { dataInicio: d.dataInicio } : {}),
         ...(d.dataFim !== undefined ? { dataFim: d.dataFim } : {}),
+        ...(d.modeloAlvoId !== undefined ? { modeloAlvoId: d.modeloAlvoId } : {}),
       },
     });
     return { modalidade: apresentarModalidade(mod) };
@@ -223,7 +237,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
     inscricao: {
       include: {
         usuario: { select: { nome: true, cpf: true } },
-        modalidade: { select: { nome: true, ordenamento: true } },
+        modalidade: { select: { nome: true, ordenamento: true, modeloAlvoId: true } },
         prova: { select: { id: true, nome: true } },
       },
     },
@@ -236,7 +250,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
       armaCalibre: string | null;
       crafNumero: string | null;
       usuario: { nome: string };
-      modalidade: { nome: string; ordenamento: string };
+      modalidade: { nome: string; ordenamento: string; modeloAlvoId: string | null };
       prova: { id: string; nome: string };
     };
   };
@@ -247,6 +261,7 @@ export async function rotasAdminProvas(app: FastifyInstance) {
       provaId: e.inscricao.prova.id,
       provaNome: e.inscricao.prova.nome,
       modalidadeNome: e.inscricao.modalidade.nome,
+      modeloAlvoId: e.inscricao.modalidade.modeloAlvoId,
       ordenamento: e.inscricao.modalidade.ordenamento,
       usuarioNome: e.inscricao.usuario.nome,
       armaEspecie: e.inscricao.armaEspecie,
@@ -303,6 +318,9 @@ export async function rotasAdminProvas(app: FastifyInstance) {
         statusModeracao: d.status,
         justificativa: d.justificativa,
         pontuacaoFinal: d.status === 'ACEITO' ? d.pontuacaoFinal ?? null : null,
+        ...(d.marcacaoAlvo !== undefined
+          ? { marcacaoAlvo: d.marcacaoAlvo ? JSON.stringify(d.marcacaoAlvo) : null }
+          : {}),
         moderadorId: req.usuario!.id,
         moderadoEm: new Date(),
       },
@@ -328,6 +346,28 @@ export async function rotasAdminProvas(app: FastifyInstance) {
     }
 
     return { execucao: apresentarExecucao(execucao) };
+  });
+
+  // Auto-alinhamento: projeta o modelo de alvo sobre a foto do atirador (ORB).
+  // Devolve os 4 cantos (0..1) p/ o backoffice encaixar; ok:false cai no manual.
+  app.post('/api/admin/execucoes/:id/alinhar', async (req) => {
+    const { id } = req.params as { id: string };
+    const e = await prisma.execucaoProva.findUnique({
+      where: { id },
+      include: { inscricao: { include: { modalidade: { select: { modeloAlvoId: true } } } } },
+    });
+    if (!e || !e.alvoUploadId) return { ok: false, erro: 'sem_foto' };
+    const modeloId = e.inscricao.modalidade.modeloAlvoId;
+    if (!modeloId) return { ok: false, erro: 'sem_modelo' };
+    const modelo = await prisma.modeloAlvo.findUnique({ where: { id: modeloId } });
+    if (!modelo?.referenciaUrl) return { ok: false, erro: 'sem_referencia' };
+    const refId = modelo.referenciaUrl.split('/').pop() ?? '';
+    const [alvo, ref] = await Promise.all([
+      prisma.upload.findUnique({ where: { id: e.alvoUploadId } }),
+      prisma.upload.findUnique({ where: { id: refId } }),
+    ]);
+    if (!alvo || !ref) return { ok: false, erro: 'upload_ausente' };
+    return alinharAlvo(Buffer.from(alvo.dados), alvo.mime, Buffer.from(ref.dados), ref.mime);
   });
 
   // ---------------------------------------------------------------- ranking

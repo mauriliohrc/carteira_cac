@@ -386,6 +386,8 @@ export interface PublicoPush {
   inativosDias?: number;
   /** Só aparelhos com versão do app menor que esta (desatualizados). */
   versaoMenorQue?: string;
+  /** Só aparelhos exatamente nesta versão do app (atualizados nesta versão). */
+  versaoIgual?: string;
   /** Plano premium (AND). Ausente = qualquer. */
   premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO';
   /** Filiação à liga (AND). Ausente = qualquer. */
@@ -1012,12 +1014,17 @@ export interface ConfigAsaasAdmin {
 }
 
 // --------------------------------------------------------- provas da liga
-export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA';
+export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA' | 'TODOS' | 'ENTIDADE';
 
 export const ROTULO_ABRANGENCIA: Record<AbrangenciaProva, string> = {
   NACIONAL: 'Nacional (todo filiado ativo)',
-  ESPECIFICA: 'Entidades específicas',
+  ESPECIFICA: 'Entidades específicas (filiados)',
+  TODOS: 'Aberta a todos (qualquer usuário)',
+  ENTIDADE: 'Entidade (sem exigir filiação)',
 };
+
+/** Abrangências que exigem escolher ao menos uma entidade. */
+export const ABRANGENCIAS_COM_ENTIDADE: AbrangenciaProva[] = ['ESPECIFICA', 'ENTIDADE'];
 
 export type CategoriaArmamento = 'PISTOLA' | 'REVOLVER' | 'CARABINA' | 'FUZIL' | 'ESPINGARDA';
 
@@ -1065,6 +1072,7 @@ export interface ProvaLiga {
   dataInicio: string;
   dataFim: string;
   ativo: boolean;
+  disponivel: boolean;
   entidadeIds: string[];
   totalModalidades: number;
   totalInscricoes: number;
@@ -1081,11 +1089,67 @@ export interface ModalidadeProva {
   ordenamento: Ordenamento;
   categoriaArmamento: CategoriaArmamento;
   calibresPermitidos: string[];
+  distanciaMetros: number | null;
   valorCentavos: number;
   permiteMultiplasInscricoes: boolean;
   dataInicio: string | null;
   dataFim: string | null;
+  /** Modelo de alvo (catálogo) usado p/ pontuar as execuções. Null = genérico. */
+  modeloAlvoId: string | null;
   totalInscricoes: number;
+}
+
+// ---------------------------------------------------- modelos de alvo (catálogo)
+export type TipoZonaAlvo = 'PONTUACAO' | 'PUNICAO';
+export type FormaZonaAlvo = 'CIRCULO' | 'ELIPSE' | 'RETANGULO' | 'POLIGONO';
+export type RegraLinhaAlvo = 'MAIOR' | 'MENOR' | 'INTERNA' | 'EXTERNA';
+
+export const ROTULO_REGRA_LINHA: Record<RegraLinhaAlvo, string> = {
+  MAIOR: 'Vale a MAIOR pontuação',
+  MENOR: 'Vale a MENOR pontuação',
+  INTERNA: 'Vale a zona mais INTERNA',
+  EXTERNA: 'Vale a zona mais EXTERNA',
+};
+
+/** Ponto normalizado 0..1 (x por largura, y por altura da foto de referência). */
+export interface PontoNorm {
+  x: number;
+  y: number;
+}
+
+/** Geometria de uma zona (coords normalizadas 0..1). Círculo: raio por LARGURA.
+ *  `raioCanto` (retângulo/polígono) = arredondamento dos cantos, por LARGURA. */
+export type GeomZona =
+  | { cx: number; cy: number; r: number }
+  | { cx: number; cy: number; rx: number; ry: number }
+  | { x: number; y: number; w: number; h: number; raioCanto?: number }
+  | { pontos: PontoNorm[]; raioCanto?: number };
+
+export interface ZonaAlvo {
+  id: string;
+  tipo: TipoZonaAlvo;
+  valor: number;
+  forma: FormaZonaAlvo;
+  geom: GeomZona;
+  /** Z-order: maior = por cima (zona interna vence quando sobrepõe). */
+  ordem: number;
+}
+
+export interface ModeloAlvo {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  referenciaUrl: string | null;
+  larguraMm: number | null;
+  alturaMm: number | null;
+  bordaPontos: PontoNorm[] | null;
+  bordaRaioCanto: number | null;
+  regraLinha: RegraLinhaAlvo;
+  zonas: ZonaAlvo[];
+  ativo: boolean;
+  criadoEm: string;
+  atualizadoEm: string;
+  totalModalidades: number;
 }
 
 /** Sugestão da IA (Gemini) para a foto do alvo — formato de `geminiContagem`. */
@@ -1110,6 +1174,8 @@ export interface ExecucaoProva {
   alvoUploadId: string | null;
   geminiContagem: unknown | null;
   geminiPontuacao: number | null;
+  /** Marcação do moderador (alinhamento + disparos + total) — formato MarcacaoAlvo. */
+  marcacaoAlvo: { cantos: { x: number; y: number }[]; disparos: { x: number; y: number; valor: number; regiao: string }[]; total: number } | null;
   statusModeracao: StatusModeracaoProva;
   pontuacaoFinal: number | null;
   justificativa: string | null;
@@ -1143,6 +1209,7 @@ export interface ExecucaoModeracao extends ExecucaoProva {
   provaId: string;
   provaNome: string;
   modalidadeNome: string;
+  modeloAlvoId: string | null;
   ordenamento: Ordenamento;
   usuarioNome: string;
   armaEspecie: string | null;

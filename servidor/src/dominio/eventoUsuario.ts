@@ -37,7 +37,9 @@ export type TipoEventoUsuario =
   | 'BONUS_CONCEDIDO'
   | 'PRESENTE_RESGATADO'
   | 'REENGAJAMENTO_AGENDADO'
-  | 'REENGAJAMENTO_ABERTO';
+  | 'REENGAJAMENTO_ABERTO'
+  // Acesso ao app (~1/dia por usuário); timeline para o dashboard de reconquista.
+  | 'ACESSO';
 
 interface OpcoesEvento {
   descricao?: string | null;

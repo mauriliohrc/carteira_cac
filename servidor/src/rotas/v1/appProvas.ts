@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../db/cliente.js';
 import {
   confirmarVideoSchema,
@@ -9,7 +10,6 @@ import {
 } from '../../dominio/validacao.js';
 import { usuarioFiliado } from '../../dominio/filiacao.js';
 import { criarCliente, criarCobranca, cancelarCobranca } from '../../integracoes/asaas.js';
-import { analisarAlvo } from '../../integracoes/geminiAlvo.js';
 import { adicionarNaPlaylist, criarSessaoUpload, urlDoVideo } from '../../integracoes/youtube.js';
 import {
   MAX_VIDEO_BYTES,
@@ -90,21 +90,68 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     return vinculos.map((v) => v.entidadeId);
   }
 
+  /** Contexto de elegibilidade do usuário: filiação ativa + entidades vinculadas. */
+  type CtxElegibilidade = { filiado: boolean; entIds: string[] };
+  async function contextoElegibilidade(usuarioId: string): Promise<CtxElegibilidade> {
+    const [filiado, entIds] = await Promise.all([
+      usuarioFiliado(usuarioId),
+      entidadesDoUsuario(usuarioId),
+    ]);
+    return { filiado, entIds };
+  }
+
+  /**
+   * `OR` do `where` de provas que o usuário pode ver, por abrangência:
+   * - TODOS: sempre (aberta a qualquer usuário).
+   * - ENTIDADE: exige vínculo com uma das entidades (não exige filiação).
+   * - NACIONAL: exige filiação ativa.
+   * - ESPECIFICA: exige filiação ativa E vínculo com uma das entidades.
+   */
+  function orAbrangencia(ctx: CtxElegibilidade): Prisma.ProvaLigaWhereInput[] {
+    const or: Prisma.ProvaLigaWhereInput[] = [{ abrangencia: 'TODOS' }];
+    const comVinculo: Prisma.ProvaLigaWhereInput['entidades'] = {
+      some: { entidadeId: { in: ctx.entIds } },
+    };
+    if (ctx.entIds.length) or.push({ abrangencia: 'ENTIDADE', entidades: comVinculo });
+    if (ctx.filiado) {
+      or.push({ abrangencia: 'NACIONAL' });
+      if (ctx.entIds.length) or.push({ abrangencia: 'ESPECIFICA', entidades: comVinculo });
+    }
+    return or;
+  }
+
+  /** Elegibilidade de uma prova já carregada (detalhe/inscrição). */
+  function elegivelParaProva(
+    abrangencia: string,
+    entidadeIds: string[],
+    ctx: CtxElegibilidade
+  ): boolean {
+    const temVinculo = entidadeIds.some((id) => ctx.entIds.includes(id));
+    switch (abrangencia) {
+      case 'TODOS':
+        return true;
+      case 'ENTIDADE':
+        return temVinculo;
+      case 'NACIONAL':
+        return ctx.filiado;
+      case 'ESPECIFICA':
+        return ctx.filiado && temVinculo;
+      default:
+        return false;
+    }
+  }
+
   // --------------------------------------------------- listar provas elegíveis
   app.get('/app/provas', async (req) => {
     const usuarioId = req.usuario!.id;
-    // Regra 1.1/1.3: sem filiação ativa, não existe prova para este usuário.
-    if (!(await usuarioFiliado(usuarioId))) return { provas: [] };
+    const ctx = await contextoElegibilidade(usuarioId);
 
-    const entIds = await entidadesDoUsuario(usuarioId);
     const provas = await prisma.provaLiga.findMany({
       where: {
+        disponivel: true,
         ativo: true,
         dataFim: { gte: new Date() },
-        OR: [
-          { abrangencia: 'NACIONAL' },
-          { entidades: { some: { entidadeId: { in: entIds.length ? entIds : ['__nenhuma__'] } } } },
-        ],
+        OR: orAbrangencia(ctx),
       },
       orderBy: { dataInicio: 'asc' },
       include: {
@@ -134,10 +181,9 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
   app.get('/app/provas/:id', async (req) => {
     const usuarioId = req.usuario!.id;
     const { id } = req.params as { id: string };
-    if (!(await usuarioFiliado(usuarioId))) throw naoEncontrado('Prova não encontrada');
 
     const prova = await prisma.provaLiga.findFirst({
-      where: { id, ativo: true },
+      where: { id, disponivel: true, ativo: true },
       include: {
         modalidades: { orderBy: { criadoEm: 'asc' } },
         entidades: { select: { entidadeId: true } },
@@ -146,11 +192,11 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     });
     if (!prova) throw naoEncontrado('Prova não encontrada');
 
-    // Elegibilidade de prova específica: precisa de vínculo com uma das entidades.
-    if (prova.abrangencia === 'ESPECIFICA') {
-      const entIds = await entidadesDoUsuario(usuarioId);
-      const elegivel = prova.entidades.some((e) => entIds.includes(e.entidadeId));
-      if (!elegivel) throw naoEncontrado('Prova não encontrada');
+    // Elegibilidade por abrangência (público-alvo).
+    const ctx = await contextoElegibilidade(usuarioId);
+    const entidadeIds = prova.entidades.map((e) => e.entidadeId);
+    if (!elegivelParaProva(prova.abrangencia, entidadeIds, ctx)) {
+      throw naoEncontrado('Prova não encontrada');
     }
 
     return {
@@ -188,7 +234,6 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
 
     const usuario = await prisma.usuarioApp.findUnique({ where: { id: usuarioId } });
     if (!usuario || !usuario.ativo) throw naoAutorizado();
-    if (!(await usuarioFiliado(usuarioId))) throw invalido('filiacao_requerida');
 
     const modalidade = await prisma.modalidadeProva.findUnique({
       where: { id: d.modalidadeId },
@@ -196,12 +241,17 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     });
     if (!modalidade) throw naoEncontrado('Modalidade não encontrada');
     const prova = modalidade.prova;
-    if (!prova.ativo) throw invalido('prova_indisponivel');
+    if (!prova.disponivel || !prova.ativo) throw invalido('prova_indisponivel');
 
-    // Elegibilidade (abrangência).
-    if (prova.abrangencia === 'ESPECIFICA') {
-      const entIds = await entidadesDoUsuario(usuarioId);
-      if (!prova.entidades.some((e) => entIds.includes(e.entidadeId))) throw naoAutorizado();
+    // Elegibilidade por abrangência (público-alvo). NACIONAL/ESPECIFICA exigem
+    // filiação; a mensagem antiga de filiação é mantida para esse caso.
+    const ctx = await contextoElegibilidade(usuarioId);
+    const entidadeIds = prova.entidades.map((e) => e.entidadeId);
+    if (!elegivelParaProva(prova.abrangencia, entidadeIds, ctx)) {
+      if ((prova.abrangencia === 'NACIONAL' || prova.abrangencia === 'ESPECIFICA') && !ctx.filiado) {
+        throw invalido('filiacao_requerida');
+      }
+      throw naoAutorizado();
     }
 
     // Janela: usa a da modalidade quando houver, senão a da prova.
@@ -451,8 +501,8 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
     }
   );
 
-  // Envia a foto do alvo: guarda a imagem, roda a contagem por IA (sugestão) e
-  // deixa a execução pendente de moderação.
+  // Envia a foto do alvo: guarda a imagem e deixa a execução pendente de
+  // moderação. A pontuação é marcada pelo moderador (foto + modelo de alvo).
   app.post('/app/provas/execucoes/:id/alvo', async (req) => {
     const usuarioId = req.usuario!.id;
     const { id } = req.params as { id: string };
@@ -473,23 +523,15 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
       data: { mime: d.mime, tamanho: dados.byteLength, dados },
     });
 
-    // Contagem por IA (sugestão; o moderador confirma depois).
-    const analise = await analisarAlvo(d.base64, d.mime).catch(() => null);
-
     const execucao = await prisma.execucaoProva.update({
       where: { id },
-      data: {
-        alvoUploadId: upload.id,
-        geminiContagem: analise ? JSON.stringify(analise) : null,
-        geminiPontuacao: analise ? analise.pontuacaoTotal : null,
-        statusModeracao: 'PENDENTE',
-      },
+      data: { alvoUploadId: upload.id, statusModeracao: 'PENDENTE' },
     });
     return { execucao: apresentarExecucao(execucao) };
   });
 
   // Versão BINÁRIA do envio do alvo (bytes crus) — permite barra de progresso no
-  // app (upload com acompanhamento), igual ao vídeo. Guarda a imagem + Gemini.
+  // app (upload com acompanhamento), igual ao vídeo. Guarda a imagem.
   app.post(
     '/app/provas/execucoes/:id/alvo-arquivo',
     { bodyLimit: 20 * 1024 * 1024 },
@@ -517,15 +559,9 @@ export async function rotasProvasAppV1(app: FastifyInstance) {
         data: { mime, tamanho: dados.byteLength, dados },
       });
 
-      const analise = await analisarAlvo(buf.toString('base64'), mime).catch(() => null);
       const execucao = await prisma.execucaoProva.update({
         where: { id },
-        data: {
-          alvoUploadId: upload.id,
-          geminiContagem: analise ? JSON.stringify(analise) : null,
-          geminiPontuacao: analise ? analise.pontuacaoTotal : null,
-          statusModeracao: 'PENDENTE',
-        },
+        data: { alvoUploadId: upload.id, statusModeracao: 'PENDENTE' },
       });
       return { execucao: apresentarExecucao(execucao) };
     }

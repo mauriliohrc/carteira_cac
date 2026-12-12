@@ -7,6 +7,7 @@ import {
   editarUsuarioAppSchema,
   enviarPushSchema,
   enviarPushHabitualidadeSchema,
+  publicoPushSchema,
 } from '../dominio/validacao.js';
 import { enviarPush, enviarPushLote, type ItemPush } from '../push/expo.js';
 import { progressoHabitualidade } from '../dominio/habitualidadeProgresso.js';
@@ -26,6 +27,7 @@ type Publico = {
   semEmail?: boolean;
   inativosDias?: number;
   versaoMenorQue?: string;
+  versaoIgual?: string;
   // Categorias combináveis (AND entre si e com o resto).
   premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO';
   filiado?: 'SIM' | 'NAO';
@@ -126,6 +128,7 @@ function resumoPublico(p: Publico): string {
   if (p.semEmail) partes.push('E-mail não validado');
   if (p.inativosDias) partes.push(`Inativos ${p.inativosDias}d`);
   if (p.versaoMenorQue) partes.push(`Desatualizados (< ${p.versaoMenorQue})`);
+  if (p.versaoIgual) partes.push(`Versão ${p.versaoIgual}`);
   partes.push(...rotulosCategoria(p));
   return partes.join(' · ');
 }
@@ -205,11 +208,15 @@ async function tokensDoPublico(p: Publico): Promise<{ tokens: string[]; totalUsu
   // Desatualizados: só aparelhos com versão MENOR que a pedida (null = app
   // antigo sem versão, o mais desatualizado de todos, também entra).
   const corte = p.versaoMenorQue;
-  const tokens = (
-    corte
-      ? disp.filter((d) => d.appVersao == null || compararVersao(d.appVersao, corte) < 0)
-      : disp
-  ).map((d) => d.token);
+  // Versão exata: só aparelhos que já estão NA versão escolhida (atualizados).
+  const exata = p.versaoIgual;
+  const tokens = disp
+    .filter((d) => {
+      if (corte && !(d.appVersao == null || compararVersao(d.appVersao, corte) < 0)) return false;
+      if (exata && !(d.appVersao != null && compararVersao(d.appVersao, exata) === 0)) return false;
+      return true;
+    })
+    .map((d) => d.token);
 
   return { tokens, totalUsuarios };
 }
@@ -669,6 +676,30 @@ export async function rotasPushAdmin(app: FastifyInstance) {
     }
 
     return { latest, totalUsuarios: porUsuario.size, versoes, desatualizados, desconhecidos, plataformas };
+  });
+
+  // ------------------------------------------------- prévia (dry-run do envio)
+  // Resolve QUEM seria atingido sem enviar nada — alimenta o pop-up de
+  // confirmação no backoffice (público, versão, ação e quantidade).
+  app.post('/api/admin/push/previa', async (req) => {
+    const publico = publicoPushSchema.parse((req.body as { publico?: unknown })?.publico);
+
+    // Mesma validação de referências do envio, para erro claro antes de confirmar.
+    if (publico.entidadeId) {
+      const ent = await prisma.entidadeTiro.findUnique({ where: { id: publico.entidadeId } });
+      if (!ent) throw naoEncontrado('Entidade não encontrada');
+    }
+    if (publico.base === 'USUARIO') {
+      const u = await prisma.usuarioApp.findUnique({ where: { id: publico.usuarioId! } });
+      if (!u) throw naoEncontrado('Usuário não encontrado');
+    }
+
+    const { tokens, totalUsuarios } = await tokensDoPublico(publico);
+    return {
+      resumo: resumoPublico(publico),
+      totalUsuarios,
+      totalTokens: tokens.length,
+    };
   });
 
   // ---------------------------------------------------------- enviar push

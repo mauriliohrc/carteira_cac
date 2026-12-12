@@ -24,10 +24,20 @@ export type Ordenamento = 'MAIOR' | 'MENOR';
 export const ORDENAMENTOS: Ordenamento[] = ['MAIOR', 'MENOR'];
 
 // ----------------------------------------------------------- provas da liga
-/** Abrangência de uma prova da liga. NACIONAL = qualquer filiado ativo;
- *  ESPECIFICA = filiado ativo E vinculado a uma das entidades selecionadas. */
-export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA';
-export const ABRANGENCIAS_PROVA: AbrangenciaProva[] = ['NACIONAL', 'ESPECIFICA'];
+/** Abrangência (público-alvo) de uma prova da liga.
+ *  - NACIONAL: qualquer filiado ativo da liga.
+ *  - ESPECIFICA: filiado ativo E vinculado a uma das entidades selecionadas.
+ *  - TODOS: qualquer usuário do app (não exige filiação nem vínculo).
+ *  - ENTIDADE: vinculado a uma das entidades selecionadas (NÃO exige filiação). */
+export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA' | 'TODOS' | 'ENTIDADE';
+export const ABRANGENCIAS_PROVA: AbrangenciaProva[] = [
+  'NACIONAL',
+  'ESPECIFICA',
+  'TODOS',
+  'ENTIDADE',
+];
+/** Abrangências que exigem lista de entidades elegíveis. */
+export const ABRANGENCIAS_COM_ENTIDADE: AbrangenciaProva[] = ['ESPECIFICA', 'ENTIDADE'];
 
 /** Categoria de armamento exigida por uma modalidade. Casa com a `especie` da
  *  arma no app (Pistola/Revólver/Carabina/Fuzil/Espingarda). */
@@ -39,6 +49,23 @@ export const CATEGORIAS_ARMAMENTO: CategoriaArmamento[] = [
   'FUZIL',
   'ESPINGARDA',
 ];
+
+// --------------------------------------------------- modelos de alvo (catálogo)
+/** Tipo de uma zona do alvo: pontua ou pune (valor pode ser negativo/zero). */
+export type TipoZonaAlvo = 'PONTUACAO' | 'PUNICAO';
+export const TIPOS_ZONA_ALVO: TipoZonaAlvo[] = ['PONTUACAO', 'PUNICAO'];
+
+/** Forma geométrica de uma zona desenhada no editor. */
+export type FormaZonaAlvo = 'CIRCULO' | 'ELIPSE' | 'RETANGULO' | 'POLIGONO';
+export const FORMAS_ZONA_ALVO: FormaZonaAlvo[] = ['CIRCULO', 'ELIPSE', 'RETANGULO', 'POLIGONO'];
+
+/** Disparo na DIVISA entre zonas: qual valor conta.
+ *  - MAIOR: a zona de maior pontuação (benefício da dúvida ao atirador).
+ *  - MENOR: a de menor pontuação.
+ *  - INTERNA: a zona mais interna (de cima na ordem).
+ *  - EXTERNA: a zona mais externa (de baixo na ordem). */
+export type RegraLinhaAlvo = 'MAIOR' | 'MENOR' | 'INTERNA' | 'EXTERNA';
+export const REGRAS_LINHA_ALVO: RegraLinhaAlvo[] = ['MAIOR', 'MENOR', 'INTERNA', 'EXTERNA'];
 
 /** Status de pagamento de uma inscrição em modalidade. */
 export type StatusInscricaoProva = 'PENDENTE_PAGAMENTO' | 'PAGA' | 'CANCELADA';

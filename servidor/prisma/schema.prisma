@@ -238,9 +238,13 @@ model ResultadoCompeticao {
 // dedicadas /api/v1/app/provas/* (não pelo sync genérico) — app antigo não vê.
 // ============================================================================
 
-/// Uma prova da liga. `abrangencia`: NACIONAL (todo filiado ativo) ou ESPECIFICA
-/// (filiado ativo E vinculado a uma das entidades em `entidades`). Agrupa
-/// modalidades; só aparece no app enquanto `ativo` e dentro do prazo.
+/// Uma prova da liga. `abrangencia`:
+/// - NACIONAL: todo filiado ativo da liga.
+/// - ESPECIFICA: filiado ativo E vinculado a uma das entidades em `entidades`.
+/// - TODOS: qualquer usuário do app (não exige filiação nem vínculo).
+/// - ENTIDADE: vinculado a uma das entidades em `entidades` (NÃO exige filiação).
+/// Agrupa modalidades. Só aparece no app quando `disponivel` E `ativo` E dentro
+/// do prazo (`disponivel` = publicada pela liga; `ativo` = não arquivada).
 model ProvaLiga {
   id                  String   @id @default(cuid())
   nome                String
@@ -249,8 +253,10 @@ model ProvaLiga {
   bannerUrl           String?  @db.Text
   /// Regulamento completo (texto livre).
   regras              String?  @db.LongText
-  /// NACIONAL | ESPECIFICA (validado por Zod).
+  /// NACIONAL | ESPECIFICA | TODOS | ENTIDADE (validado por Zod).
   abrangencia         String   @default("NACIONAL")
+  /// Publicada pela liga: se false, não é listada na API do app (rascunho).
+  disponivel          Boolean  @default(true)
   /// Valor do PACOTE (todas as modalidades) em centavos. Null = sem pacote
   /// (o usuário paga modalidade a modalidade).
   valorPacoteCentavos Int?
@@ -264,11 +270,12 @@ model ProvaLiga {
   modalidades ModalidadeProva[]
   inscricoes  InscricaoProva[]
 
-  @@index([ativo, dataFim])
+  @@index([disponivel, ativo, dataFim])
   @@map("provas_liga")
 }
 
-/// Entidade elegível numa prova ESPECIFICA (N:N). Vazio numa prova NACIONAL.
+/// Entidade elegível numa prova ESPECIFICA ou ENTIDADE (N:N). Vazio em
+/// NACIONAL e TODOS.
 model ProvaEntidade {
   id         String   @id @default(cuid())
   provaId    String
@@ -298,20 +305,65 @@ model ModalidadeProva {
   categoriaArmamento         String
   /// JSON array de calibres aceitos (ex.: ["\.22 LR","\.38 SPL"]). Null = qualquer.
   calibresPermitidos         String?   @db.Text
+  /// Distância do alvo em metros (regra da modalidade). Mostrada no onboarding
+  /// de segurança antes da gravação. Null = não informada.
+  distanciaMetros            Int?
   /// Valor da inscrição em centavos. 0 = gratuita.
   valorCentavos              Int       @default(0)
   /// Se o usuário pode se inscrever mais de uma vez na mesma modalidade.
   permiteMultiplasInscricoes Boolean   @default(false)
   dataInicio                 DateTime?
   dataFim                    DateTime?
+  /// Modelo de alvo usado nesta modalidade (geometria das zonas p/ pontuar).
+  /// Null = sem modelo definido (análise cai no modo genérico/manual).
+  modeloAlvoId               String?
   criadoEm                   DateTime  @default(now())
   atualizadoEm               DateTime  @updatedAt
 
   prova      ProvaLiga        @relation(fields: [provaId], references: [id], onDelete: Cascade)
+  modeloAlvo ModeloAlvo?      @relation(fields: [modeloAlvoId], references: [id], onDelete: SetNull)
   inscricoes InscricaoProva[]
 
   @@index([provaId])
+  @@index([modeloAlvoId])
   @@map("modalidades_prova")
+}
+
+/// Catálogo de MODELOS DE ALVO. A geometria das zonas é desenhada UMA vez no
+/// backoffice sobre uma foto de referência (limpa). A modalidade aponta pra cá e
+/// a execução pontua por GEOMETRIA (ponto-dentro-de-zona) — CV+IA só localizam
+/// os furos. Isso torna a pontuação correta inclusive em alvo retangular/silhueta,
+/// onde não existem anéis pra detecção genérica.
+model ModeloAlvo {
+  id                 String   @id @default(cuid())
+  nome               String
+  descricao          String?  @db.Text
+  /// URL da foto de referência (limpa, sem disparos) — upload admin servido em
+  /// GET /uploads/:id, mesmo padrão do `bannerUrl` da prova.
+  referenciaUrl      String?  @db.Text
+  /// Dimensões reais do alvo em milímetros (opcional; dão a escala verdadeira).
+  larguraMm          Int?
+  alturaMm           Int?
+  /// Contorno/borda do alvo na foto de referência: JSON de pontos normalizados
+  /// 0..1 ([{x,y},...]). É o GABARITO de alinhamento (homografia) p/ encaixar a
+  /// foto do atirador no modelo antes de pontuar.
+  bordaPontos        String?  @db.Text
+  /// Arredondamento dos cantos da BORDA (0..~0.25, normalizado pela largura).
+  /// Null/0 = cantos retos. Só visual/alinhamento; zonas têm o seu próprio.
+  bordaRaioCanto     Float?
+  /// Disparo na DIVISA entre zonas: MAIOR | MENOR | INTERNA | EXTERNA (Zod).
+  regraLinha         String   @default("MAIOR")
+  /// Zonas (JSON): [{id,tipo:"PONTUACAO"|"PUNICAO",valor,forma:"CIRCULO"|"ELIPSE"|
+  /// "RETANGULO"|"POLIGONO",geom,ordem}]. geom em coords normalizadas 0..1 sobre a
+  /// foto de referência. `ordem` resolve sobreposição (zona de cima vence).
+  zonas              String   @db.LongText
+  ativo              Boolean  @default(true)
+  criadoEm           DateTime @default(now())
+  atualizadoEm       DateTime @updatedAt
+
+  modalidades ModalidadeProva[]
+
+  @@map("modelos_alvo")
 }
 
 /// Inscrição de um usuário numa modalidade. Server-owned. Guarda o SNAPSHOT da
@@ -393,9 +445,12 @@ model ExecucaoProva {
   videoCompactado        Boolean   @default(false)
   /// Upload (foto do alvo) servido em GET /uploads/:id.
   alvoUploadId           String?
-  /// JSON com a análise do Gemini (disparos, região, pontuação sugerida).
+  /// (legado) JSON da antiga análise por IA — não é mais usado na moderação.
   geminiContagem         String?   @db.LongText
   geminiPontuacao        Float?
+  /// Marcação do moderador sobre a foto do alvo (JSON): alinhamento (4 cantos
+  /// modelo->foto) + disparos [{x,y,valor,regiao}] em coords do modelo + total.
+  marcacaoAlvo           String?   @db.LongText
   /// PENDENTE | ACEITO | REJEITADO (validado por Zod).
   statusModeracao        String    @default("PENDENTE")
   /// Pontuação final confirmada pelo moderador (entra no ranking).
@@ -1136,6 +1191,21 @@ model DispositivoPush {
 
   @@index([usuarioId])
   @@map("dispositivos_push")
+}
+
+/// Eventos da feature ANÁLISE DE ALVO (coach de técnica). Telemetria + base do
+/// "perfil de tiro" do usuário. `usuarioId` sem FK (auditoria leve, igual push).
+/// - ABRIU: abriu a aba. FOTO: escolheu/tirou foto. ANALISE: concluiu análise
+///   (dados = JSON {molde, mao, nDisparos, fundamentos:[{id, zona}]}).
+model EventoAlvo {
+  id        String   @id @default(cuid())
+  usuarioId String
+  tipo      String
+  dados     String?  @db.Text
+  criadoEm  DateTime @default(now())
+
+  @@index([usuarioId, tipo, criadoEm])
+  @@map("eventos_alvo")
 }
 
 /// Histórico de disparos de push feitos pelo backoffice.

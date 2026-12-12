@@ -1,6 +1,6 @@
 /** Provas da Liga como o app as recebe (rotas dedicadas /api/v1/app/provas). */
 
-export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA';
+export type AbrangenciaProva = 'NACIONAL' | 'ESPECIFICA' | 'TODOS' | 'ENTIDADE';
 export type Ordenamento = 'MAIOR' | 'MENOR';
 export type CategoriaArmamento = 'PISTOLA' | 'REVOLVER' | 'CARABINA' | 'FUZIL' | 'ESPINGARDA';
 export type StatusInscricaoProva = 'PENDENTE_PAGAMENTO' | 'PAGA' | 'CANCELADA';
@@ -25,6 +25,8 @@ export interface Modalidade {
   ordenamento: Ordenamento;
   categoriaArmamento: CategoriaArmamento;
   calibresPermitidos: string[];
+  /** Distância do alvo em metros (regra da modalidade). Null = não informada. */
+  distanciaMetros: number | null;
   valorCentavos: number;
   permiteMultiplasInscricoes: boolean;
   dataInicio: string | null;

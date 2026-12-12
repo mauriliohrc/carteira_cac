@@ -24,6 +24,7 @@ import {
 
 const GRUPOS = Object.keys(ROTULO_GRUPO);
 import { Protegido } from '../../componentes/Protegido';
+import { Paginacao, usePaginacaoLocal } from '../../componentes/Paginacao';
 
 export default function PaginaPerfil({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -36,7 +37,7 @@ export default function PaginaPerfil({ params }: { params: Promise<{ id: string 
   );
 }
 
-const ABAS_VALIDAS = ['historico', 'acervo', 'docs', 'habitualidades', 'notificacoes', 'filiacao', 'processos'] as const;
+const ABAS_VALIDAS = ['historico', 'acervo', 'docs', 'habitualidades', 'notificacoes', 'filiacao', 'processos', 'perigo'] as const;
 type Aba = (typeof ABAS_VALIDAS)[number];
 
 function dataBR(iso: string | null | undefined) {
@@ -84,6 +85,14 @@ function Perfil({ id }: { id: string }) {
     carregar().catch(() => setCarregando(false));
     api<{ entidades: Entidade[] }>('/api/admin/entidades').then((r) => setEntidadesDisp(r.entidades));
   }, [carregar]);
+
+  // Paginação client-side das listas já carregadas por inteiro no perfil.
+  // (Hooks precisam vir antes dos early returns abaixo.)
+  const pagAcervo = usePaginacaoLocal<ArmaApp>(perfil?.armas ?? []);
+  const pagDocsPessoais = usePaginacaoLocal<DocumentoApp>(
+    (perfil?.documentos ?? []).filter((d) => !d.arma_id)
+  );
+  const pagHab = usePaginacaoLocal(perfil?.habitualidades ?? []);
 
   async function adicionarVinculo(entidadeId: string) {
     if (!entidadeId) return;
@@ -380,6 +389,7 @@ function Perfil({ id }: { id: string }) {
           ['habitualidades', `Habitualidades (${perfil.habitualidades.length})`],
           ['processos', `Processos (${perfil.processos?.length ?? 0})`],
           ['notificacoes', 'Notificações'],
+          ['perigo', 'Zona de perigo'],
         ] as const).map(([k, rot]) => (
           <button
             key={k}
@@ -387,9 +397,17 @@ function Perfil({ id }: { id: string }) {
             style={{
               background: aba === k ? 'var(--superficie-2)' : 'none',
               border: 'none',
-              borderBottom: aba === k ? '2px solid var(--acento-forte)' : '2px solid transparent',
+              borderBottom:
+                aba === k
+                  ? `2px solid ${k === 'perigo' ? 'var(--perigo, #c0392b)' : 'var(--acento-forte)'}`
+                  : '2px solid transparent',
               borderRadius: '8px 8px 0 0',
-              color: aba === k ? 'var(--texto)' : 'var(--texto-suave)',
+              color:
+                k === 'perigo'
+                  ? 'var(--perigo, #c0392b)'
+                  : aba === k
+                    ? 'var(--texto)'
+                    : 'var(--texto-suave)',
               fontWeight: aba === k ? 700 : 500,
               padding: '9px 14px',
               marginBottom: -1,
@@ -451,7 +469,7 @@ function Perfil({ id }: { id: string }) {
           <div className="vazio-inline">Nenhuma arma cadastrada.</div>
         </div>
       ) : (
-        perfil.armas.map((a: ArmaApp) => {
+        pagAcervo.visiveis.map((a: ArmaApp) => {
           const docs = docsDaArma(a.id);
           return (
             <div className="arma-card" key={a.id}>
@@ -494,6 +512,13 @@ function Perfil({ id }: { id: string }) {
           );
         })
       )}
+      <Paginacao
+        pagina={pagAcervo.pagina}
+        totalPaginas={pagAcervo.totalPaginas}
+        total={pagAcervo.total}
+        rotulo="armas"
+        onMudar={pagAcervo.setPagina}
+      />
         </>
       )}
 
@@ -510,9 +535,16 @@ function Perfil({ id }: { id: string }) {
         {docsPessoais.length === 0 ? (
           <div className="vazio-inline">Nenhum documento pessoal (CR, laudos, filiação…).</div>
         ) : (
-          docsPessoais.map((d) => <LinhaDoc key={d.id} d={d} />)
+          pagDocsPessoais.visiveis.map((d) => <LinhaDoc key={d.id} d={d} />)
         )}
       </div>
+      <Paginacao
+        pagina={pagDocsPessoais.pagina}
+        totalPaginas={pagDocsPessoais.totalPaginas}
+        total={pagDocsPessoais.total}
+        rotulo="documentos"
+        onMudar={pagDocsPessoais.setPagina}
+      />
         </>
       )}
 
@@ -555,7 +587,7 @@ function Perfil({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {perfil.habitualidades.map((h) => (
+              {pagHab.visiveis.map((h) => (
                 <tr key={h.id}>
                   <td>{dataBR(h.data)}</td>
                   <td>{h.tipo === 'COMPETICAO' ? 'Competição' : 'Treino'}</td>
@@ -573,12 +605,19 @@ function Perfil({ id }: { id: string }) {
           </table>
         )}
       </div>
+      <Paginacao
+        pagina={pagHab.pagina}
+        totalPaginas={pagHab.totalPaginas}
+        total={pagHab.total}
+        rotulo="habitualidades"
+        onMudar={pagHab.setPagina}
+      />
         </>
       )}
 
       {aba === 'notificacoes' && <NotificacoesRecebidas usuarioId={id} />}
 
-      <ZonaPerigo id={id} nome={u.nome} />
+      {aba === 'perigo' && <ZonaPerigo id={id} nome={u.nome} />}
     </>
   );
 }
@@ -689,7 +728,7 @@ function ZonaPerigo({ id, nome }: { id: string; nome: string }) {
   return (
     <div
       className="cartao"
-      style={{ marginTop: 28, borderColor: 'var(--perigo, #c0392b)' }}
+      style={{ borderColor: 'var(--perigo, #c0392b)' }}
     >
       <h2 style={{ marginTop: 0, fontSize: 15, color: 'var(--perigo, #c0392b)' }}>Zona de perigo</h2>
       <p className="subtitulo" style={{ marginTop: 0 }}>
@@ -1076,9 +1115,11 @@ interface EventoTimeline {
 }
 
 function SecaoProcessos({ processos }: { processos: ProcessoUsuarioResumo[] }) {
+  const pag = usePaginacaoLocal(processos);
   if (processos.length === 0)
     return <div className="vazio">Este usuário não contratou nenhum serviço do despachante.</div>;
   return (
+    <>
     <div className="cartao" style={{ padding: 0, overflowX: 'auto' }}>
       <table>
         <thead>
@@ -1092,7 +1133,7 @@ function SecaoProcessos({ processos }: { processos: ProcessoUsuarioResumo[] }) {
           </tr>
         </thead>
         <tbody>
-          {processos.map((p) => (
+          {pag.visiveis.map((p) => (
             <tr key={p.id}>
               <td style={{ whiteSpace: 'nowrap' }}>{new Date(p.criadoEm).toLocaleDateString('pt-BR')}</td>
               <td>{ROTULO_SERVICO_DESPACHANTE[p.tipoServico as keyof typeof ROTULO_SERVICO_DESPACHANTE] ?? p.tipoServico}</td>
@@ -1113,11 +1154,20 @@ function SecaoProcessos({ processos }: { processos: ProcessoUsuarioResumo[] }) {
         </tbody>
       </table>
     </div>
+    <Paginacao
+      pagina={pag.pagina}
+      totalPaginas={pag.totalPaginas}
+      total={pag.total}
+      rotulo="processos"
+      onMudar={pag.setPagina}
+    />
+    </>
   );
 }
 
 function HistoricoAcoes({ usuarioId }: { usuarioId: string }) {
   const [eventos, setEventos] = useState<EventoTimeline[] | null>(null);
+  const pag = usePaginacaoLocal(eventos ?? []);
 
   useEffect(() => {
     api<{ eventos: EventoTimeline[] }>(`/api/admin/usuarios-app/${usuarioId}/eventos`)
@@ -1135,11 +1185,12 @@ function HistoricoAcoes({ usuarioId }: { usuarioId: string }) {
     );
 
   return (
+    <>
     <div className="cartao">
       <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {eventos.map((e, i) => {
+        {pag.visiveis.map((e, i) => {
           const meta = EVENTO_META[e.tipo] ?? { rotulo: e.tipo, icone: '•', cor: 'var(--texto)' };
-          const ultimo = i === eventos.length - 1;
+          const ultimo = i === pag.visiveis.length - 1;
           return (
             <li key={e.id} style={{ display: 'flex', gap: 12 }}>
               {/* Trilho + marcador */}
@@ -1183,6 +1234,14 @@ function HistoricoAcoes({ usuarioId }: { usuarioId: string }) {
         })}
       </ol>
     </div>
+    <Paginacao
+      pagina={pag.pagina}
+      totalPaginas={pag.totalPaginas}
+      total={pag.total}
+      rotulo="ações"
+      onMudar={pag.setPagina}
+    />
+    </>
   );
 }
 
@@ -1205,6 +1264,7 @@ interface LogItem {
 
 function NotificacoesRecebidas({ usuarioId }: { usuarioId: string }) {
   const [logs, setLogs] = useState<LogItem[] | null>(null);
+  const pag = usePaginacaoLocal(logs ?? []);
 
   useEffect(() => {
     api<{ logs: LogItem[] }>(`/api/admin/logs-notificacao?usuarioId=${usuarioId}&limite=100`)
@@ -1221,6 +1281,7 @@ function NotificacoesRecebidas({ usuarioId }: { usuarioId: string }) {
     );
 
   return (
+    <>
     <div className="cartao" style={{ padding: 0 }}>
       <table>
         <thead>
@@ -1233,7 +1294,7 @@ function NotificacoesRecebidas({ usuarioId }: { usuarioId: string }) {
           </tr>
         </thead>
         <tbody>
-          {logs.map((l) => (
+          {pag.visiveis.map((l) => (
             <tr key={l.id}>
               <td>{dataHora(l.criadoEm)}</td>
               <td>{ROTULO_TIPO_LOG[l.tipo] ?? l.tipo}</td>
@@ -1249,6 +1310,14 @@ function NotificacoesRecebidas({ usuarioId }: { usuarioId: string }) {
         </tbody>
       </table>
     </div>
+    <Paginacao
+      pagina={pag.pagina}
+      totalPaginas={pag.totalPaginas}
+      total={pag.total}
+      rotulo="mensagens"
+      onMudar={pag.setPagina}
+    />
+    </>
   );
 }
 

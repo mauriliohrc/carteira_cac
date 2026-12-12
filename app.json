@@ -2,7 +2,7 @@
   "expo": {
     "name": "Carteira CAC",
     "slug": "cac-brasil",
-    "version": "1.9.6",
+    "version": "1.9.8",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "cacbrasil",
@@ -11,16 +11,16 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "br.com.cacbrasil.carteira",
-      "buildNumber": "37",
+      "buildNumber": "3653856",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "A Carteira CAC usa suas fotos para você anexar imagens dos seus documentos — CRAF, guia de tráfego, laudo e CR — à carteira. As imagens ficam salvas só neste aparelho.",
-        "NSCameraUsageDescription": "A Carteira CAC usa a câmera para você fotografar seus documentos — CRAF, guia de tráfego, laudo e CR — e anexá-los à carteira. As fotos ficam salvas só neste aparelho.",
+        "NSCameraUsageDescription": "A Carteira CAC usa a câmera para você fotografar documentos (CRAF, guia de tráfego, laudo, CR) e para gravar o vídeo e fotografar o alvo nas Provas da Liga. As capturas ficam no aparelho até você enviar.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "br.com.cacbrasil.carteira",
-      "versionCode": 37,
+      "versionCode": 3653856,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
@@ -67,8 +67,8 @@
         "expo-image-picker",
         {
           "photosPermission": "A Carteira CAC usa suas fotos para você anexar imagens dos seus documentos — CRAF, guia de tráfego, laudo e CR — à carteira. As imagens ficam salvas só neste aparelho.",
-          "cameraPermission": "A Carteira CAC usa a câmera para você fotografar seus documentos — CRAF, guia de tráfego, laudo e CR — e anexá-los à carteira. As fotos ficam salvas só neste aparelho.",
-          "microphonePermission": false
+          "cameraPermission": "A Carteira CAC usa a câmera para você fotografar documentos (CRAF, guia de tráfego, laudo, CR) e para gravar o vídeo e fotografar o alvo nas Provas da Liga. As capturas ficam no aparelho até você enviar.",
+          "microphonePermission": "A Carteira CAC usa o microfone para gravar o áudio do vídeo de auditoria das Provas da Liga."
         }
       ],
       [

@@ -159,9 +159,20 @@ function CartaoModalidade({
   // Inscrições ativas (não canceladas) desta modalidade.
   const ativas = inscricoes.filter((i) => i.status !== 'CANCELADA');
   const podeInscrever = m.permiteMultiplasInscricoes || ativas.length === 0;
+  // Só mostra "Meus resultados" se o atirador JÁ submeteu um resultado (enviou a
+  // foto do alvo) nesta modalidade.
+  const jaSubmeteu = ativas.some((i) => i.execucao?.alvoUploadId != null);
+  // Inscrição PAGA e ainda não submetida → ação principal, destacada no topo.
+  const aRealizar = ativas.find((i) => i.status === 'PAGA' && !i.execucao?.alvoUploadId) ?? null;
+  const temAcoesSec = podeInscrever || jaSubmeteu;
 
   function inscrever() {
     router.push({ pathname: '/provas/inscrever', params: { provaId: prova.id, modalidadeId: m.id } });
+  }
+  function realizar() {
+    if (aRealizar) {
+      router.push({ pathname: '/provas/executar', params: { inscricaoId: aRealizar.id, provaId: prova.id } });
+    }
   }
 
   return (
@@ -181,37 +192,66 @@ function CartaoModalidade({
         <Text style={p.modValor}>{reais(m.valorCentavos, true)}</Text>
       </View>
 
+      {/* Ação principal (inscrição paga e pendente): em destaque no topo, para
+          não se perder entre os botões secundários. */}
+      {aRealizar ? (
+        <Pressable onPress={realizar} style={({ pressed }) => [p.botaoHero, pressed && { opacity: 0.9 }]}>
+          <Ionicons name="videocam" size={18} color={c.sobrePrimario} />
+          <Text style={p.botaoHeroTexto}>{aRealizar.execucao ? 'Continuar prova' : 'Realizar prova'}</Text>
+        </Pressable>
+      ) : null}
+
       {m.descricao ? <Text style={p.modDescricao}>{m.descricao}</Text> : null}
 
       {/* Estado das minhas inscrições nesta modalidade. */}
       {ativas.map((i) => (
-        <EstadoInscricao key={i.id} inscricao={i} prova={prova} />
+        <EstadoInscricao key={i.id} inscricao={i} prova={prova} ocultarRealizar={aRealizar?.id === i.id} />
       ))}
 
-      <View style={p.modAcoes}>
-        {podeInscrever ? (
-          <Pressable onPress={inscrever} style={({ pressed }) => [p.botao, pressed && { opacity: 0.8 }]}>
-            <Ionicons name="add-circle-outline" size={16} color={c.sobrePrimario} />
-            <Text style={p.botaoTexto}>
-              {ativas.length > 0 ? 'Nova inscrição' : m.valorCentavos === 0 ? 'Inscrever grátis' : 'Inscrever-se'}
-            </Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          onPress={() => setVerMeus((v) => !v)}
-          style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}
-        >
-          <Ionicons name="podium-outline" size={16} color={c.primario} />
-          <Text style={p.botaoSecTexto}>{verMeus ? 'Fechar' : 'Meus resultados'}</Text>
-        </Pressable>
-      </View>
+      {temAcoesSec ? (
+        <View style={p.modAcoes}>
+          {podeInscrever ? (
+            <Pressable
+              onPress={inscrever}
+              style={({ pressed }) => [ativas.length > 0 ? p.botaoSec : p.botao, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons
+                name="add-circle-outline"
+                size={16}
+                color={ativas.length > 0 ? c.primario : c.sobrePrimario}
+              />
+              <Text style={ativas.length > 0 ? p.botaoSecTexto : p.botaoTexto}>
+                {ativas.length > 0 ? 'Nova inscrição' : m.valorCentavos === 0 ? 'Inscrever grátis' : 'Inscrever-se'}
+              </Text>
+            </Pressable>
+          ) : null}
+          {jaSubmeteu ? (
+            <Pressable
+              onPress={() => setVerMeus((v) => !v)}
+              style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons name="podium-outline" size={16} color={c.primario} />
+              <Text style={p.botaoSecTexto}>{verMeus ? 'Fechar' : 'Meus resultados'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       {verMeus ? <MeusResultados modalidadeId={m.id} meuUsuarioId={meuUsuarioId} /> : null}
     </Cartao>
   );
 }
 
-function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova: Prova }) {
+function EstadoInscricao({
+  inscricao: i,
+  prova,
+  ocultarRealizar = false,
+}: {
+  inscricao: Inscricao;
+  prova: Prova;
+  /** Não repete o botão de realizar/continuar aqui (já está em destaque no topo). */
+  ocultarRealizar?: boolean;
+}) {
   const c = useCores();
   const p = useEstilos(folha);
   const [verAlvo, setVerAlvo] = useState(false);
@@ -241,10 +281,12 @@ function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova:
     conteudo = (
       <>
         <Etiqueta texto="Inscrição confirmada" cor={c.primario} fundo={c.primarioFraco} icone="checkmark-circle" />
-        <Pressable onPress={executar} style={({ pressed }) => [p.botao, pressed && { opacity: 0.8 }]}>
-          <Ionicons name="videocam-outline" size={16} color={c.sobrePrimario} />
-          <Text style={p.botaoTexto}>Realizar prova</Text>
-        </Pressable>
+        {!ocultarRealizar ? (
+          <Pressable onPress={executar} style={({ pressed }) => [p.botao, pressed && { opacity: 0.8 }]}>
+            <Ionicons name="videocam-outline" size={16} color={c.sobrePrimario} />
+            <Text style={p.botaoTexto}>Realizar prova</Text>
+          </Pressable>
+        ) : null}
       </>
     );
   } else if (ex.statusModeracao === 'ACEITO') {
@@ -267,7 +309,7 @@ function EstadoInscricao({ inscricao: i, prova }: { inscricao: Inscricao; prova:
     conteudo = (
       <>
         <Etiqueta texto="Em análise pela liga" cor={c.info} fundo={c.infoFraco} icone="hourglass-outline" />
-        {!ex.alvoUploadId ? (
+        {!ex.alvoUploadId && !ocultarRealizar ? (
           <Pressable onPress={executar} style={({ pressed }) => [p.botaoSec, pressed && { opacity: 0.8 }]}>
             <Ionicons name="camera-outline" size={16} color={c.primario} />
             <Text style={p.botaoSecTexto}>Continuar envio</Text>
@@ -385,6 +427,23 @@ const folha = (c: Paleta) =>
     justificativa: { ...tipo.corpoPequeno, color: c.textoMedio },
 
     modAcoes: { flexDirection: 'row', gap: espaco.sm, marginTop: espaco.md, flexWrap: 'wrap' },
+    botaoHero: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: c.primario,
+      paddingVertical: 14,
+      paddingHorizontal: espaco.lg,
+      borderRadius: raio.md,
+      marginTop: espaco.md,
+      shadowColor: c.primario,
+      shadowOpacity: 0.35,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 3,
+    },
+    botaoHeroTexto: { ...tipo.subtitulo, fontSize: 16, fontWeight: '800', color: c.sobrePrimario },
     botao: {
       flexDirection: 'row',
       alignItems: 'center',

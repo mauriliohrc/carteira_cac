@@ -31,9 +31,11 @@ const DESPACHANTE_MENU: ItemMenu[] = [
 const CONFIG_MENU: ItemMenu[] = [
   { href: '/config', rotulo: 'Ajustes' },
   { href: '/automacoes', rotulo: 'Automações' },
+  { href: '/reconquista', rotulo: 'Reconquista' },
   { href: '/despachante/catalogo', rotulo: 'Catálogo Despachante' },
   { href: '/cupons', rotulo: 'Cupons' },
   { href: '/entidades', rotulo: 'Entidades' },
+  { href: '/modelos-alvo', rotulo: 'Modelos de alvo' },
   { href: '/push', rotulo: 'Push' },
   { href: '/whatsapp', rotulo: 'WhatsApp' },
 ];

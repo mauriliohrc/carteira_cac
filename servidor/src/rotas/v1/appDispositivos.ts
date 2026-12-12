@@ -3,8 +3,12 @@ import { prisma } from '../../db/cliente.js';
 import { registrarDispositivoSchema } from '../../dominio/validacao.js';
 import { exigirApp, usuarioAppOpcional } from '../../http/guardas.js';
 import { sincronizarVinculosSH } from '../../integracoes/vinculos.js';
+import { registrarEventoUsuario } from '../../dominio/eventoUsuario.js';
 
 const JANELA_VINCULOS_MS = 6 * 60 * 60 * 1000; // revê filiação na SH no máx. a cada 6h
+// Janela mínima entre dois eventos ACESSO do mesmo usuário (~1 por dia). Esse
+// log alimenta o dashboard de reconquista (voltou X tempo depois do push).
+const JANELA_ACESSO_MS = 20 * 60 * 60 * 1000;
 
 /**
  * Dispositivos de push e sinal de presença do usuário do app.
@@ -71,17 +75,18 @@ export async function rotasDispositivosAppV1(app: FastifyInstance) {
     // `premiumTipo` é opcional e só grava quando vem um valor conhecido;
     // perder o premium zera o tipo.
     const tiposValidos = ['CUPOM', 'MENSAL', 'ANUAL', 'ANUAL_PARCEIRO', 'FILIACAO'];
+    // Lê o estado anterior uma vez: serve ao rótulo Churn e ao log de ACESSO.
+    const antes = await prisma.usuarioApp.findUnique({
+      where: { id },
+      select: { ultimoAcessoEm: true, premiumTipo: true },
+    });
     const dados: Record<string, unknown> = { ultimoAcessoEm: new Date() };
     if (typeof corpo.premium === 'boolean') {
       dados.premium = corpo.premium;
       if (!corpo.premium) {
         // Perder o premium zera o tipo — MENOS o rótulo manual "Churn" definido
         // no backoffice, que deve persistir mesmo com o app reportando sem premium.
-        const atual = await prisma.usuarioApp.findUnique({
-          where: { id },
-          select: { premiumTipo: true },
-        });
-        dados.premiumTipo = atual?.premiumTipo === 'CHURN' ? 'CHURN' : null;
+        dados.premiumTipo = antes?.premiumTipo === 'CHURN' ? 'CHURN' : null;
       }
     }
     if (typeof corpo.premiumTipo === 'string' && tiposValidos.includes(corpo.premiumTipo)) {
@@ -93,6 +98,12 @@ export async function rotasDispositivosAppV1(app: FastifyInstance) {
       data: dados,
       select: { cpf: true, vinculosCheckEm: true },
     });
+
+    // Log de ACESSO (no máx. ~1/dia por usuário): timeline para o dashboard de
+    // reconquista medir "voltou X tempo depois do push". Best-effort.
+    if (!antes?.ultimoAcessoEm || Date.now() - antes.ultimoAcessoEm.getTime() > JANELA_ACESSO_MS) {
+      void registrarEventoUsuario(id, 'ACESSO', { origem: 'APP' });
+    }
 
     const venceu =
       !u.vinculosCheckEm || Date.now() - u.vinculosCheckEm.getTime() > JANELA_VINCULOS_MS;

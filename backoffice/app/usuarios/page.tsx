@@ -8,6 +8,7 @@ import { tempoRelativo } from '@/lib/formato';
 import { categoriaPlano, PLANO_META } from '@/lib/tipos';
 import type { ListaUsuariosApp } from '@/lib/tipos';
 import { Protegido } from '../componentes/Protegido';
+import { Paginacao, usePaginacaoLocal } from '../componentes/Paginacao';
 
 export default function PaginaUsuarios() {
   return (
@@ -380,24 +381,14 @@ function ListaUsuarios() {
         )}
       </div>
 
-      {dados && dados.totalPaginas > 1 && (
-        <div className="paginacao">
-          <span className="info">
-            Página {dados.pagina} de {dados.totalPaginas} · {dados.total} usuários
-          </span>
-          <div className="controles">
-            <button className="secundario pequeno" disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)}>
-              Anterior
-            </button>
-            <button
-              className="secundario pequeno"
-              disabled={pagina >= dados.totalPaginas}
-              onClick={() => setPagina((p) => p + 1)}
-            >
-              Próxima
-            </button>
-          </div>
-        </div>
+      {dados && (
+        <Paginacao
+          pagina={dados.pagina}
+          totalPaginas={dados.totalPaginas}
+          total={dados.total}
+          rotulo="usuários"
+          onMudar={setPagina}
+        />
       )}
     </>
   );
@@ -432,6 +423,7 @@ const ROTULO_TIPO_ANON: Record<string, string> = {
 function AnonimosResumo() {
   const [dados, setDados] = useState<RespAnonimos | null>(null);
   const [aberto, setAberto] = useState(false);
+  const pag = usePaginacaoLocal(dados?.dispositivos ?? []);
 
   useEffect(() => {
     api<RespAnonimos>('/api/admin/anonimos')
@@ -461,6 +453,7 @@ function AnonimosResumo() {
         </button>
       </div>
       {aberto && (
+        <>
         <table style={{ marginTop: 12 }}>
           <thead>
             <tr>
@@ -472,7 +465,7 @@ function AnonimosResumo() {
             </tr>
           </thead>
           <tbody>
-            {dados.dispositivos.map((d) => (
+            {pag.visiveis.map((d) => (
               <tr key={d.id}>
                 <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{d.id}</td>
                 <td>{d.plataforma === 'IOS' ? 'iOS' : 'Android'}</td>
@@ -494,6 +487,14 @@ function AnonimosResumo() {
             ))}
           </tbody>
         </table>
+        <Paginacao
+          pagina={pag.pagina}
+          totalPaginas={pag.totalPaginas}
+          total={pag.total}
+          rotulo="instalações"
+          onMudar={pag.setPagina}
+        />
+        </>
       )}
     </div>
   );

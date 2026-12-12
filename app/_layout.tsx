@@ -285,6 +285,7 @@ function Raiz() {
       }}
     >
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="+not-found" />
       <Stack.Screen name="arma/[id]" />
       <Stack.Screen name="arma/editar" options={{ presentation: 'modal' }} />
       {/* habitualidade/editar e /locais abrem `await confirmar` (excluir) — como

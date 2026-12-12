@@ -1,16 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { abrirArquivoApi, api, baixarArquivoApi, ErroApi, lerToken, urlApi } from '@/lib/api';
 import { dataHora } from '@/lib/formato';
 import {
   ROTULO_ORDENAMENTO,
   ROTULO_STATUS_MODERACAO,
-  type AnaliseAlvo,
   type ExecucaoModeracao,
+  type ModeloAlvo,
 } from '@/lib/tipos';
+import { MarcadorAlvo, type MarcacaoAlvo } from './MarcadorAlvo';
 
-/** Card de moderação de uma execução: vídeo + alvo (original/IA) + decisão.
+/** Card de moderação de uma execução: vídeo + foto do alvo + decisão.
  *  Serve tanto para moderar pela 1ª vez quanto para REANALISAR (remarcar). */
 export function CartaoModeracao({
   execucao: e,
@@ -22,12 +23,30 @@ export function CartaoModeracao({
   destacado?: boolean;
 }) {
   const statusAtual = ROTULO_STATUS_MODERACAO[e.statusModeracao];
-  const gemini = (e.geminiContagem as AnaliseAlvo | null) ?? null;
-  const sugerida = e.geminiPontuacao ?? gemini?.pontuacaoTotal ?? null;
-  const [pontuacao, setPontuacao] = useState<string>(sugerida != null ? String(sugerida) : '');
+  const [pontuacao, setPontuacao] = useState<string>(
+    e.pontuacaoFinal != null ? String(e.pontuacaoFinal) : ''
+  );
   const [justificativa, setJustificativa] = useState('');
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState<null | 'ACEITO' | 'REJEITADO'>(null);
+  const [modelo, setModelo] = useState<ModeloAlvo | null>(null);
+  const [marcacao, setMarcacao] = useState<MarcacaoAlvo | null>(
+    (e.marcacaoAlvo as MarcacaoAlvo | null) ?? null
+  );
+
+  // Carrega o modelo de alvo da modalidade (habilita a marcação sobre a foto).
+  useEffect(() => {
+    if (!e.modeloAlvoId) return;
+    api<{ modelo: ModeloAlvo }>(`/api/admin/modelos-alvo/${e.modeloAlvoId}`)
+      .then((r) => setModelo(r.modelo))
+      .catch(() => {});
+  }, [e.modeloAlvoId]);
+
+  // A pontuação da marcação alimenta o campo de pontuação final.
+  function aoMarcar(m: MarcacaoAlvo) {
+    setMarcacao(m);
+    setPontuacao(String(m.total));
+  }
 
   async function moderar(status: 'ACEITO' | 'REJEITADO') {
     setErro('');
@@ -47,6 +66,7 @@ export function CartaoModeracao({
           status,
           justificativa: justificativa.trim() || null,
           pontuacaoFinal: status === 'ACEITO' ? Number(pontuacao) : null,
+          ...(marcacao ? { marcacaoAlvo: marcacao } : {}),
         },
       });
       aoResolver();
@@ -82,7 +102,6 @@ export function CartaoModeracao({
   }
 
   const alvoUrl = e.alvoUploadId ? urlApi(`/uploads/${e.alvoUploadId}`) : null;
-  const disparos = gemini?.disparos ?? [];
 
   return (
     <div
@@ -161,59 +180,18 @@ export function CartaoModeracao({
           )}
         </div>
 
-        {/* Foto do alvo com marcação da IA */}
+        {/* Foto do alvo */}
         <div>
           <div style={{ fontSize: 12, color: 'var(--texto-suave)', marginBottom: 6 }}>Foto do alvo</div>
           {alvoUrl ? (
             <>
-              {/* Análise da IA (original + marcação dos disparos sobreposta) */}
-              {disparos.length > 0 ? (
-                <>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--latao)', marginBottom: 4 }}>
-                    Análise da IA
-                  </div>
-                  <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--borda)', background: 'var(--superficie-2)' }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={alvoUrl} alt="Alvo analisado pela IA" style={{ display: 'block', width: '100%', maxHeight: 260, objectFit: 'contain' }} />
-                    {disparos.map((d, i) => (
-                      <span
-                        key={i}
-                        title={`${d.regiao} · ${d.pontos} pts`}
-                        style={{
-                          position: 'absolute',
-                          left: `${(d.x ?? 0) * 100}%`,
-                          top: `${(d.y ?? 0) * 100}%`,
-                          transform: 'translate(-50%, -50%)',
-                          width: 22,
-                          height: 22,
-                          borderRadius: 999,
-                          border: '2px solid #F2C94C',
-                          background: 'rgba(242,201,76,0.28)',
-                          color: '#fff',
-                          fontSize: 11,
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {i + 1}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-
-              {/* Original (clicável: abre em tela cheia em nova aba) */}
-              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-suave)', margin: '10px 0 4px' }}>
-                Original
-              </div>
-              <a href={alvoUrl} target="_blank" rel="noreferrer" title="Ver original em tela cheia">
+              {/* Foto original (clicável: abre em tela cheia em nova aba) */}
+              <a href={alvoUrl} target="_blank" rel="noreferrer" title="Ver em tela cheia">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={alvoUrl}
-                  alt="Foto original do alvo"
-                  style={{ display: 'block', width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--borda)', background: 'var(--superficie-2)', cursor: 'zoom-in' }}
+                  alt="Foto do alvo"
+                  style={{ display: 'block', width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--borda)', background: 'var(--superficie-2)', cursor: 'zoom-in' }}
                 />
               </a>
 
@@ -237,32 +215,21 @@ export function CartaoModeracao({
         </div>
       </div>
 
-      {/* Sugestão da IA */}
-      <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: 'var(--superficie-2)', border: '1px solid var(--borda)' }}>
-        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>🤖 Sugestão da IA</div>
-        {gemini ? (
-          <>
-            <p className="subtitulo" style={{ margin: 0 }}>
-              {gemini.quantidade} disparo(s) · pontuação sugerida{' '}
-              <strong style={{ color: 'var(--texto)' }}>{gemini.pontuacaoTotal}</strong>
-            </p>
-            {disparos.length > 0 && (
-              <p className="subtitulo" style={{ margin: '4px 0 0' }}>
-                {disparos.map((d, i) => `#${i + 1} ${d.regiao} (${d.pontos})`).join(' · ')}
-              </p>
-            )}
-            {gemini.observacao && (
-              <p className="subtitulo" style={{ margin: '4px 0 0', fontStyle: 'italic' }}>
-                “{gemini.observacao}”
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="subtitulo" style={{ margin: 0 }}>
-            Sem sugestão automática — conte os disparos pela foto e informe a pontuação.
-          </p>
-        )}
-      </div>
+      {/* Marcação dos disparos sobre a foto (quando a modalidade tem modelo de alvo) */}
+      {modelo && alvoUrl ? (
+        <div style={{ marginTop: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+            🎯 Marcar disparos — modelo: {modelo.nome}
+          </div>
+          <MarcadorAlvo execId={e.id} alvoUrl={alvoUrl} modelo={modelo} inicial={marcacao} onChange={aoMarcar} />
+        </div>
+      ) : e.modeloAlvoId && alvoUrl ? (
+        <p className="subtitulo" style={{ marginTop: 12 }}>Carregando modelo de alvo…</p>
+      ) : alvoUrl ? (
+        <p className="subtitulo" style={{ marginTop: 12 }}>
+          Esta modalidade não tem modelo de alvo — informe a pontuação manualmente.
+        </p>
+      ) : null}
 
       {/* Decisão */}
       <div className="grade cols-2" style={{ gap: 16, marginTop: 14, alignItems: 'start' }}>

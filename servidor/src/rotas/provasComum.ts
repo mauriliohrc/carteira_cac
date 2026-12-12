@@ -42,6 +42,7 @@ export function apresentarProva(p: ProvaComRelacoes) {
     dataInicio: p.dataInicio.toISOString(),
     dataFim: p.dataFim.toISOString(),
     ativo: p.ativo,
+    disponivel: p.disponivel,
     entidadeIds: p.entidades?.map((e) => e.entidadeId) ?? [],
     totalModalidades: p._count?.modalidades ?? p.modalidades?.length ?? 0,
     totalInscricoes: p._count?.inscricoes ?? 0,
@@ -62,10 +63,12 @@ export function apresentarModalidade(m: ModalidadeComContagem) {
     ordenamento: m.ordenamento,
     categoriaArmamento: m.categoriaArmamento,
     calibresPermitidos: lerCalibres(m.calibresPermitidos),
+    distanciaMetros: m.distanciaMetros,
     valorCentavos: m.valorCentavos,
     permiteMultiplasInscricoes: m.permiteMultiplasInscricoes,
     dataInicio: m.dataInicio?.toISOString() ?? null,
     dataFim: m.dataFim?.toISOString() ?? null,
+    modeloAlvoId: m.modeloAlvoId ?? null,
     totalInscricoes: m._count?.inscricoes ?? 0,
   };
 }
@@ -113,6 +116,7 @@ export function apresentarExecucao(e: ExecucaoProva) {
     alvoUploadId: e.alvoUploadId,
     geminiContagem: e.geminiContagem ? safeParse(e.geminiContagem) : null,
     geminiPontuacao: e.geminiPontuacao,
+    marcacaoAlvo: e.marcacaoAlvo ? safeParse(e.marcacaoAlvo) : null,
     statusModeracao: e.statusModeracao,
     pontuacaoFinal: e.pontuacaoFinal,
     justificativa: e.justificativa,

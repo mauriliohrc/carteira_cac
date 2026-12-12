@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import {
   ABRANGENCIAS_PROVA,
+  ABRANGENCIAS_COM_ENTIDADE,
   CATEGORIAS_ARMAMENTO,
+  FORMAS_ZONA_ALVO,
   ORDENAMENTOS,
+  REGRAS_LINHA_ALVO,
+  TIPOS_ZONA_ALVO,
   PAPEIS_ADMIN,
   PAPEIS_ENTIDADE,
   PLATAFORMAS_PUSH,
@@ -180,6 +184,8 @@ export const publicoPushSchema = z
     /** Só aparelhos cuja versão do app é MENOR que esta (desatualizados). Apps
      *  sem versão reportada (null) também entram, por serem os mais antigos. */
     versaoMenorQue: z.string().trim().max(20).optional(),
+    /** Só aparelhos EXATAMENTE nesta versão do app (atualizados nesta versão). */
+    versaoIgual: z.string().trim().max(20).optional(),
     /**
      * Categorias de conta — filtros combináveis (AND com os demais, e entre si).
      * Ausente = sem restrição. Premium/filiação vêm de UsuarioApp; `acervos`
@@ -413,15 +419,22 @@ export const criarProvaSchema = z
     dataInicio: z.coerce.date({ invalid_type_error: 'Data de início inválida' }),
     dataFim: z.coerce.date({ invalid_type_error: 'Data de fim inválida' }),
     ativo: z.boolean().optional(),
+    /** Publicada na API do app. Ausente = usa o default do banco (true). */
+    disponivel: z.boolean().optional(),
   })
   .refine((d) => d.dataFim >= d.dataInicio, {
     message: 'A data de fim deve ser igual ou posterior à de início',
     path: ['dataFim'],
   })
-  .refine((d) => d.abrangencia !== 'ESPECIFICA' || d.entidadeIds.length > 0, {
-    message: 'Prova específica exige ao menos uma entidade',
-    path: ['entidadeIds'],
-  });
+  .refine(
+    (d) =>
+      !(ABRANGENCIAS_COM_ENTIDADE as string[]).includes(d.abrangencia) ||
+      d.entidadeIds.length > 0,
+    {
+      message: 'Este público exige ao menos uma entidade',
+      path: ['entidadeIds'],
+    }
+  );
 
 export const atualizarProvaSchema = z.object({
   nome: z.string().trim().min(2, 'Nome muito curto').optional(),
@@ -434,6 +447,7 @@ export const atualizarProvaSchema = z.object({
   dataInicio: z.coerce.date().optional(),
   dataFim: z.coerce.date().optional(),
   ativo: z.boolean().optional(),
+  disponivel: z.boolean().optional(),
 });
 
 /** Modalidade de uma prova: categoria de armamento, calibres, valor, ranking. */
@@ -445,6 +459,8 @@ export const criarModalidadeSchema = z.object({
   categoriaArmamento: z.enum(CATEGORIAS_ARMAMENTO as [string, ...string[]]),
   /** Lista de calibres aceitos; vazio/ausente = qualquer calibre. */
   calibresPermitidos: z.array(z.string().trim().min(1)).optional().nullable(),
+  /** Distância do alvo em metros (regra da modalidade); null = não informada. */
+  distanciaMetros: z.coerce.number().int().min(1).max(1000).optional().nullable(),
   valorCentavos: z.coerce
     .number()
     .int()
@@ -454,9 +470,63 @@ export const criarModalidadeSchema = z.object({
   permiteMultiplasInscricoes: z.boolean().optional(),
   dataInicio: z.coerce.date().optional().nullable(),
   dataFim: z.coerce.date().optional().nullable(),
+  /** Modelo de alvo (catálogo) usado p/ pontuar as execuções. Null = genérico. */
+  modeloAlvoId: z.string().trim().min(1).optional().nullable(),
 });
 
 export const atualizarModalidadeSchema = criarModalidadeSchema.partial();
+
+// ------------------------------------------------- modelos de alvo (catálogo)
+/** Ponto normalizado 0..1 sobre a foto de referência (x por largura, y por altura). */
+const pontoNorm = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+
+/** Geometria de uma zona — depende da forma. Coords sempre normalizadas 0..1.
+ *  Círculo: raio por LARGURA (mantém circular ao preservar o aspecto). */
+const geomZonaSchema = z.union([
+  z.object({ cx: z.number(), cy: z.number(), r: z.number().positive() }),
+  z.object({ cx: z.number(), cy: z.number(), rx: z.number().positive(), ry: z.number().positive() }),
+  z.object({
+    x: z.number(),
+    y: z.number(),
+    w: z.number().positive(),
+    h: z.number().positive(),
+    /** Raio de arredondamento dos cantos (normalizado pela largura). */
+    raioCanto: z.number().min(0).max(0.5).optional(),
+  }),
+  z.object({
+    pontos: z.array(pontoNorm).min(3),
+    raioCanto: z.number().min(0).max(0.5).optional(),
+  }),
+]);
+
+const zonaAlvoSchema = z.object({
+  id: z.string().min(1),
+  tipo: z.enum(TIPOS_ZONA_ALVO as [string, ...string[]]),
+  /** Pontos da zona (pode ser negativo numa punição). */
+  valor: z.coerce.number().int().min(-1000).max(1000),
+  forma: z.enum(FORMAS_ZONA_ALVO as [string, ...string[]]),
+  geom: geomZonaSchema,
+  /** Z-order: maior = por cima (zona mais interna vence quando sobrepõe). */
+  ordem: z.coerce.number().int().min(0),
+});
+
+export const criarModeloAlvoSchema = z.object({
+  nome: z.string().trim().min(1, 'Informe o nome').max(120),
+  descricao: z.string().trim().max(2000).optional().nullable(),
+  /** URL da foto de referência (upload admin) — null até enviar. */
+  referenciaUrl: z.string().trim().max(500).optional().nullable(),
+  larguraMm: z.coerce.number().int().min(1).max(100000).optional().nullable(),
+  alturaMm: z.coerce.number().int().min(1).max(100000).optional().nullable(),
+  /** Contorno/borda do alvo (gabarito de alinhamento). Mín. 3 pontos; vazio/ausente = não marcada. */
+  bordaPontos: z.array(pontoNorm).min(3).optional().nullable(),
+  /** Arredondamento dos cantos da borda (normalizado pela largura). */
+  bordaRaioCanto: z.number().min(0).max(0.5).optional().nullable(),
+  regraLinha: z.enum(REGRAS_LINHA_ALVO as [string, ...string[]]).optional(),
+  zonas: z.array(zonaAlvoSchema).max(100).optional(),
+  ativo: z.boolean().optional(),
+});
+
+export const atualizarModeloAlvoSchema = criarModeloAlvoSchema.partial();
 
 /** Inscrição do app numa modalidade. O app envia o SNAPSHOT da arma e a CÓPIA
  *  do CRAF (base64) — exigida sempre (fica no backoffice mesmo que o usuário
@@ -502,6 +572,8 @@ export const moderarExecucaoSchema = z
     status: z.enum(STATUS_MODERACAO_PROVA.filter((s) => s !== 'PENDENTE') as [string, ...string[]]),
     justificativa: z.string().trim().max(2000).optional().nullable(),
     pontuacaoFinal: z.coerce.number().finite().optional().nullable(),
+    /** Marcação do moderador (alinhamento + disparos) — JSON livre, guardado como string. */
+    marcacaoAlvo: z.any().optional().nullable(),
   })
   .refine((d) => d.status !== 'ACEITO' || typeof d.pontuacaoFinal === 'number', {
     message: 'Pontuação final é obrigatória ao aceitar',

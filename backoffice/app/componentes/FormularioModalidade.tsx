@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { ErroApi } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { api, ErroApi } from '@/lib/api';
 import {
   ROTULO_CATEGORIA_ARMAMENTO,
   ROTULO_ORDENAMENTO,
   type CategoriaArmamento,
   type ModalidadeProva,
+  type ModeloAlvo,
   type Ordenamento,
 } from '@/lib/tipos';
 import { campoParaCentavos } from './FormularioProva';
@@ -23,8 +24,10 @@ export interface DadosModalidade {
   ordenamento: Ordenamento;
   categoriaArmamento: CategoriaArmamento;
   calibres: string; // separados por vírgula
+  distancia: string; // metros, texto
   valor: string; // em reais, texto
   permiteMultiplasInscricoes: boolean;
+  modeloAlvoId: string; // '' = nenhum
 }
 
 function inicial(m?: ModalidadeProva): DadosModalidade {
@@ -35,8 +38,10 @@ function inicial(m?: ModalidadeProva): DadosModalidade {
     ordenamento: m?.ordenamento ?? 'MAIOR',
     categoriaArmamento: m?.categoriaArmamento ?? 'PISTOLA',
     calibres: (m?.calibresPermitidos ?? []).join(', '),
+    distancia: m?.distanciaMetros != null ? String(m.distanciaMetros) : '',
     valor: centavosParaCampo(m?.valorCentavos),
     permiteMultiplasInscricoes: m?.permiteMultiplasInscricoes ?? false,
+    modeloAlvoId: m?.modeloAlvoId ?? '',
   };
 }
 
@@ -46,6 +51,8 @@ export function paraPayload(d: DadosModalidade) {
     .split(',')
     .map((c) => c.trim())
     .filter(Boolean);
+  const distanciaN = parseInt(d.distancia.trim(), 10);
+  const distanciaMetros = Number.isFinite(distanciaN) && distanciaN > 0 ? distanciaN : null;
   return {
     nome: d.nome.trim(),
     descricao: ou(d.descricao),
@@ -53,8 +60,10 @@ export function paraPayload(d: DadosModalidade) {
     ordenamento: d.ordenamento,
     categoriaArmamento: d.categoriaArmamento,
     calibresPermitidos: calibres,
+    distanciaMetros,
     valorCentavos: campoParaCentavos(d.valor) ?? 0,
     permiteMultiplasInscricoes: d.permiteMultiplasInscricoes,
+    modeloAlvoId: d.modeloAlvoId.trim() === '' ? null : d.modeloAlvoId,
   };
 }
 
@@ -72,6 +81,13 @@ export function FormularioModalidade({
   const [d, setD] = useState<DadosModalidade>(inicial(modalidade));
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const [modelos, setModelos] = useState<ModeloAlvo[]>([]);
+
+  useEffect(() => {
+    api<{ modelos: ModeloAlvo[] }>('/api/admin/modelos-alvo')
+      .then((r) => setModelos(r.modelos.filter((m) => m.ativo)))
+      .catch(() => {});
+  }, []);
 
   function set<K extends keyof DadosModalidade>(k: K, v: DadosModalidade[K]) {
     setD((atual) => ({ ...atual, [k]: v }));
@@ -141,6 +157,39 @@ export function FormularioModalidade({
         />
         <p className="ajuda-previa">
           Separe por vírgula. Vazio = qualquer calibre do tipo de arma escolhido.
+        </p>
+      </div>
+
+      <div className="campo">
+        <label>Modelo de alvo</label>
+        <select value={d.modeloAlvoId} onChange={(e) => set('modeloAlvoId', e.target.value)}>
+          <option value="">Nenhum (análise genérica/manual)</option>
+          {modelos.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.nome}
+            </option>
+          ))}
+        </select>
+        <p className="ajuda-previa">
+          Define a geometria das zonas para pontuar as execuções.{' '}
+          <a href="/modelos-alvo" target="_blank" rel="noreferrer">
+            Gerenciar modelos
+          </a>
+          .
+        </p>
+      </div>
+
+      <div className="campo">
+        <label>Distância do alvo (metros)</label>
+        <input
+          value={d.distancia}
+          onChange={(e) => set('distancia', e.target.value)}
+          inputMode="numeric"
+          placeholder="Ex.: 25"
+        />
+        <p className="ajuda-previa">
+          Mostrada no onboarding de segurança antes da gravação (critério de segurança). Deixe
+          vazio se não houver distância fixa.
         </p>
       </div>
 

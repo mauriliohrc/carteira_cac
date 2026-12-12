@@ -12,6 +12,13 @@
  *   node scripts/versao.mjs set-build ios 12     # fixa o build do iOS em 12
  *   node scripts/versao.mjs set-build android 12 # fixa o versionCode em 12
  *   node scripts/versao.mjs set-nome 1.5.0       # muda a versão de marketing
+ *   node scripts/versao.mjs stamp                # build = minutos desde 2020 (iOS+Android)
+ *
+ * Padrão de build por TIMESTAMP (`stamp`): usa MINUTOS desde 2020-01-01 (UTC).
+ * Não dá para usar YYYYMMDDhhmm (12 díg.): o versionCode do Android é int32
+ * (máx 2.147.483.647) e cada segmento do CFBundleVersion do iOS ≤ ~4.29e9 — os
+ * 12 dígitos estouram os dois. Minutos-desde-2020 (~3,7M) cabe, é único por
+ * minuto e sempre crescente, satisfazendo as duas lojas.
  *
  * Atalhos npm: `npm run versao`, `npm run versao:bump:ios`, etc.
  */
@@ -111,6 +118,13 @@ if (acao === 'bump') {
     android: alvo === 'android' ? n : e.android,
   });
   console.log(`✓ set-build ${alvo} ${n}`);
+  mostrar(lerEstado());
+} else if (acao === 'stamp') {
+  // Minutos desde 2020-01-01 (UTC): inteiro pequeno, único por minuto, sempre
+  // crescente. Cabe no int32 do Android e no CFBundleVersion do iOS.
+  const min = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 60000);
+  aplicar({ versao: e.versao, ios: min, android: min });
+  console.log(`✓ stamp = ${min} (minutos desde 2020-01-01)`);
   mostrar(lerEstado());
 } else if (acao === 'set-nome') {
   if (!alvo || !/^\d+\.\d+(\.\d+)?$/.test(alvo)) {

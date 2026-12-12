@@ -24,6 +24,7 @@ function situacao(p: ProvaLiga): { rotulo: string; classe: string } {
   const inicio = new Date(p.dataInicio).getTime();
   const fim = new Date(p.dataFim).getTime();
   if (!p.ativo) return { rotulo: 'Inativa', classe: 'inativo' };
+  if (!p.disponivel) return { rotulo: 'Rascunho', classe: 'rascunho' };
   if (agora < inicio) return { rotulo: 'Agendada', classe: '' };
   if (agora > fim) return { rotulo: 'Encerrada', classe: 'inativo' };
   return { rotulo: 'Em andamento', classe: 'ok' };
@@ -56,6 +57,9 @@ function Lista() {
           </p>
         </div>
         <div className="linha-acoes">
+          <Link href="/modelos-alvo">
+            <button className="secundario">Modelos de alvo</button>
+          </Link>
           <Link href="/provas/moderacao">
             <button className="secundario">
               Moderação
