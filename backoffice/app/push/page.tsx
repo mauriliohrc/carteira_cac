@@ -61,7 +61,7 @@ const DESTINOS_PUSH: { valor: string; rotulo: string; dados?: Record<string, str
   { valor: 'habitualidade', rotulo: 'Habitualidades', dados: { tipo: 'habitualidade' } },
   { valor: 'caca', rotulo: 'Aba de Caça', dados: { tela: '/(tabs)/caca' } },
   { valor: 'servicos', rotulo: 'Serviços', dados: { tela: '/(tabs)/despachante' } },
-  { valor: 'docs', rotulo: 'Meus docs', dados: { tela: '/(tabs)/pessoais' } },
+  { valor: 'docs', rotulo: 'Meus docs', dados: { tela: '/pessoais' } },
   { valor: 'filiacao', rotulo: 'Filiação (Liga Brasil)', dados: { tela: '/filiacao' } },
   { valor: 'ajustes', rotulo: 'Ajustes', dados: { tela: '/mais' } },
   { valor: 'indicacao', rotulo: 'Indicação', dados: { tela: '/indicacao' } },
@@ -88,7 +88,7 @@ function Push() {
 
   // Público = filtros combináveis (AND).
   const [base, setBase] = useState<Base>('CONTAS');
-  const [premium, setPremium] = useState<'' | 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO'>('');
+  const [premium, setPremium] = useState<'' | 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM'>('');
   const [filiado, setFiliado] = useState<'' | 'SIM' | 'NAO'>('');
   const [acervos, setAcervos] = useState<AcervoPush[]>([]);
   const [plataformas, setPlataformas] = useState<Plataforma[]>([]); // vazio = todas
@@ -436,6 +436,7 @@ function Push() {
                       <option value="PREMIUM">Premium</option>
                       <option value="NAO_PREMIUM">Não premium</option>
                       <option value="PREMIUM_GRATUITO">Premium gratuito (cortesia)</option>
+                      <option value="NUNCA_PREMIUM">Nunca foi premium</option>
                     </select>
                   </div>
 

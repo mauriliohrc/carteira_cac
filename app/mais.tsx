@@ -31,7 +31,6 @@ const BUILD_APP =
     : String(Constants.expoConfig?.android?.versionCode ?? '');
 const RODAPE_VERSAO = `CARTEIRA CAC · VERSÃO ${VERSAO_APP}${BUILD_APP ? ` (${BUILD_APP})` : ''}`;
 import { LIMITE_GRATUITO_ARMAS, restaurarCompras } from '@/billing';
-import { contarAgendadas, permissaoConcedida } from '@/notificacoes';
 
 /**
  * Ajustes do app (ex-aba "Mais"). Agora é uma tela empilhada aberta pelo botão
@@ -61,16 +60,6 @@ export default function Mais() {
     return anos;
   }, []);
   const [restaurando, setRestaurando] = useState(false);
-  const [statusAvisos, setStatusAvisos] = useState<{ ativo: boolean; agendadas: number } | null>(null);
-
-  const carregarAvisos = useCallback(async () => {
-    const [ativo, agendadas] = await Promise.all([permissaoConcedida(), contarAgendadas()]);
-    setStatusAvisos({ ativo, agendadas });
-  }, []);
-
-  useEffect(() => {
-    void carregarAvisos();
-  }, [carregarAvisos]);
 
   // Exigido pelas lojas: restaurar precisa estar acessível sem passar pelo
   // paywall, para quem trocou de aparelho ou reinstalou o app.
@@ -218,46 +207,18 @@ export default function Mais() {
         />
 
         <ItemMenu
+          icone="gift-outline"
+          titulo="Indique e ganhe"
+          subtitulo="Convide outros CACs e ganhe meses de Premium grátis"
+          aoTocar={() => router.push('/indicacao')}
+        />
+
+        <ItemMenu
           icone="refresh-outline"
           titulo={restaurando ? 'Restaurando…' : 'Restaurar compra'}
           subtitulo="Já assinou antes? Recupere o Premium neste aparelho"
           aoTocar={() => void restaurar()}
         />
-
-        {premium ? null : (
-          <ItemMenu
-            icone="pricetag-outline"
-            titulo="Código promocional"
-            subtitulo="Tem um código de liberação? Ative aqui"
-            aoTocar={() => router.push('/resgatar')}
-          />
-        )}
-      </Secao>
-
-      <Secao titulo="Notificações">
-        <Cartao>
-          <View style={m.linhaAviso}>
-            <Ionicons
-              name={statusAvisos?.ativo ? 'notifications' : 'notifications-off-outline'}
-              size={20}
-              color={statusAvisos?.ativo ? c.primario : c.textoFraco}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={m.itemTitulo}>
-                {statusAvisos == null
-                  ? 'Verificando…'
-                  : statusAvisos.ativo
-                    ? 'Avisos ativados'
-                    : 'Avisos desativados'}
-              </Text>
-              <Text style={m.itemSub}>
-                {statusAvisos?.ativo
-                  ? `${statusAvisos.agendadas} aviso(s) de vencimento agendado(s) no aparelho`
-                  : 'Ative nos Ajustes para ser avisado antes de cada vencimento'}
-              </Text>
-            </View>
-          </View>
-        </Cartao>
       </Secao>
 
       <Secao titulo="Seus dados">

@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { espaco, raio, tipo, useCores, useEstilos, type Paleta } from '@/tema';
 import { Botao, Cartao, Secao, Tela, Vazio } from '@/ui/base';
-import { avisar } from '@/ui/dialogo';
+import { avisar, confirmar as confirmarDialogo } from '@/ui/dialogo';
 import { useApp } from '@/estado/AppContext';
 import { ErroConta } from '@/conta/api';
 import { inscrever, obterProva, reais } from '@/provas/api';
@@ -94,8 +94,20 @@ export default function InscreverProva() {
       }
     } catch (e) {
       const codigo = e instanceof ErroConta ? e.message : '';
-      await avisar('Não foi possível inscrever', MENSAGEM_ERRO[codigo] ?? 'Tente novamente em instantes.');
       setEnviando(false);
+      // Esta prova exige filiação (abrangência NACIONAL/ESPECÍFICA) e o usuário
+      // não é filiado: em vez de só avisar, oferece o caminho para resolver.
+      if (codigo === 'filiacao_requerida') {
+        const ir = await confirmarDialogo({
+          titulo: 'Prova para filiados',
+          mensagem: 'Esta prova é exclusiva para filiados à liga. Quer conhecer a filiação agora?',
+          rotuloConfirmar: 'Conhecer a filiação',
+          rotuloCancelar: 'Agora não',
+        });
+        if (ir) router.push('/filiacao');
+        return;
+      }
+      await avisar('Não foi possível inscrever', MENSAGEM_ERRO[codigo] ?? 'Tente novamente em instantes.');
     }
   }
 

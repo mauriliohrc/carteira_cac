@@ -15,6 +15,11 @@ export type TipoEventoUsuario =
   | 'ASSINATURA_EXPIRADA'
   | 'ASSINATURA_REEMBOLSADA'
   | 'ASSINATURA_REVOGADA'
+  // Período de teste grátis (free trial) do Premium.
+  | 'TRIAL_INICIADO'
+  | 'TRIAL_CANCELADO'
+  | 'TRIAL_CONVERTIDO'
+  | 'TRIAL_EXPIRADO'
   | 'DOC_CRIADO'
   | 'DOC_EDITADO'
   | 'DOC_REMOVIDO'
@@ -32,6 +37,8 @@ export type TipoEventoUsuario =
   | 'PROCESSO_FINALIZADO'
   | 'PROCESSO_CANCELADO'
   // Crescimento (indicação, bônus, presente) e ciclo de reengajamento.
+  | 'INDICACAO_RECEBIDA'
+  | 'INDICACAO_PENDENTE'
   | 'INDICACAO_CREDITADA'
   | 'INDICACAO_CONVERTIDA'
   | 'BONUS_CONCEDIDO'

@@ -6,7 +6,8 @@
  * Variantes:
  *   - 'documentacao': acervo vazio → "Sua documentação precisa de atenção",
  *     UMA notificação por dia ATÉ uma semana (todas pré-agendadas no 1º acesso).
- *   - 'presente': tem acervo, mas não é Premium → "Um presente para você 🎁".
+ *   - 'presente': tem acervo, mas não é Premium → oferta do 1º mês grátis de
+ *     Premium ("Seu 1º mês é grátis 🎁"), levando ao paywall. NÃO empurra a liga.
  *   - null: objetivo cumprido (tem acervo e Premium) → não agenda nada.
  *
  * A sequência é agendada UMA vez por variante (não re-arma após a semana) e é

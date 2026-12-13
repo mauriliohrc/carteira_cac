@@ -326,6 +326,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .etiqueta.plano-premium  { color: var(--latao); background: var(--latao-fraco); border-color: transparent; }
 .etiqueta.plano-federado { color: #0A1A2E; background: #93C5FD; border-color: transparent; }
 .etiqueta.plano-churn    { color: #fff; background: var(--perigo); border-color: transparent; }
+.etiqueta.plano-trial    { color: #2E1065; background: #C4B5FD; border-color: transparent; }
+.etiqueta.plano-indicacao { color: #0C2B2B; background: #5EEAD4; border-color: transparent; }
+.etiqueta.plano-bonus     { color: #2A1A05; background: #FDE68A; border-color: transparent; }
 
 /* ================================ Filtros ================================= */
 .filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 0 0 18px; }

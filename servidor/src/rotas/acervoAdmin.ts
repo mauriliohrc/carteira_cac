@@ -43,6 +43,13 @@ async function lerAcervo(usuarioId: string) {
   for (const l of linhas) {
     (por[l.tipo] ??= []).push(JSON.parse(l.dados) as Record<string, unknown>);
   }
+  // Habitualidades sempre da mais recente para a mais antiga (mesma regra do app
+  // em ordenarSessoes): ordena por data da sessão, desempatando por criação.
+  por.habitualidades?.sort(
+    (a, b) =>
+      String(b.data ?? '').localeCompare(String(a.data ?? '')) ||
+      String(b.criado_em ?? '').localeCompare(String(a.criado_em ?? ''))
+  );
   return por;
 }
 

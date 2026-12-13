@@ -29,7 +29,7 @@ type Publico = {
   versaoMenorQue?: string;
   versaoIgual?: string;
   // Categorias combináveis (AND entre si e com o resto).
-  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO';
+  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM';
   filiado?: 'SIM' | 'NAO';
   acervos?: ('ATIRADOR' | 'CACA' | 'COLECAO' | 'DEFESA_PESSOAL')[];
 };
@@ -67,6 +67,18 @@ async function categoriaWheres(p: Publico): Promise<Prisma.UsuarioAppWhereInput[
   else if (p.premium === 'NAO_PREMIUM') and.push({ premium: false });
   // Cortesia/cupom: premium que não é compra de loja (vocabulário "CORTESIA").
   else if (p.premium === 'PREMIUM_GRATUITO') and.push({ premium: true, premiumTipo: 'CUPOM' });
+  // NUNCA foi premium: não basta `premium=false` (isso inclui quem cancelou/
+  // expirou). Exige também NENHUMA assinatura de loja no histórico (a linha de
+  // AssinaturaApp nunca é apagada ao expirar), nenhum bônus de premium e sem
+  // resíduo de premiumTipo (CUPOM/CHURN). É o público "ainda não provou o
+  // Premium" — alvo da oferta de 1º mês grátis.
+  else if (p.premium === 'NUNCA_PREMIUM')
+    and.push({
+      premium: false,
+      premiumTipo: null,
+      assinaturas: { none: {} },
+      bonusPremium: { none: {} },
+    });
   if (p.filiado === 'SIM')
     and.push({ filiacoes: { some: { status: 'ativa', vigenteAte: { gt: new Date() } } } });
   else if (p.filiado === 'NAO')
@@ -84,6 +96,7 @@ function rotulosCategoria(p: Publico): string[] {
   if (p.premium === 'PREMIUM') r.push('Premium');
   else if (p.premium === 'NAO_PREMIUM') r.push('Não premium');
   else if (p.premium === 'PREMIUM_GRATUITO') r.push('Premium gratuito');
+  else if (p.premium === 'NUNCA_PREMIUM') r.push('Nunca premium');
   if (p.filiado === 'SIM') r.push('Filiados');
   else if (p.filiado === 'NAO') r.push('Não filiados');
   if (p.acervos?.length) r.push(p.acervos.map((a) => ROTULO_ACERVO[a] ?? a).join('/'));
@@ -544,12 +557,18 @@ export async function rotasPushAdmin(app: FastifyInstance) {
     const { categoria } = (req.body ?? {}) as { categoria?: string };
     const mapa: Record<string, { premium: boolean; premiumTipo: string | null }> = {
       GRATIS: { premium: false, premiumTipo: null },
+      // Trial: teste grátis (normalmente derivado do webhook da loja; aqui é a
+      // marcação manual equivalente). Premium ativo, ainda sem pagamento.
+      TRIAL: { premium: true, premiumTipo: 'TRIAL' },
       ANUAL: { premium: true, premiumTipo: 'ANUAL' },
       MENSAL: { premium: true, premiumTipo: 'MENSAL' },
       CORTESIA: { premium: true, premiumTipo: 'CUPOM' },
       ANUAL_PARCEIRO: { premium: true, premiumTipo: 'ANUAL_PARCEIRO' },
       // Federado: vínculo ativo com a liga (filiação/anuidade).
       FEDERADO: { premium: true, premiumTipo: 'FILIACAO' },
+      // Indicação / Bônus: premium concedido por referral ou cortesia.
+      INDICACAO: { premium: true, premiumTipo: 'INDICACAO' },
+      BONUS: { premium: true, premiumTipo: 'BONUS' },
       // Churn: rótulo manual, sem premium. O heartbeat de presença preserva
       // este tipo (não vira "Grátis") enquanto o app continuar sem premium.
       CHURN: { premium: false, premiumTipo: 'CHURN' },

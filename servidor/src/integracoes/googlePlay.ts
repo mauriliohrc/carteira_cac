@@ -66,6 +66,9 @@ interface SubscriptionPurchaseV2 {
     productId?: string;
     expiryTime?: string;
     autoRenewingPlan?: { autoRenewEnabled?: boolean };
+    /** Oferta aplicada (base plan + oferta promocional/teste). O Google V2 não
+     *  tem um booleano "é trial"; inferimos pelo offerId/offerTags. */
+    offerDetails?: { basePlanId?: string; offerId?: string; offerTags?: string[] };
   }[];
   externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string; externalAccountId?: string };
   latestOrderId?: string;
@@ -115,14 +118,16 @@ export function mapearAssinatura(
   const estado = sub.subscriptionState ?? '';
   const expiryMs = ms(item?.expiryTime);
   const autoRenova = item?.autoRenewingPlan?.autoRenewEnabled ? 1 : 0;
+  const startMs = ms(sub.startTime);
 
   const fatos: FatosAssinatura = {
     produtoId,
-    purchaseDate: ms(sub.startTime),
-    originalPurchaseDate: ms(sub.startTime),
+    purchaseDate: startMs,
+    originalPurchaseDate: startMs,
     autoRenewStatus: autoRenova,
     environment: 'Production',
     signedDate: Date.now(),
+    emTrial: emTrialGoogle(item?.offerDetails, startMs),
   };
 
   // Reembolso/revogação: perda imediata do acesso (derivarEstado → REEMBOLSADA).
@@ -152,4 +157,26 @@ export function mapearAssinatura(
 
 function idConta(sub: SubscriptionPurchaseV2): string | null {
   return sub.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null;
+}
+
+/** Janela do 1º mês — limita a marcação de trial no Android (ver abaixo). */
+const JANELA_TRIAL_MS = 35 * 24 * 60 * 60 * 1000;
+
+/**
+ * O Google Play V2 NÃO expõe um booleano "é teste grátis". Inferimos pela OFERTA
+ * aplicada: o `offerId`/`offerTags` da oferta de teste precisa conter "trial"
+ * (ou "gratis"/"free") — basta nomear assim a oferta na Play Console. Como a
+ * oferta pode continuar vinculada à assinatura depois que o teste converte em
+ * pago, limitamos a janela a ~35 dias desde o início (duração do 1º mês), para
+ * não manter alguém marcado como "trial" após já ter convertido.
+ */
+function emTrialGoogle(
+  offer?: { offerId?: string; offerTags?: string[] },
+  startMs?: number
+): boolean {
+  if (!offer) return false;
+  const alvo = `${offer.offerId ?? ''} ${(offer.offerTags ?? []).join(' ')}`.toLowerCase();
+  if (!/trial|gratis|grátis|free/.test(alvo)) return false;
+  if (startMs && Date.now() - startMs > JANELA_TRIAL_MS) return false;
+  return true;
 }

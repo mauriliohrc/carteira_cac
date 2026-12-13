@@ -145,7 +145,7 @@ export const registrarDispositivoSchema = z.object({
   appVersao: z.string().trim().max(20).optional(),
   /** Premium do aparelho (cobre compras anônimas). Opcional: apps antigos não mandam. */
   premium: z.boolean().optional(),
-  premiumTipo: z.enum(['CUPOM', 'MENSAL', 'ANUAL', 'ANUAL_PARCEIRO', 'FILIACAO']).optional(),
+  premiumTipo: z.enum(['CUPOM', 'MENSAL', 'ANUAL', 'ANUAL_PARCEIRO', 'FILIACAO', 'TRIAL']).optional(),
 });
 
 // ---------------------------------------------------- push (backoffice)
@@ -191,7 +191,7 @@ export const publicoPushSchema = z
      * Ausente = sem restrição. Premium/filiação vêm de UsuarioApp; `acervos`
      * (OR entre os tipos) vem das armas sincronizadas.
      */
-    premium: z.enum(['PREMIUM', 'NAO_PREMIUM', 'PREMIUM_GRATUITO']).optional(),
+    premium: z.enum(['PREMIUM', 'NAO_PREMIUM', 'PREMIUM_GRATUITO', 'NUNCA_PREMIUM']).optional(),
     filiado: z.enum(['SIM', 'NAO']).optional(),
     acervos: z.array(z.enum(['ATIRADOR', 'CACA', 'COLECAO', 'DEFESA_PESSOAL'])).optional(),
   })

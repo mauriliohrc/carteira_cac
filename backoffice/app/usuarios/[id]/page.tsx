@@ -162,6 +162,12 @@ function Perfil({ id }: { id: string }) {
     ? 'CHURN'
     : !u.premium
     ? 'GRATIS'
+    : u.premiumTipo === 'TRIAL'
+    ? 'TRIAL'
+    : u.premiumTipo === 'INDICACAO'
+    ? 'INDICACAO'
+    : u.premiumTipo === 'BONUS'
+    ? 'BONUS'
     : u.premiumTipo === 'FILIACAO'
     ? 'FEDERADO'
     : u.premiumTipo === 'MENSAL'
@@ -322,11 +328,14 @@ function Perfil({ id }: { id: string }) {
                 title="Definir a categoria de plano manualmente"
               >
                 <option value="GRATIS">Grátis</option>
+                <option value="TRIAL">Trial (teste grátis)</option>
                 <option value="MENSAL">Premium · Mensal</option>
                 <option value="ANUAL">Premium · Anual</option>
                 <option value="ANUAL_PARCEIRO">Premium · Anual (Parceiro)</option>
                 <option value="CORTESIA">Cortesia (cupom)</option>
                 <option value="FEDERADO">Federado (liga ativa)</option>
+                <option value="INDICACAO">Indicação (bônus de referral)</option>
+                <option value="BONUS">Bônus (presente/cortesia)</option>
                 <option value="CHURN">Churn (cancelou / perdeu acesso)</option>
               </select>
             </div>
@@ -1087,6 +1096,16 @@ const EVENTO_META: Record<string, { rotulo: string; icone: string; cor: string }
   ASSINATURA_EXPIRADA: { rotulo: 'Assinatura expirou', icone: '⌛', cor: 'var(--perigo, #c0392b)' },
   ASSINATURA_REEMBOLSADA: { rotulo: 'Reembolsado', icone: '↩️', cor: 'var(--perigo, #c0392b)' },
   ASSINATURA_REVOGADA: { rotulo: 'Assinatura revogada', icone: '🚫', cor: 'var(--perigo, #c0392b)' },
+  TRIAL_INICIADO: { rotulo: 'Começou o teste grátis', icone: '🎁', cor: '#8b5cf6' },
+  TRIAL_CANCELADO: { rotulo: 'Cancelou no teste grátis', icone: '⚠️', cor: '#c99a2e' },
+  TRIAL_CONVERTIDO: { rotulo: 'Converteu (teste → pago)', icone: '⭐', cor: 'var(--ok)' },
+  TRIAL_EXPIRADO: { rotulo: 'Teste grátis expirou', icone: '⌛', cor: 'var(--perigo, #c0392b)' },
+  INDICACAO_RECEBIDA: { rotulo: 'Criou conta por indicação', icone: '🤝', cor: 'var(--texto)' },
+  INDICACAO_PENDENTE: { rotulo: 'Indicação aguardando documento', icone: '⏳', cor: '#c99a2e' },
+  INDICACAO_CREDITADA: { rotulo: 'Indicação creditada (+Premium)', icone: '🎉', cor: 'var(--ok)' },
+  INDICACAO_CONVERTIDA: { rotulo: 'Entrou por indicação', icone: '🤝', cor: 'var(--texto)' },
+  BONUS_CONCEDIDO: { rotulo: 'Ganhou Premium bônus', icone: '🎁', cor: '#8b5cf6' },
+  PRESENTE_RESGATADO: { rotulo: 'Resgatou presente', icone: '🎀', cor: '#c99a2e' },
   DOC_CRIADO: { rotulo: 'Cadastrou documento', icone: '📄', cor: 'var(--texto)' },
   DOC_EDITADO: { rotulo: 'Editou documento', icone: '✏️', cor: 'var(--texto-suave)' },
   DOC_REMOVIDO: { rotulo: 'Removeu documento', icone: '🗑️', cor: 'var(--texto-suave)' },

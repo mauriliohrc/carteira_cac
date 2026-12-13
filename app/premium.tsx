@@ -113,28 +113,13 @@ export default function Premium() {
   return (
     <Tela voltar tituloCabecalho="Premium" estilo={p.conteudo}>
       <View style={p.coroa}>
-        <Ionicons name="shield-half-outline" size={26} color={c.latao} />
+        <Ionicons name="gift" size={26} color={c.latao} />
       </View>
-      <Text style={p.titulo}>Filie-se à liga</Text>
+      <Text style={p.titulo}>1 mês grátis no Premium</Text>
       <Text style={p.subtitulo}>
-        A filiação à liga esportiva dá o vínculo anual (válido na Polícia Federal), assessoria
-        jurídica e o Premium completo. Ou assine só a mensalidade do app.
+        Teste o Premium completo por 1 mês, sem pagar nada. Depois é só a mensalidade — e você
+        cancela quando quiser.
       </Text>
-
-      <Pressable style={p.filiacao} onPress={() => router.push('/filiacao')}>
-        <View style={p.filiacaoSelo}>
-          <Ionicons name="ribbon" size={14} color={c.latao} />
-          <Text style={p.parceiroSeloTexto}>LIGA</Text>
-        </View>
-        <Text style={p.parceiroTitulo}>Filiação à liga esportiva</Text>
-        <Text style={p.parceiroSub}>
-          Vínculo de 1 ano, provas de nível nacional, carteirinha, certificado e Premium incluso.
-        </Text>
-        <View style={p.filiacaoCta}>
-          <Text style={p.filiacaoCtaTexto}>Conhecer a filiação</Text>
-          <Ionicons name="arrow-forward" size={16} color={c.sobrePrimario} />
-        </View>
-      </Pressable>
 
       <View style={p.beneficios}>
         {BENEFICIOS_PREMIUM.map((b) => (
@@ -172,6 +157,7 @@ export default function Premium() {
                     ) : null}
                   </View>
                   <Text style={p.planoPreco}>{item.preco}</Text>
+                  <Text style={p.planoTrial}>1º mês grátis</Text>
                   <Text style={p.planoEquivalente}>{item.equivalente}</Text>
                 </Pressable>
               );
@@ -179,8 +165,8 @@ export default function Premium() {
           </View>
 
           <Botao
-            titulo="Assinar mensalidade do app"
-            icone="star"
+            titulo="Começar — 1º mês grátis"
+            icone="gift"
             aoTocar={assinar}
             carregando={processando}
             estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
@@ -192,6 +178,28 @@ export default function Premium() {
         </Text>
       )}
 
+      <View style={p.divisor}>
+        <View style={p.divisorLinha} />
+        <Text style={p.divisorTexto}>ou vá além</Text>
+        <View style={p.divisorLinha} />
+      </View>
+
+      <Pressable style={p.filiacao} onPress={() => router.push('/filiacao')}>
+        <View style={p.filiacaoSelo}>
+          <Ionicons name="ribbon" size={14} color={c.latao} />
+          <Text style={p.parceiroSeloTexto}>LIGA</Text>
+        </View>
+        <Text style={p.parceiroTitulo}>Filiação à liga esportiva</Text>
+        <Text style={p.parceiroSub}>
+          Vínculo de 1 ano válido na PF, provas de nível nacional, assessoria jurídica e o Premium
+          incluso.
+        </Text>
+        <View style={p.filiacaoCta}>
+          <Text style={p.filiacaoCtaTexto}>Conhecer a filiação</Text>
+          <Ionicons name="arrow-forward" size={16} color={c.sobrePrimario} />
+        </View>
+      </Pressable>
+
       <Botao
         titulo="Restaurar compra"
         variante="fantasma"
@@ -200,9 +208,10 @@ export default function Premium() {
       />
 
       <Text style={p.disclosure}>
-        A assinatura renova automaticamente pelo mesmo período e preço, a menos que seja cancelada
-        até 24 horas antes do fim do ciclo. O pagamento é cobrado na sua conta Apple ao confirmar a
-        compra. Você gerencia ou cancela quando quiser nos Ajustes da App Store.
+        O 1º mês é grátis para novos assinantes; ao fim do período gratuito a assinatura renova
+        automaticamente pelo mesmo período e preço, a menos que seja cancelada até 24 horas antes do
+        fim do ciclo. O pagamento é cobrado na sua conta Apple ao confirmar a compra. Você gerencia
+        ou cancela quando quiser nos Ajustes da App Store.
       </Text>
 
       <View style={p.links}>
@@ -317,7 +326,11 @@ const folha = (c: Paleta) =>
       fontFamily: MONO,
       letterSpacing: 0,
     },
+    planoTrial: { ...tipo.legenda, color: c.latao, fontWeight: '800', marginTop: 4 },
     planoEquivalente: { ...tipo.legenda, color: c.textoFraco, marginTop: 3 },
+    divisor: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, alignSelf: 'stretch', marginTop: espaco.xl },
+    divisorLinha: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.borda },
+    divisorTexto: { ...tipo.legenda, fontSize: 11, color: c.textoFraco, textTransform: 'uppercase', letterSpacing: 1 },
     disclosure: {
       ...tipo.legenda,
       fontSize: 11,

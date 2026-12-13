@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -7,11 +7,25 @@ import { espaco, raio, tipo, MONO, useCores, useEstilos, type Paleta } from '@/t
 import { Botao, Tela } from '@/ui/base';
 import { useConta } from '@/conta/ContaContext';
 import { obterIndicacao, type ResumoIndicacao } from '@/crescimento/api';
+import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
 import { registrarEvento } from '@/metricas';
+
+/** Quantos convidados fecham a missão principal (meta "social"). */
+const META_AMIGOS = 5;
 
 /** Link de convite: leva o código no `ref`, que o app captura no 1º acesso. */
 function linkConvite(codigo: string): string {
   return `https://carteiracac.com/app?ref=${encodeURIComponent(codigo)}`;
+}
+
+/** Mensagem de convite (compartilhada no share nativo e no WhatsApp). */
+function mensagemConvite(codigo: string): string {
+  return (
+    `Organize sua vida de CAC com o Carteira CAC 🎯\n\n` +
+    `Use meu código ${codigo} ao criar sua conta — quando você cadastrar seu ` +
+    `primeiro documento, eu ganho 1 mês de Premium e você fica com seu acervo organizado.\n\n` +
+    `${linkConvite(codigo)}`
+  );
 }
 
 const PASSOS: { icone: keyof typeof Ionicons.glyphMap; texto: string }[] = [
@@ -27,15 +41,17 @@ export default function IndicacaoTela() {
   const { logado } = useConta();
   const [resumo, setResumo] = useState<ResumoIndicacao | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [whatsFeito, setWhatsFeito] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let vivo = true;
       (async () => {
         setCarregando(true);
-        const r = await obterIndicacao();
+        const [r, w] = await Promise.all([obterIndicacao(), lerConfig(CHAVES.indicacaoMissaoWhats)]);
         if (!vivo) return;
         setResumo(r);
+        setWhatsFeito(w === '1');
         setCarregando(false);
       })();
       return () => {
@@ -44,19 +60,56 @@ export default function IndicacaoTela() {
     }, [])
   );
 
+  // Entrada: fade + leve subida quando o conteúdo carrega.
+  const anim = useRef(new Animated.Value(0)).current;
+  // Pulso contínuo e sutil no ícone do presente — dá "vida" sem distrair.
+  const pulso = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (carregando) return;
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    const laco = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulso, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulso, { toValue: 0, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    laco.start();
+    return () => laco.stop();
+  }, [carregando, anim, pulso]);
+
+  const entrada = {
+    opacity: anim,
+    transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+  };
+  const escalaPulso = { transform: [{ scale: pulso.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] }) }] };
+
   const compartilhar = async () => {
     if (!resumo) return;
     void registrarEvento('indicacao_compartilhou', { meta: { codigo: resumo.codigo } });
     try {
-      await Share.share({
-        message:
-          `Organize sua vida de CAC com o Carteira CAC 🎯\n\n` +
-          `Use meu código ${resumo.codigo} ao criar sua conta — quando você cadastrar seu ` +
-          `primeiro documento, nós dois saímos ganhando.\n\n${linkConvite(resumo.codigo)}`,
-      });
+      await Share.share({ message: mensagemConvite(resumo.codigo) });
     } catch {
       /* usuário cancelou o share */
     }
+  };
+
+  const compartilharWhats = async () => {
+    if (!resumo) return;
+    void registrarEvento('indicacao_compartilhou', { meta: { codigo: resumo.codigo, canal: 'whatsapp' } });
+    const url = `https://wa.me/?text=${encodeURIComponent(mensagemConvite(resumo.codigo))}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      await Share.share({ message: mensagemConvite(resumo.codigo) }).catch(() => {});
+    }
+    setWhatsFeito(true);
+    await gravarConfig(CHAVES.indicacaoMissaoWhats, '1').catch(() => {});
   };
 
   return (
@@ -66,9 +119,9 @@ export default function IndicacaoTela() {
       ) : !logado || !resumo ? (
         <View style={{ alignItems: 'center', marginTop: espaco.xl }}>
           <View style={e.coroa}>
-            <Ionicons name="gift" size={30} color={c.primario} />
+            <Ionicons name="gift" size={34} color={c.primario} />
           </View>
-          <Text style={e.titulo}>Indique e ganhe{'\n'}1 mês de Premium</Text>
+          <Text style={e.titulo}>Ganhe Premium grátis{'\n'}indicando amigos</Text>
           <Text style={e.sub}>Crie sua conta grátis para pegar o seu código de indicação.</Text>
           <Botao
             titulo="Criar conta grátis"
@@ -78,20 +131,24 @@ export default function IndicacaoTela() {
           />
         </View>
       ) : (
-        <>
-          <View style={e.coroa}>
-            <Ionicons name="gift" size={30} color={c.primario} />
-          </View>
-          <Text style={e.titulo}>Indique e ganhe{'\n'}1 mês de Premium</Text>
+        <Animated.View style={entrada}>
+          <Animated.View style={[e.coroa, escalaPulso]}>
+            <Ionicons name="gift" size={34} color={c.primario} />
+          </Animated.View>
+          <Text style={e.titulo}>Ganhe Premium grátis{'\n'}indicando amigos</Text>
           <Text style={e.sub}>
-            A cada amigo que criar conta e cadastrar o primeiro documento, você ganha um mês de
-            Premium. Sem limite.
+            Cada amigo que entrar com o seu código e cadastrar o primeiro documento vale{' '}
+            <Text style={e.subForte}>+1 mês de Premium</Text> para você. Sem limite de convites.
           </Text>
 
-          <View style={e.codigoCartao}>
+          <Pressable style={e.codigoCartao} onPress={() => void compartilhar()} accessibilityRole="button">
             <Text style={e.codigoRotulo}>SEU CÓDIGO</Text>
             <Text style={e.codigo}>{resumo.codigo}</Text>
-          </View>
+            <View style={e.codigoAcao}>
+              <Ionicons name="share-social-outline" size={14} color={c.primario} />
+              <Text style={e.codigoAcaoTexto}>Toque para compartilhar</Text>
+            </View>
+          </Pressable>
 
           <View style={e.numeros}>
             <View style={e.numeroBloco}>
@@ -112,8 +169,32 @@ export default function IndicacaoTela() {
             estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
           />
 
+          {/* Missões — instruem o usuário a divulgar e puxam o crescimento. */}
+          <Text style={e.secaoTitulo}>Suas missões</Text>
+          <View style={e.missoes}>
+            <Missao
+              e={e}
+              c={c}
+              icone="people-outline"
+              titulo={`Convide ${META_AMIGOS} amigos`}
+              sub={`${Math.min(resumo.convidados, META_AMIGOS)}/${META_AMIGOS} já entraram com seu código`}
+              feito={resumo.convidados >= META_AMIGOS}
+              progresso={Math.min(resumo.convidados, META_AMIGOS) / META_AMIGOS}
+              aoTocar={() => void compartilhar()}
+            />
+            <Missao
+              e={e}
+              c={c}
+              icone="logo-whatsapp"
+              titulo="Compartilhe num grupo de WhatsApp"
+              sub="Grupos de clube, estande e amigos CAC são o melhor lugar"
+              feito={whatsFeito}
+              aoTocar={() => void compartilharWhats()}
+            />
+          </View>
+
           <View style={e.passos}>
-            <Text style={e.passosTitulo}>Como funciona</Text>
+            <Text style={e.secaoTitulo}>Como funciona</Text>
             {PASSOS.map((p, i) => (
               <View key={p.texto} style={e.passo}>
                 <View style={e.passoNum}>
@@ -123,9 +204,52 @@ export default function IndicacaoTela() {
               </View>
             ))}
           </View>
-        </>
+        </Animated.View>
       )}
     </Tela>
+  );
+}
+
+/** Linha de missão: círculo de status (check quando feito), texto e progresso. */
+function Missao({
+  e,
+  c,
+  icone,
+  titulo,
+  sub,
+  feito,
+  progresso,
+  aoTocar,
+}: {
+  e: ReturnType<typeof useEstilos<ReturnType<typeof folha>>>;
+  c: ReturnType<typeof useCores>;
+  icone: keyof typeof Ionicons.glyphMap;
+  titulo: string;
+  sub: string;
+  feito: boolean;
+  progresso?: number;
+  aoTocar: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={aoTocar}
+      style={({ pressed }) => [e.missao, pressed && { opacity: 0.7 }]}
+    >
+      <View style={[e.missaoCheck, feito && e.missaoCheckFeito]}>
+        <Ionicons name={feito ? 'checkmark' : icone} size={16} color={feito ? c.sobrePrimario : c.primario} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[e.missaoTitulo, feito && e.missaoTituloFeito]}>{titulo}</Text>
+        <Text style={e.missaoSub}>{sub}</Text>
+        {progresso != null ? (
+          <View style={e.barra}>
+            <View style={[e.barraFill, { width: `${Math.round(progresso * 100)}%` }]} />
+          </View>
+        ) : null}
+      </View>
+      {!feito ? <Ionicons name="chevron-forward" size={18} color={c.textoFraco} /> : null}
+    </Pressable>
   );
 }
 
@@ -134,15 +258,17 @@ const folha = (c: Paleta) =>
     conteudo: { paddingHorizontal: espaco.lg, paddingBottom: espaco.xl },
     coroa: {
       alignSelf: 'center',
-      width: 64,
-      height: 64,
-      borderRadius: 32,
+      width: 72,
+      height: 72,
+      borderRadius: 36,
       backgroundColor: c.primarioFraco,
+      borderWidth: 1,
+      borderColor: `${c.primario}55`,
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: espaco.lg,
     },
-    titulo: { ...tipo.telaTitulo, fontSize: 23, color: c.texto, textAlign: 'center', marginTop: espaco.md },
+    titulo: { ...tipo.telaTitulo, fontSize: 24, color: c.texto, textAlign: 'center', marginTop: espaco.md },
     sub: {
       ...tipo.corpo,
       color: c.textoMedio,
@@ -150,8 +276,9 @@ const folha = (c: Paleta) =>
       marginTop: espaco.sm,
       lineHeight: 21,
       alignSelf: 'center',
-      maxWidth: 330,
+      maxWidth: 340,
     },
+    subForte: { color: c.primario, fontWeight: '800' },
     codigoCartao: {
       alignItems: 'center',
       backgroundColor: c.primarioFraco,
@@ -162,7 +289,9 @@ const folha = (c: Paleta) =>
       marginTop: espaco.xl,
     },
     codigoRotulo: { ...tipo.etiqueta, color: c.primario, letterSpacing: 1.6 },
-    codigo: { fontFamily: MONO, fontSize: 30, fontWeight: '800', color: c.texto, letterSpacing: 3, marginTop: 4 },
+    codigo: { fontFamily: MONO, fontSize: 32, fontWeight: '800', color: c.texto, letterSpacing: 3, marginTop: 4 },
+    codigoAcao: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: espaco.sm },
+    codigoAcaoTexto: { ...tipo.legenda, color: c.primario, fontWeight: '600' },
     numeros: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -174,8 +303,34 @@ const folha = (c: Paleta) =>
     numero: { ...tipo.numero, fontSize: 28, color: c.texto },
     numeroRotulo: { ...tipo.legenda, color: c.textoMedio, marginTop: 2 },
     numeroDivisor: { width: StyleSheet.hairlineWidth, height: 34, backgroundColor: c.borda },
+    secaoTitulo: { ...tipo.etiqueta, color: c.texto, marginTop: espaco.xl, marginBottom: espaco.sm },
+    missoes: { gap: espaco.sm },
+    missao: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: espaco.md,
+      backgroundColor: c.superficie,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borda,
+      borderRadius: raio.lg,
+      padding: espaco.md,
+    },
+    missaoCheck: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: c.primarioFraco,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    missaoCheckFeito: { backgroundColor: c.primario },
+    missaoTitulo: { ...tipo.subtitulo, color: c.texto },
+    missaoTituloFeito: { textDecorationLine: 'line-through', color: c.textoMedio },
+    missaoSub: { ...tipo.legenda, color: c.textoMedio, marginTop: 1 },
+    barra: { height: 5, borderRadius: 3, backgroundColor: c.borda, marginTop: espaco.sm, overflow: 'hidden' },
+    barraFill: { height: 5, borderRadius: 3, backgroundColor: c.primario },
     passos: {
-      marginTop: espaco.xl,
+      marginTop: espaco.xs,
       gap: espaco.md,
       backgroundColor: c.superficie,
       borderWidth: StyleSheet.hairlineWidth,
@@ -183,7 +338,6 @@ const folha = (c: Paleta) =>
       borderRadius: raio.lg,
       padding: espaco.lg,
     },
-    passosTitulo: { ...tipo.etiqueta, color: c.texto, marginBottom: espaco.xs },
     passo: { flexDirection: 'row', alignItems: 'center', gap: espaco.md },
     passoNum: {
       width: 24,

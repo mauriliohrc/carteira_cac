@@ -42,6 +42,79 @@ function gerarCodigo(): string {
   return randomInt(0, 1_000_000).toString().padStart(6, '0');
 }
 
+interface LoggerLeve {
+  info: (obj: unknown, msg?: string) => void;
+  error: (obj: unknown, msg?: string) => void;
+}
+
+/**
+ * Gera (ou reaproveita) o código de verificação de e-mail e o envia. Usado tanto
+ * no CADASTRO (disparo imediato, para o e-mail já estar a caminho quando o
+ * usuário chega na tela de confirmação) quanto na rota /email/enviar.
+ *
+ * `forcar=false` reaproveita um código pendente ainda válido (não reenvia à toa);
+ * `forcar=true` sempre gera um novo (reenvio manual). Lança em falha de SMTP
+ * (quem chama decide se trata como 500 ou engole como best-effort).
+ */
+async function gerarEnviarCodigoEmail(
+  usuario: { id: string; email: string; emailVerificado: boolean },
+  opcoes: { forcar?: boolean; log?: LoggerLeve } = {}
+): Promise<{ jaVerificado?: boolean; enviado: boolean; reaproveitado?: boolean; codigo?: string }> {
+  if (usuario.emailVerificado) return { jaVerificado: true, enviado: false };
+
+  if (!opcoes.forcar) {
+    const pendente = await prisma.tokenEmail.findFirst({
+      where: { usuarioId: usuario.id, usadoEm: null, expiraEm: { gt: new Date() } },
+      orderBy: { criadoEm: 'desc' },
+    });
+    if (pendente && pendente.tentativas < MAX_TENTATIVAS) {
+      return { enviado: true, reaproveitado: true };
+    }
+  }
+
+  const codigo = gerarCodigo();
+  const expiraEm = new Date(Date.now() + VALIDADE_EMAIL_MS);
+  await prisma.$transaction([
+    prisma.tokenEmail.updateMany({
+      where: { usuarioId: usuario.id, usadoEm: null },
+      data: { usadoEm: new Date() },
+    }),
+    prisma.tokenEmail.create({
+      data: { usuarioId: usuario.id, codigoHash: hashCodigo(codigo), expiraEm },
+    }),
+  ]);
+
+  const conteudo = emailCodigoVerificacao(codigo);
+  let enviado = false;
+  try {
+    enviado = await enviarEmail({ para: usuario.email, ...conteudo });
+  } catch (err) {
+    await registrarLogEmail({
+      usuarioId: usuario.id,
+      tipo: 'VERIFICACAO',
+      destino: usuario.email,
+      assunto: conteudo.assunto,
+      codigo,
+      expiraEm,
+      status: 'FALHOU',
+      erro: err instanceof Error ? err.message : String(err),
+    });
+    opcoes.log?.error({ email: usuario.email, err }, 'Falha ao enviar código de verificação');
+    throw err;
+  }
+  await registrarLogEmail({
+    usuarioId: usuario.id,
+    tipo: 'VERIFICACAO',
+    destino: usuario.email,
+    assunto: conteudo.assunto,
+    codigo,
+    expiraEm,
+    status: enviado ? 'OK' : 'PULADO',
+  });
+  opcoes.log?.info({ email: usuario.email, enviado }, 'Código de verificação de e-mail gerado');
+  return ambiente.producao ? { enviado } : { enviado, codigo };
+}
+
 /**
  * Rotas da API v1 do usuário final do app (Carteira CAC).
  * Registradas sob o prefixo /api/v1 — versionadas para que mudanças futuras
@@ -90,6 +163,11 @@ export async function rotasAppV1(app: FastifyInstance) {
       });
       // Indicação (referral): vincula ao indicador se veio um código. Best-effort.
       void registrarIndicacaoNoCadastro(usuario.id, codigoIndicacao);
+      // Dispara JÁ o código de verificação por e-mail (best-effort): assim o
+      // e-mail está a caminho quando o usuário chega na tela de confirmação, em
+      // vez de ele esperar por um e-mail que só sairia ao abrir aquela tela. A
+      // tela de verificação usa forcar=false e reaproveita este mesmo código.
+      void gerarEnviarCodigoEmail(usuario, { log: req.log }).catch(() => {});
       const token = assinarTokenApp(usuario.id);
       reply.code(201);
       return { token, usuario: apresentarUsuarioApp(usuario) };
@@ -162,69 +240,16 @@ export async function rotasAppV1(app: FastifyInstance) {
     const { forcar } = enviarEmailSchema.parse(req.body ?? {});
     const usuario = await prisma.usuarioApp.findUnique({ where: { id: req.usuario!.id } });
     if (!usuario || !usuario.ativo) throw naoAutorizado();
-    if (usuario.emailVerificado) return { ok: true, jaVerificado: true };
 
-    if (!forcar) {
-      const pendente = await prisma.tokenEmail.findFirst({
-        where: { usuarioId: usuario.id, usadoEm: null, expiraEm: { gt: new Date() } },
-        orderBy: { criadoEm: 'desc' },
-      });
-      // Código vivo e ainda utilizável: mantém o que já foi enviado.
-      if (pendente && pendente.tentativas < MAX_TENTATIVAS) {
-        return { ok: true, enviado: true, reaproveitado: true };
-      }
-    }
-
-    const codigo = gerarCodigo();
-    const expiraEm = new Date(Date.now() + VALIDADE_EMAIL_MS);
-    await prisma.$transaction([
-      prisma.tokenEmail.updateMany({
-        where: { usuarioId: usuario.id, usadoEm: null },
-        data: { usadoEm: new Date() },
-      }),
-      prisma.tokenEmail.create({
-        data: {
-          usuarioId: usuario.id,
-          codigoHash: hashCodigo(codigo),
-          expiraEm,
-        },
-      }),
-    ]);
-
-    const conteudo = emailCodigoVerificacao(codigo);
-    let enviado = false;
-    try {
-      enviado = await enviarEmail({ para: usuario.email, ...conteudo });
-    } catch (err) {
-      // Auditoria do envio (best-effort) + preserva o comportamento atual: um
-      // erro de SMTP continua subindo como 500 para o app saber que falhou.
-      await registrarLogEmail({
-        usuarioId: usuario.id,
-        tipo: 'VERIFICACAO',
-        destino: usuario.email,
-        assunto: conteudo.assunto,
-        codigo,
-        expiraEm,
-        status: 'FALHOU',
-        erro: err instanceof Error ? err.message : String(err),
-      });
-      req.log.error({ email: usuario.email, err }, 'Falha ao enviar código de verificação');
-      throw err;
-    }
-    await registrarLogEmail({
-      usuarioId: usuario.id,
-      tipo: 'VERIFICACAO',
-      destino: usuario.email,
-      assunto: conteudo.assunto,
-      codigo,
-      expiraEm,
-      // enviado=false = SMTP desligado (não é falha de entrega).
-      status: enviado ? 'OK' : 'PULADO',
-    });
-    req.log.info({ email: usuario.email, enviado }, 'Código de verificação de e-mail gerado');
-    // Fora de produção, devolve o código para testar sem caixa de e-mail.
-    const resposta: { ok: true; enviado: boolean; codigo?: string } = { ok: true, enviado };
-    if (!ambiente.producao) resposta.codigo = codigo;
+    const r = await gerarEnviarCodigoEmail(usuario, { forcar, log: req.log });
+    if (r.jaVerificado) return { ok: true, jaVerificado: true };
+    // Fora de produção, `codigo` vem preenchido para testar sem caixa de e-mail.
+    const resposta: { ok: true; enviado: boolean; reaproveitado?: boolean; codigo?: string } = {
+      ok: true,
+      enviado: r.enviado,
+    };
+    if (r.reaproveitado) resposta.reaproveitado = true;
+    if (r.codigo) resposta.codigo = r.codigo;
     return resposta;
   });
 

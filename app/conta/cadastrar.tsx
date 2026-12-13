@@ -128,7 +128,7 @@ export default function Cadastrar() {
         autoCapitalize="characters"
         placeholder="Opcional"
         maxLength={20}
-        dica="Tem o código de quem te indicou? Vocês dois ganham Premium."
+        dica="Tem o código de quem te indicou? Informe aqui para validar o convite."
       />
 
       {erro ? <Text style={p.erro}>{erro}</Text> : null}

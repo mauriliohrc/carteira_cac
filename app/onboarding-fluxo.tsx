@@ -43,18 +43,17 @@ export default function OnboardingFluxo() {
   const [analisando, setAnalisando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  // Qualificação (respostas efêmeras, como os "pulou*"): já é CAC? tem
-  // equipamento (posse/porte)? recusou se tornar CAC? já é filiado a um clube?
-  const [ehCac, setEhCac] = useState<boolean | null>(null);
-  const [temEquip, setTemEquip] = useState<boolean | null>(null);
+  // Qualificação SIMPLIFICADA (resposta efêmera, como os "pulou*"): uma pergunta
+  // só — já é CAC OU tem arma registrada? `recusouCac` = respondeu que não e não
+  // quer se tornar CAC; `filiado` = já é filiado a um clube de tiro.
+  const [qualificado, setQualificado] = useState<boolean | null>(null);
   const [recusouCac, setRecusouCac] = useState(false);
   const [filiado, setFiliado] = useState<boolean | null>(null);
 
   type Etapa =
     | 'conta'
     | 'validar'
-    | 'q-cac'
-    | 'q-equip'
+    | 'q-qualificado'
     | 'q-interesse'
     | 'despedida'
     | 'cr'
@@ -66,22 +65,20 @@ export default function OnboardingFluxo() {
     ? 'conta'
     : logado && usuario && !usuario.emailVerificado && !pulouValidar
       ? 'validar'
-      : ehCac === null
-        ? 'q-cac'
-        : ehCac === false && temEquip === null
-          ? 'q-equip'
-          : ehCac === false && temEquip === false && !recusouCac
-            ? 'q-interesse'
-            : ehCac === false && temEquip === false && recusouCac
-              ? 'despedida'
-              : // A partir daqui a pessoa está qualificada (é CAC ou tem equipamento).
-                documentos.length === 0 && !pulouCR
-                ? 'cr'
-                : !pulouCRAF
-                  ? 'craf'
-                  : filiado === null
-                    ? 'q-filiado'
-                    : 'premium';
+      : qualificado === null
+        ? 'q-qualificado'
+        : qualificado === false && !recusouCac
+          ? 'q-interesse'
+          : qualificado === false && recusouCac
+            ? 'despedida'
+            : // A partir daqui a pessoa está qualificada (é CAC ou tem arma).
+              documentos.length === 0 && !pulouCR
+              ? 'cr'
+              : !pulouCRAF
+                ? 'craf'
+                : filiado === null
+                  ? 'q-filiado'
+                  : 'premium';
 
   // Métricas do funil: 'onb_iniciou' uma vez e 'onb_passo_entrou' na 1ª vez que
   // cada passo aparece. O passo 'premium' vira 'liga' (nome do funil no server).
@@ -203,25 +200,14 @@ export default function OnboardingFluxo() {
             />
           ) : null}
 
-          {etapa === 'q-cac' ? (
+          {etapa === 'q-qualificado' ? (
             <Passo
               p={p}
               c={c}
               selo="VAMOS COMEÇAR"
               icone="shield-checkmark"
-              titulo={'Você já é CAC?'}
-              sub="Colecionador, Atirador desportivo ou Caçador com registro no Exército."
-            />
-          ) : null}
-
-          {etapa === 'q-equip' ? (
-            <Passo
-              p={p}
-              c={c}
-              selo="QUASE LÁ"
-              icone="documents"
-              titulo={'Você já tem\nalgum equipamento?'}
-              sub="Arma de fogo registrada em posse ou porte — de defesa pessoal ou de qualquer natureza."
+              titulo={'Você já é CAC ou tem\numa arma registrada?'}
+              sub="CAC (colecionador, atirador ou caçador com registro no Exército) ou qualquer arma de fogo registrada em posse ou porte."
             />
           ) : null}
 
@@ -312,13 +298,14 @@ export default function OnboardingFluxo() {
             <Passo
               p={p}
               c={c}
-              selo="FILIE-SE À LIGA"
+              selo="LEVE SUA FILIAÇÃO ADIANTE"
               icone="ribbon"
-              titulo={'Leve sua filiação\npara a nossa liga'}
-              sub="Você já tem uma entidade — some a nossa liga quando quiser: vínculo válido na PF, assessoria jurídica, preço de filiado nos serviços e o Premium completo do app."
+              titulo={'Some a Liga Brasil\nà sua filiação'}
+              sub="Você já é filiado — com a nossa liga você ganha provas de nível nacional, assessoria jurídica e preço de filiado em todos os serviços. Vínculo válido na PF e Premium completo inclusos."
               itens={[
-                { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },
-                { icone: 'pricetags-outline', texto: 'Preço de filiado em todos os serviços' },
+                { icone: 'trophy-outline', texto: 'Provas de nível nacional' },
+                { icone: 'pricetags-outline', texto: 'Descontos de filiado em todos os serviços' },
+                { icone: 'briefcase-outline', texto: 'Assessoria jurídica especializada' },
                 { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
               ]}
             />
@@ -360,25 +347,13 @@ export default function OnboardingFluxo() {
           </>
         ) : null}
 
-        {etapa === 'q-cac' ? (
+        {etapa === 'q-qualificado' ? (
           <>
-            <Botao titulo="Sim, já sou CAC" icone="checkmark" aoTocar={() => setEhCac(true)} />
+            <Botao titulo="Sim" icone="checkmark" aoTocar={() => setQualificado(true)} />
             <Botao
               titulo="Ainda não"
               variante="secundario"
-              aoTocar={() => setEhCac(false)}
-              estilo={{ marginTop: espaco.sm }}
-            />
-          </>
-        ) : null}
-
-        {etapa === 'q-equip' ? (
-          <>
-            <Botao titulo="Sim, tenho (posse ou porte)" icone="checkmark" aoTocar={() => setTemEquip(true)} />
-            <Botao
-              titulo="Não tenho equipamento"
-              variante="secundario"
-              aoTocar={() => setTemEquip(false)}
+              aoTocar={() => setQualificado(false)}
               estilo={{ marginTop: espaco.sm }}
             />
           </>
@@ -495,8 +470,7 @@ function passoDoFunil(etapa: string): PassoOnb | null {
       return 'conta';
     case 'validar':
       return 'validar';
-    case 'q-cac':
-    case 'q-equip':
+    case 'q-qualificado':
     case 'q-interesse':
       return 'qualificacao';
     case 'cr':

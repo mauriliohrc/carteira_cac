@@ -82,4 +82,6 @@ export const CHAVES = {
   docsImportadosSH: 'sh.docs.importados',
   /** Código de indicação pendente (capturado de um deep link) para o cadastro. */
   indicacaoCodigo: 'indicacao.codigo',
+  /** Missão "compartilhar em grupo de WhatsApp" da tela de indicação concluída. */
+  indicacaoMissaoWhats: 'indicacao.missaoWhats',
 } as const;

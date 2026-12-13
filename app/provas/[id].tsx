@@ -10,11 +10,27 @@ import { formatarData, obterProva, rankingModalidade, reais } from '@/provas/api
 import { FotoAlvo } from '@/provas/FotoAlvo';
 import {
   ROTULO_CATEGORIA_ARMAMENTO,
+  type AbrangenciaProva,
   type Inscricao,
   type LinhaRankingProva,
   type Modalidade,
   type Prova,
 } from '@/provas/tipos';
+
+/**
+ * Quem pode se inscrever, por abrangência da prova. A filiação à liga só é
+ * exigida em NACIONAL/ESPECÍFICA — TODOS e ENTIDADE NÃO pedem filiação. Deixar
+ * isso explícito evita empurrar filiação onde ela não é necessária.
+ */
+const ELEGIBILIDADE_PROVA: Record<
+  AbrangenciaProva,
+  { icone: keyof typeof Ionicons.glyphMap; texto: string }
+> = {
+  TODOS: { icone: 'earth-outline', texto: 'Aberta a todos os usuários' },
+  ENTIDADE: { icone: 'business-outline', texto: 'Exclusiva para membros da entidade' },
+  NACIONAL: { icone: 'ribbon-outline', texto: 'Exige filiação ativa à liga' },
+  ESPECIFICA: { icone: 'ribbon-outline', texto: 'Exige filiação à liga e vínculo com a entidade' },
+};
 
 export default function DetalheProva() {
   const c = useCores();
@@ -95,6 +111,16 @@ export default function DetalheProva() {
           {formatarData(prova.dataInicio)} – {formatarData(prova.dataFim)}
         </Text>
       </View>
+      {ELEGIBILIDADE_PROVA[prova.abrangencia] ? (
+        <View style={p.periodoLinha}>
+          <Ionicons
+            name={ELEGIBILIDADE_PROVA[prova.abrangencia].icone}
+            size={14}
+            color={c.textoFraco}
+          />
+          <Text style={p.periodo}>{ELEGIBILIDADE_PROVA[prova.abrangencia].texto}</Text>
+        </View>
+      ) : null}
       {prova.valorPacoteCentavos ? (
         <View style={{ marginTop: espaco.sm }}>
           <Etiqueta texto={`Pacote (todas): ${reais(prova.valorPacoteCentavos)}`} />

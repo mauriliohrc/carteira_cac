@@ -52,12 +52,18 @@ export interface FatosAssinatura {
   environment?: string;
   /** Instante do sinal (signedDate da notificação) — usado p/ carimbar datas. */
   signedDate?: number;
+  /**
+   * Transação no período de TESTE GRÁTIS (oferta introdutória/free trial).
+   * Apple: offerType=1 + offerDiscountType=FREE_TRIAL. Android: oferta de teste.
+   * Enquanto `emTrial`, o premiumTipo vira 'TRIAL' (mas só nos status com acesso).
+   */
+  emTrial?: boolean;
 }
 
 export interface EstadoAssinatura {
   status: StatusAssinatura;
   autoRenova: boolean;
-  premiumTipo: 'MENSAL' | 'ANUAL' | 'ANUAL_PARCEIRO' | null;
+  premiumTipo: 'MENSAL' | 'ANUAL' | 'ANUAL_PARCEIRO' | 'TRIAL' | null;
   expiraEm: Date | null;
   iniciouEm: Date | null;
   /** Data do desligamento da renovação (churn voluntário), se aplicável. */
@@ -148,7 +154,7 @@ export function derivarEstado(f: FatosAssinatura, agora: Date): EstadoAssinatura
     return {
       status: 'CANCELADA_RENOVACAO',
       autoRenova: false,
-      premiumTipo,
+      premiumTipo: f.emTrial ? 'TRIAL' : premiumTipo,
       expiraEm,
       iniciouEm,
       canceladaEm: carimbo,
@@ -160,7 +166,7 @@ export function derivarEstado(f: FatosAssinatura, agora: Date): EstadoAssinatura
   return {
     status: 'ATIVA',
     autoRenova: true,
-    premiumTipo,
+    premiumTipo: f.emTrial ? 'TRIAL' : premiumTipo,
     expiraEm,
     iniciouEm,
     canceladaEm: null,

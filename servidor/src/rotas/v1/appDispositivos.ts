@@ -74,7 +74,7 @@ export async function rotasDispositivosAppV1(app: FastifyInstance) {
     // Retrocompatível: apps antigos mandam só `premium` (booleano). O
     // `premiumTipo` é opcional e só grava quando vem um valor conhecido;
     // perder o premium zera o tipo.
-    const tiposValidos = ['CUPOM', 'MENSAL', 'ANUAL', 'ANUAL_PARCEIRO', 'FILIACAO'];
+    const tiposValidos = ['CUPOM', 'MENSAL', 'ANUAL', 'ANUAL_PARCEIRO', 'FILIACAO', 'TRIAL'];
     // Lê o estado anterior uma vez: serve ao rótulo Churn e ao log de ACESSO.
     const antes = await prisma.usuarioApp.findUnique({
       where: { id },
@@ -84,13 +84,22 @@ export async function rotasDispositivosAppV1(app: FastifyInstance) {
     if (typeof corpo.premium === 'boolean') {
       dados.premium = corpo.premium;
       if (!corpo.premium) {
-        // Perder o premium zera o tipo — MENOS o rótulo manual "Churn" definido
-        // no backoffice, que deve persistir mesmo com o app reportando sem premium.
-        dados.premiumTipo = antes?.premiumTipo === 'CHURN' ? 'CHURN' : null;
+        // Perder o premium zera o tipo — MENOS os marcadores gerenciados pelo
+        // servidor, que têm ciclo próprio e não devem ser apagados pelo app:
+        // "Churn" (manual), e os premiums de origem não-loja (filiação, bônus,
+        // indicação). Assim o app reportar "sem premium" não derruba o marcador.
+        const PRESERVA = ['CHURN', 'FILIACAO', 'BONUS', 'INDICACAO'];
+        dados.premiumTipo =
+          antes?.premiumTipo && PRESERVA.includes(antes.premiumTipo) ? antes.premiumTipo : null;
       }
     }
     if (typeof corpo.premiumTipo === 'string' && tiposValidos.includes(corpo.premiumTipo)) {
-      dados.premiumTipo = corpo.premiumTipo;
+      // Não rebaixa o marcador TRIAL (derivado do webhook da loja) para o tipo do
+      // plano que o app reporta: a conversão trial→pago vem pelo webhook, que é a
+      // autoridade. Só o próprio 'TRIAL' pode (re)afirmar o trial por aqui.
+      if (antes?.premiumTipo !== 'TRIAL' || corpo.premiumTipo === 'TRIAL') {
+        dados.premiumTipo = corpo.premiumTipo;
+      }
     }
 
     const u = await prisma.usuarioApp.update({

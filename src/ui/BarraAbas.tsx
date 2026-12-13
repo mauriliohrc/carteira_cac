@@ -5,15 +5,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // O expo-router carrega sua própria cópia do bottom-tabs; este é o caminho público.
 import type { BottomTabBarProps } from 'expo-router/tabs';
 
-import { espaco, useEstilos, type Paleta } from '@/tema';
+import { espaco, useCores, useEstilos, type Paleta } from '@/tema';
 import { compactoAbas } from './barraAbasScroll';
 
 /** Altura útil da barra, sem a área segura. */
-export const ALTURA_BARRA = 56;
+export const ALTURA_BARRA = 64;
 const RAIO = ALTURA_BARRA / 2;
-const FOLGA_INTERNA = 5;
+const FOLGA_INTERNA = 6;
 /** Largura de cada aba na pílula (só ícones): define a largura total, de conteúdo. */
-const LARGURA_ABA = 54;
+const LARGURA_ABA = 60;
 
 /**
  * Barra de abas flutuante, estilo Instagram (redesign Liquid Glass): uma pílula
@@ -83,8 +83,8 @@ export function BarraAbas({ state, descriptors, navigation, icones }: PropsBarra
           opacity: opacidade,
         }}
       >
-        {/* Barra preta quase opaca (85%), igual nos dois temas — não é mais o
-            vidro adaptativo. */}
+        {/* Pílula quase opaca: preta no tema escuro, branca no claro (ícones
+            pretos / verde da identidade na seleção). Não é mais vidro adaptativo. */}
         <View style={b.barra}>
             <View style={b.trilho}>
               {indiceAtivo >= 0 ? (
@@ -155,6 +155,7 @@ function ItemAba({
   badge?: number | string;
 }) {
   const b = useEstilos(folha);
+  const c = useCores();
   const escala = useRef(new Animated.Value(ativo ? 1 : 0)).current;
 
   useEffect(() => {
@@ -166,10 +167,13 @@ function ItemAba({
     }).start();
   }, [ativo, escala]);
 
-  // Ícones brancos nos dois temas (barra preta). A seleção se mostra pelo
-  // CONTORNO→PREENCHIDO (Ionicons) e pela bolha clara atrás. A pistola (MCI) não
-  // tem versão de contorno, então é a exceção: aparece sempre preenchida.
-  const cor = '#FFFFFF';
+  // Cor do ícone por tema:
+  //  • ESCURO: branco nos dois estados (barra preta) — inalterado.
+  //  • CLARO: barra branca → ícone preto quando inativo e verde escuro (acento da
+  //    identidade) quando ativo, sobre a bolha verde clarinho.
+  // A seleção também se mostra pelo CONTORNO→PREENCHIDO (Ionicons); a pistola
+  // (MCI) não tem contorno, então sinaliza só pela cor.
+  const cor = c.nome === 'claro' ? (ativo ? c.primario : c.texto) : '#FFFFFF';
 
   return (
     <Animated.View
@@ -185,13 +189,13 @@ function ItemAba({
       {icone.lib === 'mci' ? (
         <MaterialCommunityIcons
           name={icone.nome as keyof typeof MaterialCommunityIcons.glyphMap}
-          size={26}
+          size={28}
           color={cor}
         />
       ) : (
         <Ionicons
           name={(ativo ? icone.nome : `${icone.nome}-outline`) as keyof typeof Ionicons.glyphMap}
-          size={26}
+          size={28}
           color={cor}
         />
       )}
@@ -204,8 +208,9 @@ function ItemAba({
   );
 }
 
-const folha = (c: Paleta) =>
-  StyleSheet.create({
+const folha = (c: Paleta) => {
+  const claro = c.nome === 'claro';
+  return StyleSheet.create({
     raiz: {
       position: 'absolute',
       left: 0,
@@ -217,11 +222,11 @@ const folha = (c: Paleta) =>
       height: ALTURA_BARRA,
       // Largura de conteúdo (não estica): a pílula só ocupa o necessário.
       alignSelf: 'center',
-      // Preta quase opaca (85%), idêntica nos dois temas.
-      backgroundColor: 'rgba(0,0,0,0.85)',
+      // CLARO: branca quase opaca; ESCURO: preta quase opaca (inalterado).
+      backgroundColor: claro ? 'rgba(255,255,255,0.96)' : 'rgba(0,0,0,0.85)',
       borderRadius: RAIO,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(255,255,255,0.09)',
+      borderColor: claro ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)',
       overflow: 'hidden',
       ...Platform.select({
         ios: {
@@ -246,8 +251,9 @@ const folha = (c: Paleta) =>
     capsula: {
       flex: 1,
       borderRadius: (ALTURA_BARRA - 2 * FOLGA_INTERNA) / 2,
-      // Bolha cinza clara sobre a barra preta (igual nos dois temas).
-      backgroundColor: 'rgba(255,255,255,0.3)',
+      // Indicador da aba ativa: CLARO = verde clarinho (identidade); ESCURO =
+      // bolha cinza clara sobre a barra preta (inalterado).
+      backgroundColor: claro ? '#86EFAC' : 'rgba(255,255,255,0.3)',
     },
     aba: { width: LARGURA_ABA, height: ALTURA_BARRA, alignItems: 'center', justifyContent: 'center' },
     badge: {
@@ -262,11 +268,12 @@ const folha = (c: Paleta) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1.5,
-      // Contorno escuro p/ destacar o badge sobre a barra preta.
-      borderColor: 'rgba(0,0,0,0.85)',
+      // Contorno na cor da barra p/ destacar o badge (branco no claro, preto no escuro).
+      borderColor: claro ? 'rgba(255,255,255,0.96)' : 'rgba(0,0,0,0.85)',
     },
     badgeTexto: { fontSize: 9, fontWeight: '800', color: '#FFF', includeFontPadding: false },
   });
+};
 
 /** Espaço que as telas precisam deixar livre no rodapé. */
 export function useFolgaBarra(): number {

@@ -15,7 +15,6 @@ const ICONES: Record<string, IconeAba> = {
   despachante: { lib: 'ion', nome: 'briefcase' },
   alvo: { lib: 'mci', nome: 'target' },
   caca: { lib: 'ion', nome: 'paw' },
-  pessoais: { lib: 'ion', nome: 'person' },
 };
 
 export default function LayoutAbas() {
@@ -29,8 +28,9 @@ export default function LayoutAbas() {
         sceneStyle: { backgroundColor: c.fundo },
       }}
     >
-      {/* Ordem da barra: Painel, Acervo, Serviços, Alvo, Caça, Meus docs. A barra
-          (BarraAbas) é uma pílula flutuante só de ícones, sem destaque central. */}
+      {/* Ordem da barra: Painel, Acervo, Serviços, Alvo, Caça. "Meus docs" saiu
+          da tab bar e virou botão no header (ver BotaoDocumentos/AcoesCabecalho).
+          A barra (BarraAbas) é uma pílula flutuante só de ícones. */}
       <Tabs.Screen name="index" options={{ title: 'Painel' }} />
       {/* Acervo e habitualidade moram na mesma aba, em duas faces do mesmo
           assunto: gastar duas das posições no mesmo tema seria caro. */}
@@ -38,7 +38,6 @@ export default function LayoutAbas() {
       <Tabs.Screen name="despachante" options={{ title: 'Serviços' }} />
       <Tabs.Screen name="alvo" options={{ title: 'Alvo' }} />
       <Tabs.Screen name="caca" options={{ title: 'Caça' }} />
-      <Tabs.Screen name="pessoais" options={{ title: 'Meus docs' }} />
     </Tabs>
   );
 }

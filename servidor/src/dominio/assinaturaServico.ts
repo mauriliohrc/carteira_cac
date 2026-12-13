@@ -9,6 +9,7 @@ import {
   derivarEstado,
   temAcesso,
   PRODUTO_PREMIUM_TIPO,
+  STATUS_CHURN,
   type FatosAssinatura,
   type StatusAssinatura,
 } from './assinatura.js';
@@ -32,6 +33,16 @@ const EVENTO_TIMELINE_POR_STATUS: Record<StatusAssinatura, TipoEventoUsuario | n
   REEMBOLSADA: 'ASSINATURA_REEMBOLSADA',
   REVOGADA: 'ASSINATURA_REVOGADA',
 };
+
+/**
+ * A transação Apple está no período de TESTE GRÁTIS? O payload decodificado já
+ * traz `offerType` (1 = oferta introdutória) e `offerDiscountType` ('FREE_TRIAL')
+ * — não precisa de chamada extra. Como a nossa única oferta introdutória é o 1º
+ * mês grátis, offerType=1 basta; checamos o FREE_TRIAL também por robustez.
+ */
+function ehTrialApple(tx: { offerType?: number; offerDiscountType?: string | number }): boolean {
+  return Number(tx.offerType) === 1 || String(tx.offerDiscountType) === 'FREE_TRIAL';
+}
 
 export interface EntradaEvento {
   originalTransactionId: string;
@@ -138,9 +149,27 @@ export async function aplicarEventoAssinatura(e: EntradaEvento): Promise<Resulta
   // Timeline: registra a TRANSIÇÃO de status (assinou/cancelou/expirou/...). Só
   // quando o status mudou de fato — renovações (ATIVA→ATIVA) não geram ruído. Vale
   // para iOS E Android (ambos passam por aqui). Best-effort, em segundo plano.
+  //
+  // O TRIAL não é um status novo (é um atributo do ATIVA/CANCELADA_RENOVACAO): por
+  // isso também disparamos quando a condição de trial muda (ex.: conversão
+  // trial→pago mantém o status ATIVA). Assim o histórico registra todo o ciclo do
+  // teste grátis: início, cancelamento, conversão e expiração.
   const statusAnterior = existente?.status ?? null;
-  if (usuarioId && estado.status !== statusAnterior) {
-    const evento = EVENTO_TIMELINE_POR_STATUS[estado.status];
+  const eraTrial = existente?.premiumTipo === 'TRIAL';
+  const estaTrial = estado.premiumTipo === 'TRIAL';
+  if (usuarioId && (estado.status !== statusAnterior || eraTrial !== estaTrial)) {
+    let evento: TipoEventoUsuario | null;
+    if (estaTrial && statusAnterior === null && estado.status === 'ATIVA') {
+      evento = 'TRIAL_INICIADO';
+    } else if (estaTrial && estado.status === 'CANCELADA_RENOVACAO') {
+      evento = 'TRIAL_CANCELADO';
+    } else if (eraTrial && !estaTrial && temAcesso(estado.status)) {
+      evento = 'TRIAL_CONVERTIDO';
+    } else if (eraTrial && (STATUS_CHURN as string[]).includes(estado.status)) {
+      evento = 'TRIAL_EXPIRADO';
+    } else {
+      evento = estado.status !== statusAnterior ? EVENTO_TIMELINE_POR_STATUS[estado.status] : null;
+    }
     if (evento) {
       void registrarEventoUsuario(usuarioId, evento, {
         origem: dados.plataforma,
@@ -195,8 +224,11 @@ export async function reconciliarPremium(usuarioId: string): Promise<void> {
     return;
   }
 
-  // Sem assinatura com acesso: cupom continua mandando; senão, rebaixa.
-  if (u.premiumTipo === 'CUPOM') return;
+  // Sem assinatura de loja com acesso: o premium de origem NÃO-loja tem ciclo
+  // próprio e NÃO é rebaixado aqui (cupom, bônus/indicação, filiação). Só
+  // rebaixamos quem era premium por assinatura de loja (ou tipo desconhecido).
+  const PRESERVAR_NAO_LOJA = ['CUPOM', 'BONUS', 'INDICACAO', 'FILIACAO'];
+  if (u.premiumTipo && PRESERVAR_NAO_LOJA.includes(u.premiumTipo)) return;
   if (u.premium) {
     await prisma.usuarioApp.update({
       where: { id: usuarioId },
@@ -246,6 +278,7 @@ export async function processarNotificacaoDecodificada(
       isInBillingRetryPeriod: renewal?.isInBillingRetryPeriod,
       environment: data.environment,
       signedDate: num(notif.signedDate),
+      emTrial: ehTrialApple(tx),
     },
     appAccountToken: tx.appAccountToken ?? renewal?.appAccountToken ?? null,
     tipoEvento: String(notif.notificationType ?? 'DESCONHECIDO'),
@@ -424,6 +457,7 @@ export async function backfillPorTransacao(
       isInBillingRetryPeriod: renewal?.isInBillingRetryPeriod,
       environment: ambienteResp,
       signedDate: Date.now(),
+      emTrial: ehTrialApple(tx),
     },
     appAccountToken: tx.appAccountToken ?? renewal?.appAccountToken ?? null,
     tipoEvento: 'BACKFILL',

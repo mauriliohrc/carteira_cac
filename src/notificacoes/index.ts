@@ -187,9 +187,9 @@ const COPY_REENGAJAMENTO: Record<
     tela: '/onboarding-fluxo',
   },
   presente: {
-    titulo: 'Um presente do Carteira CAC para você 🎁',
-    corpo: 'Você ganhou 10% de desconto em qualquer serviço de despachante. Toque para resgatar.',
-    tela: '/presente',
+    titulo: 'Seu 1º mês de Premium é grátis 🎁',
+    corpo: 'Experimente o Premium sem pagar nada: análise de alvo ilimitada, todas as armas liberadas e suporte prioritário.',
+    tela: '/premium',
   },
 };
 

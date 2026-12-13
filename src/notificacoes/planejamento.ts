@@ -190,7 +190,7 @@ function avisoDoGrupo(grupo: Grupo): Aviso {
     corpo: `${linhas}${resto}`,
     urgente,
     // Vários documentos: leva à arma (ou aos documentos pessoais).
-    dados: ehPessoal ? { tela: '/(tabs)/pessoais' } : { tipo: 'vencimento', armaId: grupo.chave },
+    dados: ehPessoal ? { tela: '/pessoais' } : { tipo: 'vencimento', armaId: grupo.chave },
   };
 }
 

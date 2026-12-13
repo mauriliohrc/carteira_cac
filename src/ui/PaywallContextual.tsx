@@ -73,8 +73,8 @@ export function PaywallContextual({
           <Text style={e.sub}>{m.sub}</Text>
 
           <Botao
-            titulo="Ver o Premium"
-            icone="star"
+            titulo="Testar 1 mês grátis"
+            icone="gift"
             aoTocar={() => ir('/premium')}
             estilo={{ alignSelf: 'stretch', marginTop: espaco.lg }}
           />

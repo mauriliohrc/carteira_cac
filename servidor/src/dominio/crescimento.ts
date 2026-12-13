@@ -8,6 +8,7 @@ import { randomInt } from 'node:crypto';
 import { prisma } from '../db/cliente.js';
 import { registrarEventoUsuario } from './eventoUsuario.js';
 import { refletirBonusNoSync } from './bonusSync.js';
+import { enviarPush } from '../push/expo.js';
 
 /** Tipos de documento que CONTAM para creditar uma indicação (CR, CRAF, Guia). */
 const DOCS_QUE_CREDITAM = ['CR', 'CRAF', 'GUIA_TRAFEGO'];
@@ -68,17 +69,39 @@ export async function registrarIndicacaoNoCadastro(
     if (!cod) return;
     const indicador = await prisma.usuarioApp.findUnique({
       where: { codigoIndicacao: cod },
-      select: { id: true },
+      select: { id: true, nome: true },
     });
     if (!indicador || indicador.id === indicadoId) return;
     await prisma.usuarioApp
       .update({ where: { id: indicadoId }, data: { indicadoPor: cod } })
       .catch(() => {});
-    await prisma.indicacao
+    // `indicadoId` é único: create só vence uma vez. Se já existia (retry do
+    // cadastro), não duplica os eventos de histórico.
+    const criada = await prisma.indicacao
       .create({ data: { indicadorId: indicador.id, indicadoId } })
-      .catch(() => {
-        /* indicadoId é único — já registrado, ignora */
-      });
+      .catch(() => null);
+    if (!criada) return;
+
+    const indicado = await prisma.usuarioApp.findUnique({
+      where: { id: indicadoId },
+      select: { nome: true },
+    });
+    const nomeIndicador = indicador.nome || 'outro usuário';
+    const nomeIndicado = indicado?.nome || 'um novo usuário';
+    // Histórico do INDICADO: criou conta por indicação e aguarda documento.
+    void registrarEventoUsuario(indicadoId, 'INDICACAO_RECEBIDA', {
+      origem: 'SISTEMA',
+      descricao: `Criou conta com indicação de ${nomeIndicador}`,
+    });
+    void registrarEventoUsuario(indicadoId, 'INDICACAO_PENDENTE', {
+      origem: 'SISTEMA',
+      descricao: 'Aguardando envio de um documento para efetivar a indicação',
+    });
+    // Histórico do INDICADOR: indicado criou conta, aguardando validação.
+    void registrarEventoUsuario(indicador.id, 'INDICACAO_PENDENTE', {
+      origem: 'SISTEMA',
+      descricao: `Indicado criou uma conta (${nomeIndicado}) — aguardando o envio de um documento para validar`,
+    });
   } catch {
     /* nunca propaga */
   }
@@ -101,9 +124,9 @@ async function temDocumentoQueCredita(usuarioId: string): Promise<boolean> {
 }
 
 /**
- * Credita a indicação de `indicadoId` SE a condição foi cumprida (conta criada +
- * subiu um documento CR/CRAF/Guia). Idempotente. Concede 1 mês de Premium ao
- * INDICADOR. Chamado no push de sync quando um documento novo chega.
+ * Credita a indicação de `indicadoId` quando o indicado sobe um documento-chave
+ * (CR/CRAF/Guia). Idempotente. Concede 1 mês de Premium ao INDICADOR (o indicado
+ * NÃO ganha). Chamado no push de sync quando um documento novo chega.
  */
 export async function creditarIndicacaoSePronto(indicadoId: string): Promise<void> {
   const ind = await prisma.indicacao.findUnique({ where: { indicadoId } });
@@ -122,7 +145,38 @@ export async function creditarIndicacaoSePronto(indicadoId: string): Promise<voi
     origem: 'SISTEMA',
     descricao: `Indicação creditada: +${MESES_BONUS_INDICACAO} mês de Premium`,
   });
-  await registrarEventoUsuario(indicadoId, 'INDICACAO_CONVERTIDA', { origem: 'SISTEMA' });
+  await registrarEventoUsuario(indicadoId, 'INDICACAO_CONVERTIDA', {
+    origem: 'SISTEMA',
+    descricao: 'Indicação efetivada: você entrou pelo convite de outro usuário',
+  });
+  // Avisa o INDICADOR com um push de parabéns (best-effort).
+  void notificarIndicadorCreditado(ind.indicadorId, indicadoId);
+}
+
+/**
+ * Push transacional de parabéns ao indicador quando a indicação é creditada:
+ * "Parabéns! Você ganhou +1 mês de Premium pela indicação de <nome>." Mesma
+ * mecânica do despachante (tokens ativos do usuário → Expo). Best-effort.
+ */
+async function notificarIndicadorCreditado(indicadorId: string, indicadoId: string): Promise<void> {
+  try {
+    const [indicado, disp] = await Promise.all([
+      prisma.usuarioApp.findUnique({ where: { id: indicadoId }, select: { nome: true } }),
+      prisma.dispositivoPush.findMany({
+        where: { usuarioId: indicadorId, ativo: true },
+        select: { token: true },
+      }),
+    ]);
+    if (!disp.length) return;
+    const primeiro = (indicado?.nome ?? '').trim().split(/\s+/)[0] || 'quem você indicou';
+    await enviarPush(disp.map((d) => d.token), {
+      titulo: 'Parabéns! 🎉',
+      corpo: `Você acabou de ganhar +${MESES_BONUS_INDICACAO} mês de Premium pela indicação de ${primeiro}.`,
+      dados: { tipo: 'indicacao', tela: '/indicacao' },
+    });
+  } catch {
+    /* best-effort: nunca quebra o fluxo de crédito */
+  }
 }
 
 export interface ResumoIndicacao {
@@ -167,9 +221,11 @@ export async function concederBonusPremium(
     select: { premium: true },
   });
   if (u && !u.premium) {
+    // Marcador do premium: 'INDICACAO' quando o bônus veio de indicação (para
+    // distinguir no backoffice/segmentação); 'BONUS' para os demais (presente etc).
     await prisma.usuarioApp.update({
       where: { id: usuarioId },
-      data: { premium: true, premiumTipo: 'BONUS' },
+      data: { premium: true, premiumTipo: origem === 'INDICACAO' ? 'INDICACAO' : 'BONUS' },
     });
   }
   await refletirBonusNoSync(bonus);
@@ -188,7 +244,7 @@ export async function revogarBonusSeVencido(usuarioId: string): Promise<void> {
     where: { id: usuarioId },
     select: { premiumTipo: true },
   });
-  if (u?.premiumTipo !== 'BONUS') return;
+  if (u?.premiumTipo !== 'BONUS' && u?.premiumTipo !== 'INDICACAO') return;
   const ativo = await prisma.bonusPremium.count({
     where: { usuarioId, fimEm: { gt: new Date() } },
   });
@@ -197,6 +253,30 @@ export async function revogarBonusSeVencido(usuarioId: string): Promise<void> {
     where: { id: usuarioId },
     data: { premium: false, premiumTipo: null },
   });
+}
+
+/**
+ * Rede de segurança em LOTE (para o cron): rebaixa todos os usuários cujo
+ * premium veio de BÔNUS/INDICAÇÃO e que não têm mais nenhum bônus vigente. O app
+ * já derruba sozinho pela data no sync; isto garante que a flag `premium` no
+ * servidor (usada no backoffice/segmentação) também acompanhe. Retorna quantos
+ * foram rebaixados.
+ */
+export async function revogarBonusVencidos(agora: Date = new Date()): Promise<number> {
+  const candidatos = await prisma.usuarioApp.findMany({
+    where: {
+      premium: true,
+      premiumTipo: { in: ['BONUS', 'INDICACAO'] },
+      bonusPremium: { none: { fimEm: { gt: agora } } },
+    },
+    select: { id: true },
+  });
+  if (!candidatos.length) return 0;
+  await prisma.usuarioApp.updateMany({
+    where: { id: { in: candidatos.map((u) => u.id) } },
+    data: { premium: false, premiumTipo: null },
+  });
+  return candidatos.length;
 }
 
 // ----------------------------------------------------------------- desconto

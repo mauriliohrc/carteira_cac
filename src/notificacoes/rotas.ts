@@ -68,7 +68,7 @@ export function hrefDeDados(dados: DadosNotificacao | null | undefined): Destino
   if (dados.armaId) return { pathname: '/arma/[id]', params: { id: String(dados.armaId) } };
   // Cadastro "arquivo primeiro": a aba dispara o seletor (PDF/foto) ao abrir.
   if (dados.cadastrar === 'documento')
-    return { pathname: '/(tabs)/pessoais', params: { novo: '1' } };
+    return { pathname: '/pessoais', params: { novo: '1' } };
   if (dados.cadastrar === 'arma') return { pathname: '/(tabs)/acervo', params: { novo: '1' } };
   if (dados.tipo === 'habitualidade')
     return { pathname: '/(tabs)/acervo', params: { aba: 'habitualidade' } };
@@ -102,7 +102,7 @@ export const ALVOS_DEEPLINK: Record<string, DadosNotificacao> = {
   habitualidade: { tipo: 'habitualidade' },
   caca: { tela: '/(tabs)/caca' },
   servicos: { tela: '/(tabs)/despachante' },
-  documentos: { tela: '/(tabs)/pessoais' },
+  documentos: { tela: '/pessoais' },
   filiacao: { tela: '/filiacao' },
   ajustes: { tela: '/mais' },
   indicacao: { tela: '/indicacao' },

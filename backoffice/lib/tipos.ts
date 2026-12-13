@@ -261,6 +261,9 @@ export const ROTULO_PREMIUM: Record<string, string> = {
   ANUAL: 'Anual',
   ANUAL_PARCEIRO: 'Anual parceiro',
   FILIACAO: 'Federado',
+  TRIAL: 'Trial',
+  INDICACAO: 'Indicação',
+  BONUS: 'Bônus',
 };
 
 /** Texto do plano para exibir: "Grátis", "Premium" ou "Premium · <tipo>". */
@@ -278,10 +281,13 @@ export function rotuloPlano(premium: boolean, premiumTipo?: string | null): stri
  */
 export type CategoriaPlano =
   | 'GRATIS'
+  | 'TRIAL'
   | 'ANUAL'
   | 'MENSAL'
   | 'CORTESIA'
   | 'FEDERADO'
+  | 'INDICACAO'
+  | 'BONUS'
   | 'PREMIUM'
   | 'CHURN';
 
@@ -290,6 +296,9 @@ export function categoriaPlano(premium: boolean, premiumTipo?: string | null): C
   if (premiumTipo === 'CHURN') return 'CHURN';
   if (!premium) return 'GRATIS';
   switch (premiumTipo) {
+    case 'TRIAL':
+      // Período de teste grátis (1º mês) — premium ativo, ainda não pagou.
+      return 'TRIAL';
     case 'ANUAL':
     case 'ANUAL_PARCEIRO':
       return 'ANUAL';
@@ -300,6 +309,12 @@ export function categoriaPlano(premium: boolean, premiumTipo?: string | null): C
     case 'FILIACAO':
       // Vínculo ativo com a liga (filiação/anuidade).
       return 'FEDERADO';
+    case 'INDICACAO':
+      // Premium concedido por indicação (bônus de referral).
+      return 'INDICACAO';
+    case 'BONUS':
+      // Premium de bônus de outra origem (ex.: presente).
+      return 'BONUS';
     default:
       return 'PREMIUM';
   }
@@ -308,10 +323,13 @@ export function categoriaPlano(premium: boolean, premiumTipo?: string | null): C
 /** Rótulo curto + classe CSS de cor para cada categoria de plano. */
 export const PLANO_META: Record<CategoriaPlano, { rotulo: string; classe: string }> = {
   GRATIS: { rotulo: 'Grátis', classe: 'plano-gratis' },
+  TRIAL: { rotulo: 'Trial', classe: 'plano-trial' },
   ANUAL: { rotulo: 'Anual', classe: 'plano-anual' },
   MENSAL: { rotulo: 'Mensal', classe: 'plano-mensal' },
   CORTESIA: { rotulo: 'Cortesia', classe: 'plano-cortesia' },
   FEDERADO: { rotulo: 'Federado', classe: 'plano-federado' },
+  INDICACAO: { rotulo: 'Indicação', classe: 'plano-indicacao' },
+  BONUS: { rotulo: 'Bônus', classe: 'plano-bonus' },
   PREMIUM: { rotulo: 'Premium', classe: 'plano-premium' },
   CHURN: { rotulo: 'Churn', classe: 'plano-churn' },
 };
@@ -389,7 +407,7 @@ export interface PublicoPush {
   /** Só aparelhos exatamente nesta versão do app (atualizados nesta versão). */
   versaoIgual?: string;
   /** Plano premium (AND). Ausente = qualquer. */
-  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO';
+  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM';
   /** Filiação à liga (AND). Ausente = qualquer. */
   filiado?: 'SIM' | 'NAO';
   /** Tem arma em QUALQUER destes acervos (OR entre eles; AND com o resto). */

@@ -12,8 +12,7 @@ import { AnalisandoDocumento } from '@/ui/AnalisandoDocumento';
 import { useNovoDocumento } from '@/ui/useNovoDocumento';
 import { DuasColunas } from '@/ui/layout/DuasColunas';
 import { useLargura } from '@/ui/layout/useLargura';
-import { useFolgaBarra } from '@/ui/BarraAbas';
-import { DetalheDocumento } from '../documento/[id]';
+import { DetalheDocumento } from './documento/[id]';
 import { TIPOS_DOCUMENTO } from '@/domain/catalogos';
 import type { TipoDocumento } from '@/domain/tipos';
 
@@ -47,7 +46,6 @@ export default function Pessoais() {
   const m = useEstilos(folha);
   const { documentosPessoais } = useApp();
   const { duasColunas } = useLargura();
-  const folgaBarra = useFolgaBarra();
   const insets = useSafeAreaInsets();
   const [selDoc, setSelDoc] = useState<string | null>(null);
 
@@ -155,8 +153,7 @@ export default function Pessoais() {
   if (usarDuas && selId) {
     return (
       <Tela
-        sobBarra
-        semCabecalho
+        voltar
         rolavel={false}
         estilo={{ paddingLeft: insets.left, paddingRight: insets.right }}
       >
@@ -169,7 +166,7 @@ export default function Pessoais() {
                 paddingLeft: espaco.lg,
                 paddingRight: espaco.md,
                 paddingTop: espaco.md,
-                paddingBottom: folgaBarra,
+                paddingBottom: insets.bottom + espaco.xl,
               }}
             >
               {listaDocs}
@@ -183,7 +180,7 @@ export default function Pessoais() {
   }
 
   return (
-    <Tela sobBarra semCabecalho>
+    <Tela voltar>
       {cabecalho}
       {listaDocs}
       <AnalisandoDocumento visivel={analisando} />

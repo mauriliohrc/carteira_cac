@@ -77,10 +77,10 @@ export const PLANOS: { id: IdPlano; rotulo: string; destaque: boolean; equivalen
 
 export const BENEFICIOS_PREMIUM = [
   'Acervo ilimitado de armas',
+  'Análise de alvo ilimitada',
   'Documentos e anexos sem limite',
   'Alertas diários para todo o acervo',
-  'Guias de tráfego ilimitadas por arma',
-  'Exportação e backup do acervo',
+  'Suporte prioritário',
 ];
 
 export interface OfertaPlano {
@@ -558,12 +558,28 @@ export async function comprarPlano(id: IdPlano | typeof PRODUTO_PARCEIRO): Promi
       [] as ProductSubscription[]
     );
     const prod = produtos.find((p) => p.id === id) as
-      | { subscriptionOffers?: { offerTokenAndroid?: string; offerToken?: string }[]; productStatusAndroid?: string }
+      | {
+          subscriptionOffers?: {
+            offerTokenAndroid?: string | null;
+            offerToken?: string | null;
+            pricingPhasesAndroid?: { pricingPhaseList?: { priceAmountMicros?: string }[] } | null;
+          }[];
+          productStatusAndroid?: string;
+        }
       | undefined;
+    const ofertas = prod?.subscriptionOffers ?? [];
+    // Com o "1º mês grátis" o produto passa a ter MAIS DE UMA oferta: a do trial
+    // (fase com preço 0) e a do base plan. Precisamos mandar o token da oferta
+    // COM trial — a Play aplica exatamente a oferta do token; mandar o base plan
+    // cobraria já no 1º mês. Preferimos a oferta que tem fase grátis; se não
+    // houver (usuário inelegível ou trial desligado), caímos na primeira.
+    const comTrial = ofertas.find((o) =>
+      o.pricingPhasesAndroid?.pricingPhaseList?.some((f) => f.priceAmountMicros === '0')
+    );
+    const oferta = comTrial ?? ofertas[0];
     // No expo-iap 5.6.3 o token da oferta no RETORNO do produto é
     // `offerTokenAndroid` (o `offerToken` só existe no INPUT da compra). Ler o
     // nome errado deixava o token undefined e quebrava 100% das compras Android.
-    const oferta = prod?.subscriptionOffers?.[0];
     const offerToken = oferta?.offerTokenAndroid ?? oferta?.offerToken;
     // Log de diagnóstico (logcat do aparelho): separa os cenários que antes
     // caíam todos na MESMA mensagem genérica.

@@ -12,7 +12,7 @@ import { abrirDestino } from '@/notificacoes/abrir';
 import { registrarEvento } from '@/metricas';
 import { cancelarReengajamento } from '@/notificacoes';
 import * as Linking from 'expo-linking';
-import { deveOfertarLiga, registrarOfertaExibida, rearmarOfertaSessao } from '@/liga/oferta';
+import { registrarOfertaExibida, rearmarOfertaSessao } from '@/liga/oferta';
 import { AppProvider, useApp } from '@/estado/AppContext';
 import { ContaProvider, useConta } from '@/conta/ContaContext';
 import { CHAVES, gravarConfig, lerConfig } from '@/db/config';
@@ -122,24 +122,14 @@ function Raiz() {
     void lerConfig(CHAVES.onboardingFluxo).then((v) => setFluxoVisto(v === '1'));
   }, []);
 
-  // Acervo essencial vazio: nenhuma arma E nenhum documento-chave (CRAF, Guia
-  // de Tráfego ou CR). É o estado de "ainda não comecei meu acervo".
-  const semAcervoEssencial =
-    armas.length === 0 &&
-    !documentos.some((d) => d.tipo === 'CRAF' || d.tipo === 'GUIA_TRAFEGO' || d.tipo === 'CR');
-
-  // Enquanto o acervo essencial estiver vazio, reabrimos o fluxo guiado a CADA
-  // abertura do app (boot E volta do background), não só na primeira vez — o
-  // objetivo é empurrar o cadastro do primeiro documento até ele existir. Ao
-  // voltar à frente rearmamos `fluxoDisparado`; dentro da mesma vinda à frente
-  // ele evita abrir uma segunda cópia por cima.
+  // O fluxo guiado abre UMA vez (primeiro acesso com pendência). NÃO reabrimos a
+  // cada abertura do app — isso reiniciava a qualificação ("já é CAC?") num loop
+  // chato. O empurrão contínuo para cadastrar o acervo é o card "Sua carteira
+  // começa aqui" no Painel. `fluxoDisparado` evita empilhar 2ª cópia na sessão.
   const fluxoDisparado = useRef(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (estado) => {
-      if (estado === 'active') {
-        fluxoDisparado.current = false;
-        rearmarOfertaSessao();
-      }
+      if (estado === 'active') rearmarOfertaSessao();
     });
     return () => sub.remove();
   }, []);
@@ -151,23 +141,17 @@ function Raiz() {
     if (pathname === '/onboarding-fluxo') return;
     const semDoc = logado && documentos.length === 0;
     const semArma = logado && armas.length === 0;
-    // Primeira vez (qualquer pendência) OU acervo essencial vazio em QUALQUER
-    // abertura — este último é o que reabre o fluxo "toda vez que abrir o app".
-    const deveAbrir = (!fluxoVisto && (!logado || semDoc || semArma)) || semAcervoEssencial;
+    // Só na PRIMEIRA vez (ainda não viu o fluxo) e havendo pendência: sem conta,
+    // sem documento ou sem arma. Nunca reabre a cada abertura (evita o loop).
+    const deveAbrir = !fluxoVisto && (!logado || semDoc || semArma);
     if (!deveAbrir) return;
+    // `fluxoDisparado` (sem reset no foreground) impede reabrir na mesma sessão;
+    // o flag em DB impede reabrir nas próximas. Não mexemos em `fluxoVisto` aqui
+    // para não disparar os prompts secundários (ativar e-mail/liga) por cima.
     fluxoDisparado.current = true;
     void gravarConfig(CHAVES.onboardingFluxo, '1');
     router.push('/onboarding-fluxo');
-  }, [
-    stackMontada,
-    fluxoVisto,
-    logado,
-    documentos,
-    armas.length,
-    contaCarregando,
-    semAcervoEssencial,
-    pathname,
-  ]);
+  }, [stackMontada, fluxoVisto, logado, documentos, armas.length, contaCarregando, pathname]);
 
   // Voltamos ao onboarding inicial (ex.: logout rearma tudo em AppContext):
   // rearma o fluxo guiado para ele reaparecer assim que as permissões acabarem.
@@ -205,17 +189,16 @@ function Raiz() {
     (async () => {
       const spotlightVisto = (await lerConfig(CHAVES.ligaSpotlightVisto)) === '1';
       const ofertasAnteriores = Number((await lerConfig(CHAVES.ligaDispensas)) ?? '0') || 0;
-      // Já usava e nunca viu a liga: spotlight único de novidade.
+      // Já usava e nunca viu a liga: spotlight ÚNICO de novidade (uma vez na vida).
       if (!spotlightVisto && ofertasAnteriores === 0) {
         await gravarConfig(CHAVES.ligaSpotlightVisto, '1');
         await registrarOfertaExibida();
         router.push({ pathname: '/filiacao', params: { novidade: '1' } });
-        return;
       }
-      if (await deveOfertarLiga()) {
-        await registrarOfertaExibida();
-        router.push('/filiacao');
-      }
+      // Reconversão proativa (abrir /filiacao sozinho a cada tantos dias) foi
+      // REMOVIDA de propósito: era intrusiva. O convite recorrente agora é só o
+      // card passivo do Painel (para quem já tem acervo). A máquina de cooldown
+      // segue valendo para o passo da liga no onboarding guiado.
     })();
   }, [stackMontada, logado, usuario, premium, armas.length, fluxoVisto]);
 
@@ -320,7 +303,6 @@ function Raiz() {
           o "o que fazer com os dados deste aparelho"; o resgate de cupom não
           mostrava a confirmação; remover PIN travava no "confirmar"). */}
       <Stack.Screen name="backup" />
-      <Stack.Screen name="resgatar" />
       <Stack.Screen name="conta/entrar" />
       <Stack.Screen name="conta/cadastrar" />
       <Stack.Screen name="conta/senha" />
@@ -346,6 +328,9 @@ function Raiz() {
           por isso não-modais (iOS não mostra diálogo sobre modal), como acima. */}
       {/* Ajustes (ex-aba "Mais"): agora empilhada, aberta pelo botão do header. */}
       <Stack.Screen name="mais" />
+      {/* Meus documentos (ex-aba "Meus docs"): empilhada, aberta pelo botão do
+          header ao lado do "Mais" — saiu do tab bar. */}
+      <Stack.Screen name="pessoais" />
       <Stack.Screen name="filiacao/index" options={{ presentation: 'modal' }} />
       <Stack.Screen name="filiacao/dados" />
       <Stack.Screen name="filiacao/checkout" />

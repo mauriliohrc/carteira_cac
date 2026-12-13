@@ -54,25 +54,27 @@ export default function Painel() {
   );
 
   return (
-    <Tela
-      sobBarra
-      aoAtualizar={sincronizarAgora}
-      acao={
-        <AcoesCabecalho
-          antes={
-            !premium ? (
-              <Pressable onPress={() => router.push('/premium')} style={p.selo} hitSlop={8}>
-                <Ionicons name="star" size={10} color={c.latao} />
-                <Text style={p.seloTexto}>PREMIUM</Text>
-              </Pressable>
-            ) : null
-          }
-        />
-      }
-    >
+    <Tela sobBarra aoAtualizar={sincronizarAgora} acao={<AcoesCabecalho />}>
       <BannerAtualizacao />
 
       <CartaoConta />
+
+      {/* Primeiro acesso: antes de tudo, o empurrão para começar o acervo — mais
+          importante que habitualidade/notícias para quem ainda não tem arma. */}
+      {semNada ? (
+        <Vazio
+          icone="shield-checkmark-outline"
+          titulo="Sua carteira começa aqui"
+          descricao="Cadastre uma arma, anexe o CRAF e o app passa a te avisar todo dia no último mês antes do vencimento."
+          acao={
+            <Botao
+              titulo="Cadastrar primeira arma"
+              icone="add"
+              aoTocar={() => router.push('/arma/editar')}
+            />
+          }
+        />
+      ) : null}
 
       {/* Filiação ativa pendente de documento: um toque leva para completar. */}
       {filiacaoPendenteDoc ? (
@@ -90,8 +92,10 @@ export default function Painel() {
         </Pressable>
       ) : null}
 
-      {/* Habitualidade — só para quem tem acervo de atirador (o único que exige). */}
-      {progressoHabitualidade.exigido ? (
+      {/* Habitualidade — só para quem tem acervo de atirador (o único que exige)
+          E já cadastrou algum documento. Sem documento ainda, o Painel foca no
+          "comece aqui" e não polui com habitualidade/notícias. */}
+      {progressoHabitualidade.exigido && documentos.length > 0 ? (
         <ResumoHabitualidade
           progresso={progressoHabitualidade}
           aoTocar={() =>
@@ -101,9 +105,10 @@ export default function Painel() {
         />
       ) : null}
 
-      {/* Convite à Liga — só para quem ainda não é filiado. Destaque entre a
-          habitualidade e as notícias. Leva ao onboarding de filiação. */}
-      {!ehFiliado ? (
+      {/* Convite à Liga — só para quem ainda não é filiado E já tem algum acervo
+          (engajamento primeiro: não empurramos a liga para quem acabou de chegar
+          e ainda nem começou o acervo). Leva ao onboarding de filiação. */}
+      {!ehFiliado && !semNada ? (
         <Pressable style={p.liga} onPress={() => router.push('/filiacao')}>
           <View style={p.ligaIcone}>
             <Ionicons name="ribbon" size={22} color={c.latao} />
@@ -168,23 +173,8 @@ export default function Painel() {
 
       <SecaoCompeticoesPainel />
 
-      <SecaoNoticiasPainel />
-
-      {/* Primeiro acesso: um empurrão para começar o acervo. */}
-      {semNada ? (
-        <Vazio
-          icone="shield-checkmark-outline"
-          titulo="Sua carteira começa aqui"
-          descricao="Cadastre uma arma, anexe o CRAF e o app passa a te avisar todo dia no último mês antes do vencimento."
-          acao={
-            <Botao
-              titulo="Cadastrar primeira arma"
-              icone="add"
-              aoTocar={() => router.push('/arma/editar')}
-            />
-          }
-        />
-      ) : null}
+      {/* Notícias: escondidas enquanto não há documento (foco no "comece aqui"). */}
+      {documentos.length > 0 ? <SecaoNoticiasPainel /> : null}
     </Tela>
   );
 }
