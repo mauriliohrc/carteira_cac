@@ -6,6 +6,7 @@ import { registrarRetomada, retomar } from './whatsapp/dispatcher.js';
 import { iniciarAgendador } from './whatsapp/automacoes.js';
 import { iniciarCronAssinaturas } from './dominio/assinaturaCron.js';
 import { iniciarCronBonus } from './dominio/crescimentoCron.js';
+import { iniciarCronPushAgendado } from './dominio/pushAgendadoCron.js';
 
 const app = construirApp();
 
@@ -24,6 +25,7 @@ app
     iniciarAgendador(); // mensagens automáticas (boas-vindas / 7 dias sem arma)
     iniciarCronAssinaturas(app.log); // rede de segurança: expira assinaturas vencidas
     iniciarCronBonus(app.log); // rede de segurança: rebaixa premium de bônus/indicação vencido
+    iniciarCronPushAgendado(app.log); // dispara os pushes agendados no horário de Brasília
   })
   .catch((erro) => {
     app.log.error(erro);

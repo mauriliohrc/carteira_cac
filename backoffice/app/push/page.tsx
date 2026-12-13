@@ -10,6 +10,7 @@ import type {
   Entidade,
   EnvioPush,
   PublicoPush,
+  PushAgendado,
   UsuarioApp,
 } from '@/lib/tipos';
 import { Protegido } from '../componentes/Protegido';
@@ -32,12 +33,21 @@ const ACERVOS_PUSH: { valor: AcervoPush; rotulo: string }[] = [
   { valor: 'DEFESA_PESSOAL', rotulo: 'Defesa pessoal' },
 ];
 
-type AbaPush = 'enviar' | 'habitualidade' | 'historico';
+type AbaPush = 'enviar' | 'habitualidade' | 'agendados' | 'historico';
 const TABS: { id: AbaPush; rotulo: string }[] = [
   { id: 'enviar', rotulo: 'Enviar' },
   { id: 'habitualidade', rotulo: 'Habitualidade' },
+  { id: 'agendados', rotulo: 'Agendados' },
   { id: 'historico', rotulo: 'Histórico' },
 ];
+
+/** Dias da semana (índice = 0=Dom .. 6=Sáb, igual ao Date.getDay / servidor). */
+const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+/** Data de hoje (YYYY-MM-DD) no fuso de Brasília — default do início. */
+function hojeBrasilia(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+}
 
 export default function PaginaPush() {
   return (
@@ -110,6 +120,15 @@ function Push() {
   const [entidades, setEntidades] = useState<Entidade[]>([]);
   const [historico, setHistorico] = useState<EnvioPush[]>([]);
   const [aba, setAba] = useState<AbaPush>('enviar');
+
+  // ---- Agendamento (aba Enviar liga o modo "agendar") ----
+  const [agendar, setAgendar] = useState(false);
+  const [horario, setHorario] = useState('09:00');
+  const [diasSemana, setDiasSemana] = useState<number[]>([]);
+  const [inicioEm, setInicioEm] = useState(hojeBrasilia());
+  const [fimEm, setFimEm] = useState('');
+  const [agendados, setAgendados] = useState<PushAgendado[]>([]);
+  const [agendando, setAgendando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [resultado, setResultado] = useState<string | null>(null);
@@ -154,11 +173,73 @@ function Push() {
     setHistorico(r.envios);
   }, []);
 
+  const carregarAgendados = useCallback(async () => {
+    const r = await api<{ agendamentos: PushAgendado[] }>('/api/admin/push-agendado');
+    setAgendados(r.agendamentos);
+  }, []);
+
   useEffect(() => {
     api<{ entidades: Entidade[] }>('/api/admin/entidades').then((r) => setEntidades(r.entidades));
     api<AppVersoes>('/api/admin/app-versoes').then(setVersoes).catch(() => {});
     carregarHistorico();
-  }, [carregarHistorico]);
+    carregarAgendados();
+  }, [carregarHistorico, carregarAgendados]);
+
+  function alternarDia(d: number) {
+    setDiasSemana((atual) =>
+      atual.includes(d) ? atual.filter((x) => x !== d) : [...atual, d].sort((a, b) => a - b)
+    );
+  }
+
+  /** Cria o agendamento (não envia agora). */
+  async function agendarPush() {
+    setErro('');
+    setResultado(null);
+    setAgendando(true);
+    const dadosDoDestino = DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
+    try {
+      await api('/api/admin/push-agendado', {
+        metodo: 'POST',
+        corpo: {
+          titulo,
+          corpo,
+          ...(dadosDoDestino ? { dados: dadosDoDestino } : {}),
+          publico: montarPublico(),
+          horario,
+          diasSemana,
+          inicioEm,
+          fimEm: fimEm || null,
+          ativo: true,
+        },
+      });
+      setTitulo('');
+      setCorpo('');
+      setDestino('');
+      setAgendar(false);
+      setDiasSemana([]);
+      setFimEm('');
+      await carregarAgendados();
+      setAba('agendados');
+    } catch (e) {
+      setErro(e instanceof ErroApi ? e.message : 'Falha ao agendar');
+    } finally {
+      setAgendando(false);
+    }
+  }
+
+  async function alternarAtivoAgendado(a: PushAgendado) {
+    await api(`/api/admin/push-agendado/${a.id}`, {
+      metodo: 'PATCH',
+      corpo: { ativo: !a.ativo },
+    });
+    carregarAgendados();
+  }
+
+  async function excluirAgendado(a: PushAgendado) {
+    if (!confirm(`Excluir o agendamento "${a.titulo}"?`)) return;
+    await api(`/api/admin/push-agendado/${a.id}`, { metodo: 'DELETE' });
+    carregarAgendados();
+  }
 
   function alternarExcluir(id: string) {
     setExcluirIds((atual) => (atual.includes(id) ? atual.filter((x) => x !== id) : [...atual, id]));
@@ -198,6 +279,9 @@ function Push() {
     (!permiteFiltroConta || !entidadeAtiva || !!entidadeId) &&
     (!permiteFiltroConta || !inativosAtivo || dias >= 1) &&
     (!versaoIgualAtivo || !!versaoIgual);
+
+  const agendamentoValido =
+    !!titulo && !!corpo && publicoValido && !!horario && !!inicioEm && diasSemana.length > 0;
 
   /** Passo 1: calcula a prévia (sem enviar) e abre o pop-up de confirmação. */
   async function abrirConfirmacao() {
@@ -619,15 +703,125 @@ function Push() {
           )}
         </div>
 
+        {/* ---------- Agendamento (envio automático no horário de Brasília) ---------- */}
+        <div
+          className="campo"
+          style={{ borderTop: '1px solid var(--borda, rgba(0,0,0,.1))', paddingTop: 14 }}
+        >
+          <label className="radio-opcao" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={agendar}
+              onChange={(e) => setAgendar(e.target.checked)}
+              style={{ width: 'auto' }}
+            />
+            Agendar em vez de enviar agora
+          </label>
+
+          {agendar && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 14 }}>
+              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                    Horário (Brasília)
+                  </div>
+                  <input
+                    type="time"
+                    value={horario}
+                    onChange={(e) => setHorario(e.target.value)}
+                    style={{ width: 140 }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Início</div>
+                  <input
+                    type="date"
+                    value={inicioEm}
+                    onChange={(e) => setInicioEm(e.target.value)}
+                    style={{ width: 180 }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                    Fim (opcional)
+                  </div>
+                  <input
+                    type="date"
+                    value={fimEm}
+                    min={inicioEm}
+                    onChange={(e) => setFimEm(e.target.value)}
+                    style={{ width: 180 }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Repetir nos dias</div>
+                <div className="radio-linha">
+                  {DIAS_SEMANA.map((d, i) => (
+                    <label
+                      key={i}
+                      className={`radio-opcao ${diasSemana.includes(i) ? 'sel' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={diasSemana.includes(i)}
+                        onChange={() => alternarDia(i)}
+                        style={{ width: 'auto' }}
+                      />
+                      {d}
+                    </label>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="secundario pequeno"
+                    onClick={() => setDiasSemana([1, 2, 3, 4, 5])}
+                  >
+                    Dias úteis
+                  </button>
+                  <button
+                    type="button"
+                    className="secundario pequeno"
+                    onClick={() => setDiasSemana([0, 1, 2, 3, 4, 5, 6])}
+                  >
+                    Todos os dias
+                  </button>
+                  <button
+                    type="button"
+                    className="secundario pequeno"
+                    onClick={() => setDiasSemana([])}
+                  >
+                    Limpar
+                  </button>
+                </div>
+              </div>
+
+              <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>
+                O público é resolvido na hora do disparo. Cada dia marcado dispara uma vez, no horário
+                acima (fuso de Brasília).
+              </span>
+            </div>
+          )}
+        </div>
+
         {resultado && <div className="resultado-ok">{resultado}</div>}
         {erro && <p className="erro">{erro}</p>}
 
-        <button
-          onClick={abrirConfirmacao}
-          disabled={enviando || carregandoPrevia || !titulo || !corpo || !publicoValido}
-        >
-          {carregandoPrevia ? 'Calculando público…' : enviando ? 'Enviando…' : 'Enviar push'}
-        </button>
+        {agendar ? (
+          <button onClick={agendarPush} disabled={agendando || !agendamentoValido}>
+            {agendando ? 'Agendando…' : 'Agendar push'}
+          </button>
+        ) : (
+          <button
+            onClick={abrirConfirmacao}
+            disabled={enviando || carregandoPrevia || !titulo || !corpo || !publicoValido}
+          >
+            {carregandoPrevia ? 'Calculando público…' : enviando ? 'Enviando…' : 'Enviar push'}
+          </button>
+        )}
       </div>
       )}
 
@@ -737,6 +931,93 @@ function Push() {
           </button>
         </div>
       </div>
+      </>
+      )}
+
+      {aba === 'agendados' && (
+      <>
+      <h2 style={{ marginTop: 0 }}>Push agendados</h2>
+      <p className="subtitulo">
+        Disparam automaticamente no horário de Brasília, nos dias marcados. Crie um novo na aba{' '}
+        <strong>Enviar</strong> marcando “Agendar em vez de enviar agora”.
+      </p>
+
+      {agendados.length === 0 ? (
+        <div className="cartao">
+          <div className="vazio">Nenhum agendamento. Crie um na aba Enviar.</div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {agendados.map((a) => (
+            <div key={a.id} className="cartao" style={{ opacity: a.ativo ? 1 : 0.6 }}>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 15 }}>{a.titulo}</strong>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: a.ativo ? 'var(--acento-fraco)' : 'var(--superficie-2)',
+                        color: a.ativo ? 'var(--acento, var(--texto))' : 'var(--texto-suave)',
+                      }}
+                    >
+                      {a.ativo ? 'ATIVO' : 'PAUSADO'}
+                    </span>
+                  </div>
+                  <div style={{ color: 'var(--texto-suave)', fontSize: 13, marginTop: 4 }}>{a.corpo}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                  <button className="secundario pequeno" onClick={() => alternarAtivoAgendado(a)}>
+                    {a.ativo ? 'Pausar' : 'Ativar'}
+                  </button>
+                  <button className="secundario pequeno" onClick={() => excluirAgendado(a)}>
+                    Excluir
+                  </button>
+                </div>
+              </div>
+
+              <dl
+                style={{
+                  margin: '12px 0 0',
+                  display: 'grid',
+                  gridTemplateColumns: 'auto 1fr',
+                  gap: '6px 12px',
+                  fontSize: 13,
+                }}
+              >
+                <dt style={{ color: 'var(--texto-suave)' }}>Horário</dt>
+                <dd style={{ margin: 0 }}>{a.horario} (Brasília)</dd>
+                <dt style={{ color: 'var(--texto-suave)' }}>Dias</dt>
+                <dd style={{ margin: 0 }}>
+                  {a.diasSemana.length === 7
+                    ? 'Todos os dias'
+                    : a.diasSemana.map((d) => DIAS_SEMANA[d]).join(', ') || '—'}
+                </dd>
+                <dt style={{ color: 'var(--texto-suave)' }}>Período</dt>
+                <dd style={{ margin: 0 }}>
+                  {a.inicioEm.split('-').reverse().join('/')}
+                  {a.fimEm ? ` até ${a.fimEm.split('-').reverse().join('/')}` : ' · sem fim'}
+                </dd>
+                <dt style={{ color: 'var(--texto-suave)' }}>Público</dt>
+                <dd style={{ margin: 0 }}>{a.resumoPublico ?? '—'}</dd>
+                <dt style={{ color: 'var(--texto-suave)' }}>Último disparo</dt>
+                <dd style={{ margin: 0 }}>
+                  {a.ultimoDisparoEm
+                    ? `${dataHora(a.ultimoDisparoEm)}${
+                        a.ultimaExecucaoResumo ? ` · ${a.ultimaExecucaoResumo}` : ''
+                      }`
+                    : 'Ainda não disparou'}
+                </dd>
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
       </>
       )}
 

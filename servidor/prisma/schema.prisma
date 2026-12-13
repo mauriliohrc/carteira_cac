@@ -1226,6 +1226,43 @@ model EnvioPush {
   @@map("envios_push")
 }
 
+/// Push AGENDADO: dispara automaticamente no horário de Brasília, repetindo nos
+/// dias da semana escolhidos (opcionalmente dentro de um intervalo de datas).
+/// O público e o deep-link são os mesmos filtros do envio manual, resolvidos na
+/// HORA do disparo (audiência dinâmica). O agendador (cron) garante no máximo um
+/// disparo por dia por agendamento.
+model PushAgendado {
+  id        String  @id @default(cuid())
+  titulo    String
+  corpo     String  @db.Text
+  /// Deep-link opcional (JSON do objeto `dados`, ex.: {"tela":"/premium"}).
+  dados     String? @db.Text
+  /// Filtros de público (JSON do `PublicoPush`), resolvidos no disparo.
+  publico   String  @db.Text
+  /// Resumo legível do público, para exibir no backoffice sem reparsear.
+  resumoPublico String?
+  /// Horário local de Brasília no formato "HH:MM".
+  horario   String
+  /// Dias da semana (CSV de 0=Dom .. 6=Sáb), ex.: "1,2,4".
+  diasSemana String
+  /// Primeiro dia elegível (data-only). Antes disso, não dispara.
+  inicioEm  DateTime @db.Date
+  /// Último dia elegível (data-only). Null = sem fim (repete indefinidamente).
+  fimEm     DateTime? @db.Date
+  /// Pausar/retomar sem apagar o agendamento.
+  ativo     Boolean  @default(true)
+  /// Quando disparou pela última vez (dedup de "uma vez por dia").
+  ultimoDisparoEm DateTime?
+  /// Resumo da última execução (ex.: "12 usuários · 30 aparelhos · 29 aceitos").
+  ultimaExecucaoResumo String?
+  autorId   String?
+  criadoEm  DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([ativo])
+  @@map("pushes_agendados")
+}
+
 /// Campanha de mensagens de WhatsApp (relacionamento) disparada pelo backoffice.
 /// O disparo é gradual (um EnvioWhats por vez, intervalo aleatório). Toda a
 /// durabilidade vem do banco: após restart, campanhas EM_ANDAMENTO são retomadas.

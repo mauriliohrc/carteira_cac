@@ -229,6 +229,30 @@ export const enviarPushHabitualidadeSchema = z
     path: ['corpoOk'],
   });
 
+/**
+ * Push AGENDADO: mesmos texto/deep-link/público do envio manual, mais o quando.
+ * Dispara no horário de Brasília (HH:MM) nos dias da semana escolhidos
+ * (0=Dom .. 6=Sáb), a partir de `inicioEm` e, se houver, até `fimEm` (datas
+ * YYYY-MM-DD no calendário de Brasília). O agendador garante 1 disparo/dia.
+ */
+export const criarPushAgendadoSchema = z.object({
+  titulo: z.string().trim().min(1, 'Informe o título').max(120),
+  corpo: z.string().trim().min(1, 'Informe a mensagem').max(1000),
+  dados: z.record(z.string(), z.string()).optional(),
+  publico: publicoPushSchema,
+  horario: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido (use HH:MM)'),
+  diasSemana: z.array(z.number().int().min(0).max(6)).min(1, 'Escolha ao menos um dia da semana'),
+  inicioEm: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de início inválida'),
+  fimEm: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de fim inválida')
+    .nullable()
+    .optional(),
+  ativo: z.boolean().optional().default(true),
+});
+
+export const atualizarPushAgendadoSchema = criarPushAgendadoSchema.partial();
+
 /** Push disparado por uma entidade: o alvo é sempre a própria entidade. */
 export const enviarPushEntidadeSchema = z.object({
   titulo: z.string().trim().min(1, 'Informe o título').max(120),

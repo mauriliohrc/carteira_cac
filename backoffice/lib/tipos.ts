@@ -451,6 +451,28 @@ export interface EnvioPush {
   criadoEm: string;
 }
 
+/** Push agendado: dispara sozinho no horário de Brasília, nos dias marcados. */
+export interface PushAgendado {
+  id: string;
+  titulo: string;
+  corpo: string;
+  dados: Record<string, string> | null;
+  publico: PublicoPush;
+  resumoPublico: string | null;
+  /** "HH:MM" no horário de Brasília. */
+  horario: string;
+  /** Dias da semana (0=Dom .. 6=Sáb). */
+  diasSemana: number[];
+  /** "YYYY-MM-DD". */
+  inicioEm: string;
+  /** "YYYY-MM-DD" ou null (sem fim). */
+  fimEm: string | null;
+  ativo: boolean;
+  ultimoDisparoEm: string | null;
+  ultimaExecucaoResumo: string | null;
+  criadoEm: string;
+}
+
 // ------------------------------------------------------------- WhatsApp
 export type EstadoWhatsapp = 'DESCONECTADO' | 'CONECTANDO' | 'QR' | 'CONECTADO';
 

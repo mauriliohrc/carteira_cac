@@ -8,251 +8,27 @@ import {
   enviarPushSchema,
   enviarPushHabitualidadeSchema,
   publicoPushSchema,
+  criarPushAgendadoSchema,
+  atualizarPushAgendadoSchema,
 } from '../dominio/validacao.js';
-import { enviarPush, enviarPushLote, type ItemPush } from '../push/expo.js';
+import { enviarPushLote, type ItemPush } from '../push/expo.js';
+import {
+  type Publico,
+  compararVersao,
+  resumoPublico,
+  tokensDoPublico,
+  whereUsuariosPublico,
+  dispararPushParaPublico,
+} from '../dominio/pushPublico.js';
 import { progressoHabitualidade } from '../dominio/habitualidadeProgresso.js';
-import { conflito, naoEncontrado } from '../http/erros.js';
+import { conflito, invalido, naoEncontrado } from '../http/erros.js';
 import { exigirAdmin } from '../http/guardas.js';
 import { buscarArmas } from '../integracoes/shootinghouse.js';
 import { lerTexto, CHAVE_APP_VERSAO_IOS, CHAVE_APP_VERSAO_ANDROID } from '../config/configStore.js';
 
-/** Público como filtros combináveis (AND). Ver `publicoPushSchema`. */
-type Publico = {
-  base: 'CONTAS' | 'TODOS' | 'ANONIMOS' | 'USUARIO';
-  usuarioId?: string;
-  plataformas?: ('IOS' | 'ANDROID')[];
-  entidadeId?: string;
-  excluirEntidadeIds?: string[];
-  semArma?: boolean;
-  semEmail?: boolean;
-  inativosDias?: number;
-  versaoMenorQue?: string;
-  versaoIgual?: string;
-  // Categorias combináveis (AND entre si e com o resto).
-  premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM';
-  filiado?: 'SIM' | 'NAO';
-  acervos?: ('ATIRADOR' | 'CACA' | 'COLECAO' | 'DEFESA_PESSOAL')[];
-};
-
-const ROTULO_ACERVO: Record<string, string> = {
-  ATIRADOR: 'Atiradores',
-  CACA: 'Caçadores',
-  COLECAO: 'Colecionadores',
-  DEFESA_PESSOAL: 'Defesa pessoal',
-};
-
-/** usuarioIds com ao menos uma arma sincronizada em QUALQUER dos acervos (OR). */
-async function usuariosComAcervos(acervos: string[]): Promise<string[]> {
-  if (!acervos.length) return [];
-  const linhas = await prisma.$queryRaw<{ usuarioId: string }[]>(Prisma.sql`
-    SELECT DISTINCT usuarioId FROM registros_sync
-    WHERE tipo = 'armas' AND removido = 0 AND usuarioId IS NOT NULL
-      AND JSON_UNQUOTE(JSON_EXTRACT(dados, '$.acervo')) IN (${Prisma.join(acervos)})`);
-  return linhas.map((l) => l.usuarioId);
-}
-
-/** Tem alguma categoria de conta marcada (premium/filiação/acervo)? */
-function temCategoria(p: Publico): boolean {
-  return !!(p.premium || p.filiado || p.acervos?.length);
-}
-
-/**
- * Fragmentos de `where` (UsuarioApp) para as categorias combináveis. Cada filtro
- * é um AND; acervo é OR entre os tipos, resolvido em usuarioIds (lista vazia →
- * id impossível, para não casar todos sem querer).
- */
-async function categoriaWheres(p: Publico): Promise<Prisma.UsuarioAppWhereInput[]> {
-  const and: Prisma.UsuarioAppWhereInput[] = [];
-  if (p.premium === 'PREMIUM') and.push({ premium: true });
-  else if (p.premium === 'NAO_PREMIUM') and.push({ premium: false });
-  // Cortesia/cupom: premium que não é compra de loja (vocabulário "CORTESIA").
-  else if (p.premium === 'PREMIUM_GRATUITO') and.push({ premium: true, premiumTipo: 'CUPOM' });
-  // NUNCA foi premium: não basta `premium=false` (isso inclui quem cancelou/
-  // expirou). Exige também NENHUMA assinatura de loja no histórico (a linha de
-  // AssinaturaApp nunca é apagada ao expirar), nenhum bônus de premium e sem
-  // resíduo de premiumTipo (CUPOM/CHURN). É o público "ainda não provou o
-  // Premium" — alvo da oferta de 1º mês grátis.
-  else if (p.premium === 'NUNCA_PREMIUM')
-    and.push({
-      premium: false,
-      premiumTipo: null,
-      assinaturas: { none: {} },
-      bonusPremium: { none: {} },
-    });
-  if (p.filiado === 'SIM')
-    and.push({ filiacoes: { some: { status: 'ativa', vigenteAte: { gt: new Date() } } } });
-  else if (p.filiado === 'NAO')
-    and.push({ filiacoes: { none: { status: 'ativa', vigenteAte: { gt: new Date() } } } });
-  if (p.acervos?.length) {
-    const ids = await usuariosComAcervos(p.acervos);
-    and.push({ id: { in: ids.length ? ids : ['__sem_ninguem__'] } });
-  }
-  return and;
-}
-
-/** Rótulos legíveis das categorias, para o histórico. */
-function rotulosCategoria(p: Publico): string[] {
-  const r: string[] = [];
-  if (p.premium === 'PREMIUM') r.push('Premium');
-  else if (p.premium === 'NAO_PREMIUM') r.push('Não premium');
-  else if (p.premium === 'PREMIUM_GRATUITO') r.push('Premium gratuito');
-  else if (p.premium === 'NUNCA_PREMIUM') r.push('Nunca premium');
-  if (p.filiado === 'SIM') r.push('Filiados');
-  else if (p.filiado === 'NAO') r.push('Não filiados');
-  if (p.acervos?.length) r.push(p.acervos.map((a) => ROTULO_ACERVO[a] ?? a).join('/'));
-  return r;
-}
-
 function estaOnline(ultimoAcessoEm: Date | null): boolean {
   if (!ultimoAcessoEm) return false;
   return Date.now() - ultimoAcessoEm.getTime() < JANELA_ONLINE_MIN * 60_000;
-}
-
-/**
- * Compara versões de marketing ("1.8.1" vs "1.8.0") por segmentos numéricos.
- * Retorna <0 se a<b, 0 se iguais, >0 se a>b. Segmentos ausentes contam como 0.
- */
-function compararVersao(a: string, b: string): number {
-  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return 0;
-}
-
-/** Resumo legível do público, guardado no histórico (coluna alvoTipo). */
-function resumoPublico(p: Publico): string {
-  const partes: string[] = [
-    p.base === 'TODOS'
-      ? 'Todos'
-      : p.base === 'ANONIMOS'
-        ? 'Sem cadastro'
-        : p.base === 'USUARIO'
-          ? 'Um usuário'
-          : 'Contas',
-  ];
-  if (p.plataformas?.length === 1) partes.push(p.plataformas[0] === 'IOS' ? 'iOS' : 'Android');
-  if (p.entidadeId) partes.push('Entidade');
-  if (p.excluirEntidadeIds?.length)
-    partes.push(`Exceto ${p.excluirEntidadeIds.length} entidade(s)`);
-  if (p.semArma) partes.push('Sem arma');
-  if (p.semEmail) partes.push('E-mail não validado');
-  if (p.inativosDias) partes.push(`Inativos ${p.inativosDias}d`);
-  if (p.versaoMenorQue) partes.push(`Desatualizados (< ${p.versaoMenorQue})`);
-  if (p.versaoIgual) partes.push(`Versão ${p.versaoIgual}`);
-  partes.push(...rotulosCategoria(p));
-  return partes.join(' · ');
-}
-
-/**
- * Resolve os tokens de aparelho conforme os filtros combinados (AND).
- * `base` decide o ponto de partida; os demais campos restringem. ANONIMOS só
- * aceita o filtro de plataforma; os de conta não se aplicam a quem não tem conta.
- */
-async function tokensDoPublico(p: Publico): Promise<{ tokens: string[]; totalUsuarios: number }> {
-  const porPlataforma: Prisma.DispositivoPushWhereInput = p.plataformas?.length
-    ? { plataforma: { in: p.plataformas } }
-    : {};
-  const temFiltroConta = !!(
-    p.entidadeId ||
-    p.semArma ||
-    p.semEmail ||
-    p.inativosDias ||
-    temCategoria(p)
-  );
-  const sel = { token: true, appVersao: true } as const;
-
-  let disp: { token: string; appVersao: string | null }[] = [];
-  let totalUsuarios = 0;
-
-  if (p.base === 'ANONIMOS') {
-    // Sem cadastro: aparelhos anônimos (sem usuário).
-    disp = await prisma.dispositivoPush.findMany({
-      where: { ativo: true, usuarioId: null, ...porPlataforma },
-      select: sel,
-    });
-  } else if (p.base === 'TODOS' && !temFiltroConta) {
-    // Todos SEM filtro de conta: contas + anônimos (só plataforma restringe).
-    disp = await prisma.dispositivoPush.findMany({
-      where: { ativo: true, ...porPlataforma },
-      select: sel,
-    });
-    totalUsuarios = await prisma.usuarioApp.count({ where: { ativo: true } });
-  } else {
-    // Contas / usuário / "todos" COM filtro de conta: resolve os usuários que
-    // casam (AND) e pega os aparelhos deles.
-    const where: Prisma.UsuarioAppWhereInput = { ativo: true };
-    if (p.base === 'USUARIO' && p.usuarioId) where.id = p.usuarioId;
-    if (p.entidadeId) where.vinculos = { some: { entidadeId: p.entidadeId } };
-    if (p.semArma) where.registrosSync = { none: { tipo: 'armas', removido: false } };
-    if (p.semEmail) where.emailVerificado = false;
-    if (p.inativosDias) {
-      const corte = new Date(Date.now() - p.inativosDias * 86_400_000);
-      where.OR = [{ ultimoAcessoEm: null }, { ultimoAcessoEm: { lt: corte } }];
-    }
-    const cats = await categoriaWheres(p);
-    const whereFinal = cats.length ? { AND: [where, ...cats] } : where;
-    const usuarios = await prisma.usuarioApp.findMany({ where: whereFinal, select: { id: true } });
-    const ids = usuarios.map((u) => u.id);
-    totalUsuarios = ids.length;
-    disp = ids.length
-      ? await prisma.dispositivoPush.findMany({
-          where: { usuarioId: { in: ids }, ativo: true, ...porPlataforma },
-          select: sel,
-        })
-      : [];
-  }
-
-  // Exclusão por entidade (vale para qualquer base; anônimos nunca têm vínculo).
-  if (p.excluirEntidadeIds?.length) {
-    const excluidos = await prisma.dispositivoPush.findMany({
-      where: {
-        ativo: true,
-        usuario: { vinculos: { some: { entidadeId: { in: p.excluirEntidadeIds } } } },
-      },
-      select: { token: true },
-    });
-    const bloqueados = new Set(excluidos.map((d) => d.token));
-    disp = disp.filter((d) => !bloqueados.has(d.token));
-  }
-
-  // Desatualizados: só aparelhos com versão MENOR que a pedida (null = app
-  // antigo sem versão, o mais desatualizado de todos, também entra).
-  const corte = p.versaoMenorQue;
-  // Versão exata: só aparelhos que já estão NA versão escolhida (atualizados).
-  const exata = p.versaoIgual;
-  const tokens = disp
-    .filter((d) => {
-      if (corte && !(d.appVersao == null || compararVersao(d.appVersao, corte) < 0)) return false;
-      if (exata && !(d.appVersao != null && compararVersao(d.appVersao, exata) === 0)) return false;
-      return true;
-    })
-    .map((d) => d.token);
-
-  return { tokens, totalUsuarios };
-}
-
-/**
- * `where` de CONTAS a partir do público, para disparos que precisam dos dados
- * de cada usuário (não só dos tokens). Só vale para quem tem conta — ANONIMOS
- * não se aplica. Mesmos filtros combináveis (AND) de `tokensDoPublico`.
- */
-async function whereUsuariosPublico(p: Publico): Promise<Prisma.UsuarioAppWhereInput> {
-  const where: Prisma.UsuarioAppWhereInput = { ativo: true };
-  if (p.base === 'USUARIO' && p.usuarioId) where.id = p.usuarioId;
-  if (p.entidadeId) where.vinculos = { some: { entidadeId: p.entidadeId } };
-  if (p.excluirEntidadeIds?.length)
-    where.NOT = { vinculos: { some: { entidadeId: { in: p.excluirEntidadeIds } } } };
-  if (p.semArma) where.registrosSync = { none: { tipo: 'armas', removido: false } };
-  if (p.semEmail) where.emailVerificado = false;
-  if (p.inativosDias) {
-    const corte = new Date(Date.now() - p.inativosDias * 86_400_000);
-    where.OR = [{ ultimoAcessoEm: null }, { ultimoAcessoEm: { lt: corte } }];
-  }
-  const cats = await categoriaWheres(p);
-  return cats.length ? { AND: [where, ...cats] } : where;
 }
 
 /** Substitui as variáveis do modelo pelos valores do usuário. */
@@ -735,39 +511,13 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       if (!u) throw naoEncontrado('Usuário não encontrado');
     }
 
-    const { tokens, totalUsuarios } = await tokensDoPublico(publico);
-    const resultado = await enviarPush(tokens, { titulo, corpo, dados });
-
-    // Desativa tokens que a Expo diz não existirem mais.
-    const mortos = resultado.erros
-      .filter((e) => /DeviceNotRegistered/i.test(e.motivo))
-      .map((e) => e.token);
-    if (mortos.length) {
-      await prisma.dispositivoPush.updateMany({
-        where: { token: { in: mortos } },
-        data: { ativo: false },
-      });
-    }
-
-    await prisma.envioPush.create({
-      data: {
-        titulo,
-        corpo,
-        alvoTipo: resumoPublico(publico),
-        alvoRef: publico.entidadeId ?? publico.usuarioId ?? null,
-        totalUsuarios,
-        totalTokens: tokens.length,
-        totalAceitos: resultado.aceitos,
-        autorId: req.usuario!.id,
-      },
+    return dispararPushParaPublico({
+      titulo,
+      corpo,
+      dados,
+      publico,
+      autorId: req.usuario!.id,
     });
-
-    return {
-      totalUsuarios,
-      totalTokens: tokens.length,
-      aceitos: resultado.aceitos,
-      falhas: resultado.erros.length,
-    };
   });
 
   // ---------------------------------- lembrete de habitualidade (por usuário)
@@ -920,5 +670,147 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       take: limite,
     });
     return { envios };
+  });
+
+  // =========================================================================
+  // PUSH AGENDADO — dispara sozinho no horário de Brasília, nos dias da semana
+  // escolhidos. O agendador (pushAgendadoCron) é quem efetivamente envia.
+  // =========================================================================
+
+  /** Data-only (YYYY-MM-DD) → Date em meia-noite UTC (comparada por calendário). */
+  function dataDeString(s: string): Date {
+    return new Date(`${s}T00:00:00.000Z`);
+  }
+  const ymd = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
+
+  /** Forma de exibição no backoffice (JSON de público/dados já parseado). */
+  function apresentarAgendado(a: {
+    id: string;
+    titulo: string;
+    corpo: string;
+    dados: string | null;
+    publico: string;
+    resumoPublico: string | null;
+    horario: string;
+    diasSemana: string;
+    inicioEm: Date;
+    fimEm: Date | null;
+    ativo: boolean;
+    ultimoDisparoEm: Date | null;
+    ultimaExecucaoResumo: string | null;
+    criadoEm: Date;
+  }) {
+    const parse = (s: string | null) => {
+      if (!s) return null;
+      try {
+        return JSON.parse(s);
+      } catch {
+        return null;
+      }
+    };
+    return {
+      id: a.id,
+      titulo: a.titulo,
+      corpo: a.corpo,
+      dados: parse(a.dados) as Record<string, string> | null,
+      publico: (parse(a.publico) ?? { base: 'CONTAS' }) as Publico,
+      resumoPublico: a.resumoPublico,
+      horario: a.horario,
+      diasSemana: a.diasSemana
+        .split(',')
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n)),
+      inicioEm: ymd(a.inicioEm),
+      fimEm: ymd(a.fimEm),
+      ativo: a.ativo,
+      ultimoDisparoEm: a.ultimoDisparoEm,
+      ultimaExecucaoResumo: a.ultimaExecucaoResumo,
+      criadoEm: a.criadoEm,
+    };
+  }
+
+  /** Valida referências (entidade/usuário) do público, como no envio manual. */
+  async function validarPublico(publico: Publico) {
+    if (publico.entidadeId) {
+      const ent = await prisma.entidadeTiro.findUnique({ where: { id: publico.entidadeId } });
+      if (!ent) throw naoEncontrado('Entidade não encontrada');
+    }
+    if (publico.base === 'USUARIO') {
+      const u = await prisma.usuarioApp.findUnique({ where: { id: publico.usuarioId! } });
+      if (!u) throw naoEncontrado('Usuário não encontrado');
+    }
+  }
+
+  // Lista todos os agendamentos (mais recentes primeiro).
+  app.get('/api/admin/push-agendado', async () => {
+    const itens = await prisma.pushAgendado.findMany({ orderBy: { criadoEm: 'desc' } });
+    return { agendamentos: itens.map(apresentarAgendado) };
+  });
+
+  // Cria um agendamento.
+  app.post('/api/admin/push-agendado', async (req, reply) => {
+    const d = criarPushAgendadoSchema.parse(req.body);
+    await validarPublico(d.publico as Publico);
+    if (d.fimEm && d.fimEm < d.inicioEm) throw invalido('A data de fim é anterior ao início.');
+    const diasSemana = [...new Set(d.diasSemana)].sort((a, b) => a - b).join(',');
+    const criado = await prisma.pushAgendado.create({
+      data: {
+        titulo: d.titulo,
+        corpo: d.corpo,
+        dados: d.dados ? JSON.stringify(d.dados) : null,
+        publico: JSON.stringify(d.publico),
+        resumoPublico: resumoPublico(d.publico as Publico),
+        horario: d.horario,
+        diasSemana,
+        inicioEm: dataDeString(d.inicioEm),
+        fimEm: d.fimEm ? dataDeString(d.fimEm) : null,
+        ativo: d.ativo ?? true,
+        autorId: req.usuario!.id,
+      },
+    });
+    reply.code(201);
+    return { agendamento: apresentarAgendado(criado) };
+  });
+
+  // Atualiza (edição parcial: texto, público, horário, dias, datas, ativo).
+  app.patch('/api/admin/push-agendado/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const atual = await prisma.pushAgendado.findUnique({ where: { id } });
+    if (!atual) throw naoEncontrado('Agendamento não encontrado');
+    const d = atualizarPushAgendadoSchema.parse(req.body);
+
+    const data: Record<string, unknown> = {};
+    if (d.titulo !== undefined) data.titulo = d.titulo;
+    if (d.corpo !== undefined) data.corpo = d.corpo;
+    if (d.dados !== undefined) data.dados = d.dados ? JSON.stringify(d.dados) : null;
+    if (d.publico !== undefined) {
+      await validarPublico(d.publico as Publico);
+      data.publico = JSON.stringify(d.publico);
+      data.resumoPublico = resumoPublico(d.publico as Publico);
+    }
+    if (d.horario !== undefined) data.horario = d.horario;
+    if (d.diasSemana !== undefined)
+      data.diasSemana = [...new Set(d.diasSemana)].sort((a, b) => a - b).join(',');
+    if (d.inicioEm !== undefined) data.inicioEm = dataDeString(d.inicioEm);
+    if (d.fimEm !== undefined) data.fimEm = d.fimEm ? dataDeString(d.fimEm) : null;
+    if (d.ativo !== undefined) data.ativo = d.ativo;
+
+    // Coerência início/fim considerando os valores resultantes.
+    const inicioFinal = (data.inicioEm as Date) ?? atual.inicioEm;
+    const fimFinal = 'fimEm' in data ? (data.fimEm as Date | null) : atual.fimEm;
+    if (fimFinal && fimFinal < inicioFinal) throw invalido('A data de fim é anterior ao início.');
+
+    const atualizado = await prisma.pushAgendado.update({ where: { id }, data });
+    return { agendamento: apresentarAgendado(atualizado) };
+  });
+
+  // Exclui um agendamento.
+  app.delete('/api/admin/push-agendado/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const atual = await prisma.pushAgendado.findUnique({ where: { id } });
+    if (!atual) throw naoEncontrado('Agendamento não encontrado');
+    await prisma.pushAgendado.delete({ where: { id } });
+    reply.code(204);
+    return null;
   });
 }
