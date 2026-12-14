@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { conferirSenha } from '../auth/senha.js';
+import { conferirSenha, gerarHash } from '../auth/senha.js';
 import { assinarTokenAdmin, assinarTokenEntidade } from '../auth/token.js';
 import { prisma } from '../db/cliente.js';
-import { loginSchema } from '../dominio/validacao.js';
+import { loginSchema, trocarMinhaSenhaSchema } from '../dominio/validacao.js';
 import type { PapelAdmin, PapelEntidade } from '../dominio/tipos.js';
 import { apresentarAdmin, apresentarUsuarioEntidade } from '../http/apresentadores.js';
 import { naoAutorizado } from '../http/erros.js';
@@ -28,6 +28,21 @@ export async function rotasAutenticacao(app: FastifyInstance) {
     const admin = await prisma.usuarioAdmin.findUnique({ where: { id: req.usuario!.id } });
     if (!admin) throw naoAutorizado();
     return { usuario: apresentarAdmin(admin) };
+  });
+
+  // O próprio admin troca a senha (confere a atual). Vale para qualquer papel.
+  app.patch('/api/admin/auth/senha', { preHandler: exigirAdmin() }, async (req) => {
+    const { senhaAtual, novaSenha } = trocarMinhaSenhaSchema.parse(req.body);
+    const admin = await prisma.usuarioAdmin.findUnique({ where: { id: req.usuario!.id } });
+    if (!admin) throw naoAutorizado();
+    if (!(await conferirSenha(senhaAtual, admin.senhaHash))) {
+      throw naoAutorizado('Senha atual incorreta');
+    }
+    await prisma.usuarioAdmin.update({
+      where: { id: admin.id },
+      data: { senhaHash: await gerarHash(novaSenha) },
+    });
+    return { ok: true };
   });
 
   // -------------------------------------------------- Usuário de entidade

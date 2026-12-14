@@ -511,7 +511,7 @@ export async function rotasPushAdmin(app: FastifyInstance) {
 
   // ---------------------------------------------------------- enviar push
   app.post('/api/admin/push', async (req) => {
-    const { titulo, corpo, dados, publico } = enviarPushSchema.parse(req.body);
+    const { titulo, corpo, dados, publico, idempotencia } = enviarPushSchema.parse(req.body);
 
     // Valida referências cedo, para erro claro.
     if (publico.entidadeId) {
@@ -529,6 +529,7 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       dados,
       publico,
       autorId: req.usuario!.id,
+      idempotencia,
     });
   });
 

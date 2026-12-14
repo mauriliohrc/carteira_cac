@@ -236,12 +236,18 @@ export interface ResultadoDisparo {
   totalTokens: number;
   aceitos: number;
   falhas: number;
+  /** true quando a `idempotencia` já havia sido usada — NADA foi reenviado. */
+  duplicado?: boolean;
 }
 
 /**
  * Dispara um push para o público: resolve os tokens, envia pela Expo, desativa
  * os tokens mortos e registra a linha no histórico (`EnvioPush`). É o caminho
  * único usado pelo envio manual e pelo agendador.
+ *
+ * Idempotência: quando vem `idempotencia`, a linha do histórico é criada ANTES
+ * do envio (claim). Uma segunda chamada com a MESMA chave — duplo-clique, retry
+ * de rede, dois ticks do cron — colide no índice único e retorna sem reenviar.
  */
 export async function dispararPushParaPublico(args: {
   titulo: string;
@@ -251,8 +257,31 @@ export async function dispararPushParaPublico(args: {
   autorId?: string | null;
   /** Prefixo no resumo do histórico (ex.: "Agendado"). */
   prefixoHistorico?: string;
+  /** Chave de idempotência (cliente ou determinística do cron). */
+  idempotencia?: string;
 }): Promise<ResultadoDisparo> {
-  const { titulo, corpo, dados, publico, autorId, prefixoHistorico } = args;
+  const { titulo, corpo, dados, publico, autorId, prefixoHistorico, idempotencia } = args;
+  const resumo = resumoPublico(publico);
+  const alvoTipo = prefixoHistorico ? `${prefixoHistorico} · ${resumo}` : resumo;
+  const alvoRef = publico.entidadeId ?? publico.usuarioId ?? null;
+
+  // Claim idempotente: cria a linha antes de enviar; chave repetida → P2002 e
+  // abortamos sem reenviar. Sem chave, segue o fluxo antigo (cria no fim).
+  let registroId: string | null = null;
+  if (idempotencia) {
+    try {
+      const reg = await prisma.envioPush.create({
+        data: { titulo, corpo, alvoTipo, alvoRef, autorId: autorId ?? null, idempotencia },
+      });
+      registroId = reg.id;
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        return { totalUsuarios: 0, totalTokens: 0, aceitos: 0, falhas: 0, duplicado: true };
+      }
+      throw e;
+    }
+  }
+
   const { tokens, totalUsuarios } = await tokensDoPublico(publico);
   const resultado = await enviarPush(tokens, { titulo, corpo, dados });
 
@@ -267,19 +296,19 @@ export async function dispararPushParaPublico(args: {
     });
   }
 
-  const resumo = resumoPublico(publico);
-  await prisma.envioPush.create({
-    data: {
-      titulo,
-      corpo,
-      alvoTipo: prefixoHistorico ? `${prefixoHistorico} · ${resumo}` : resumo,
-      alvoRef: publico.entidadeId ?? publico.usuarioId ?? null,
-      totalUsuarios,
-      totalTokens: tokens.length,
-      totalAceitos: resultado.aceitos,
-      autorId: autorId ?? null,
-    },
-  });
+  const totais = {
+    totalUsuarios,
+    totalTokens: tokens.length,
+    totalAceitos: resultado.aceitos,
+  };
+  if (registroId) {
+    // Preenche os totais na linha já reivindicada.
+    await prisma.envioPush.update({ where: { id: registroId }, data: totais });
+  } else {
+    await prisma.envioPush.create({
+      data: { titulo, corpo, alvoTipo, alvoRef, autorId: autorId ?? null, ...totais },
+    });
+  }
 
   return {
     totalUsuarios,

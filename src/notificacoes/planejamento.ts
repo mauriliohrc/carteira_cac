@@ -23,7 +23,7 @@
  * após qualquer alteração de dados, a janela detalhada se renova sempre: na
  * prática o usuário está permanentemente dentro dos 3 dias detalhados.
  */
-import { diffDias, isoParaBR, somarDias, textoPrazo, type DataISO } from '@/lib/data';
+import { diffDias, ehISOValida, isoParaBR, somarDias, textoPrazo, type DataISO } from '@/lib/data';
 import { JANELA_ALERTA_DIAS } from '@/domain/vencimento';
 import type { DadosNotificacao } from './rotas';
 
@@ -107,6 +107,10 @@ export function agruparNoDia(data: DataISO, entradas: EntradaAlerta[]): Grupo[] 
   const grupos = new Map<string, Grupo>();
 
   for (const entrada of entradas) {
+    // Documento sem data de validade preenchida (ou inválida): não gera alerta.
+    // Sem este corte, `diffDias` devolve NaN, o teste `dias > 30` deixa passar
+    // (NaN não é > 30) e o item vira um "vencido" perpétuo com "há NaN dias".
+    if (!ehISOValida(entrada.validade)) continue;
     const dias = diffDias(data, entrada.validade);
     if (dias > JANELA_ALERTA_DIAS) continue;
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api, ErroApi } from '@/lib/api';
 import { dataHora } from '@/lib/formato';
@@ -9,6 +9,7 @@ import type {
   AppVersoes,
   Entidade,
   EnvioPush,
+  Noticia,
   PublicoPush,
   PushAgendado,
   UsuarioApp,
@@ -67,6 +68,8 @@ export default function PaginaPush() {
  */
 const DESTINOS_PUSH: { valor: string; rotulo: string; dados?: Record<string, string> }[] = [
   { valor: '', rotulo: 'Nenhum (abre o app)' },
+  // `dados` dinâmico: a notícia é escolhida abaixo e vira `{ noticiaId }`.
+  { valor: 'noticia', rotulo: 'Notícia específica (escolher abaixo)' },
   { valor: 'acervo', rotulo: 'Acervo', dados: { tela: '/(tabs)/acervo' } },
   { valor: 'habitualidade', rotulo: 'Habitualidades', dados: { tipo: 'habitualidade' } },
   { valor: 'caca', rotulo: 'Aba de Caça', dados: { tela: '/(tabs)/caca' } },
@@ -95,6 +98,8 @@ function Push() {
   const [titulo, setTitulo] = useState('');
   const [corpo, setCorpo] = useState('');
   const [destino, setDestino] = useState('');
+  // Notícia escolhida quando o destino é "Notícia específica" (deep-link noticiaId).
+  const [noticiaSel, setNoticiaSel] = useState<Noticia | null>(null);
 
   // Público = filtros combináveis (AND).
   const [base, setBase] = useState<Base>('CONTAS');
@@ -123,6 +128,11 @@ function Push() {
 
   // ---- Agendamento (aba Enviar liga o modo "agendar") ----
   const [agendar, setAgendar] = useState(false);
+  // "unica" = dispara uma só vez na data escolhida; "semanal" = repete nos dias
+  // marcados dentro do período. A maioria dos pushes é única.
+  const [repeticao, setRepeticao] = useState<'unica' | 'semanal'>('unica');
+  // Id do agendamento em edição (null = criando um novo).
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const [horario, setHorario] = useState('09:00');
   const [diasSemana, setDiasSemana] = useState<number[]>([]);
   const [inicioEm, setInicioEm] = useState(hojeBrasilia());
@@ -130,6 +140,11 @@ function Push() {
   const [agendados, setAgendados] = useState<PushAgendado[]>([]);
   const [agendando, setAgendando] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  // Chave de idempotência do envio atual: gerada ao abrir a confirmação e
+  // reusada em cada clique de "Confirmar" — o servidor dispara uma vez só.
+  const [idemKey, setIdemKey] = useState('');
+  // Trava síncrona contra duplo-clique (o `disabled` por estado é assíncrono).
+  const enviandoRef = useRef(false);
   const [erro, setErro] = useState('');
   const [resultado, setResultado] = useState<string | null>(null);
   // Pop-up de confirmação: prévia (dry-run) de quem será atingido antes de enviar.
@@ -156,6 +171,26 @@ function Push() {
 
   // Filtros de conta só valem para público com conta.
   const permiteFiltroConta = base === 'CONTAS' || base === 'TODOS';
+
+  // Destino "Notícia específica": o `dados` é { noticiaId } da notícia escolhida.
+  const destinoNoticia = destino === 'noticia';
+
+  /** Monta o objeto `dados` do push conforme o destino escolhido. */
+  function dadosDoEnvio(): Record<string, string> | undefined {
+    if (destinoNoticia) return noticiaSel ? { noticiaId: noticiaSel.id } : undefined;
+    return DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
+  }
+
+  /** Rótulo legível da ação ao tocar (usado na confirmação). */
+  function acaoRotulo(): string {
+    if (destinoNoticia) {
+      return noticiaSel ? `Abre a notícia: ${noticiaSel.titulo}` : 'Notícia (nenhuma escolhida)';
+    }
+    return DESTINOS_PUSH.find((d) => d.valor === destino)?.rotulo ?? 'Abre o app';
+  }
+
+  // Com destino de notícia, é obrigatório ter escolhido uma notícia.
+  const destinoValido = !destinoNoticia || !!noticiaSel;
 
   // Prefill vindo da lista de usuários ("Notificar").
   useEffect(() => {
@@ -191,33 +226,51 @@ function Push() {
     );
   }
 
-  /** Cria o agendamento (não envia agora). */
+  /** Dia da semana (0=Dom..6=Sáb) de uma data YYYY-MM-DD, pelo calendário (UTC). */
+  function diaDaSemanaISO(iso: string): number {
+    return new Date(`${iso}T00:00:00.000Z`).getUTCDay();
+  }
+
+  /** Limpa o modo de agendamento/edição e volta o form ao estado de criação. */
+  function limparAgendamento() {
+    setEditandoId(null);
+    setRepeticao('unica');
+    setDiasSemana([]);
+    setFimEm('');
+    setAgendar(false);
+    setTitulo('');
+    setCorpo('');
+    setDestino('');
+    setNoticiaSel(null);
+  }
+
+  /** Cria (POST) ou salva (PATCH, quando editando) o agendamento — não envia agora. */
   async function agendarPush() {
     setErro('');
     setResultado(null);
     setAgendando(true);
-    const dadosDoDestino = DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
+    const dados = dadosDoEnvio();
+    // Modo "uma vez": dispara só na data escolhida — modelado como início=fim na
+    // mesma data e o único dia da semana correspondente (o cron encerra depois).
+    const umaVez = repeticao === 'unica';
+    const corpoReq = {
+      titulo,
+      corpo,
+      // Em edição, `null` limpa um deep-link removido; na criação, omitimos.
+      ...(editandoId ? { dados: dados ?? null } : dados ? { dados } : {}),
+      publico: montarPublico(),
+      horario,
+      diasSemana: umaVez ? [diaDaSemanaISO(inicioEm)] : diasSemana,
+      inicioEm,
+      fimEm: umaVez ? inicioEm : fimEm || null,
+      ativo: true,
+    };
     try {
-      await api('/api/admin/push-agendado', {
-        metodo: 'POST',
-        corpo: {
-          titulo,
-          corpo,
-          ...(dadosDoDestino ? { dados: dadosDoDestino } : {}),
-          publico: montarPublico(),
-          horario,
-          diasSemana,
-          inicioEm,
-          fimEm: fimEm || null,
-          ativo: true,
-        },
-      });
-      setTitulo('');
-      setCorpo('');
-      setDestino('');
-      setAgendar(false);
-      setDiasSemana([]);
-      setFimEm('');
+      await api(
+        editandoId ? `/api/admin/push-agendado/${editandoId}` : '/api/admin/push-agendado',
+        { metodo: editandoId ? 'PATCH' : 'POST', corpo: corpoReq }
+      );
+      limparAgendamento();
       await carregarAgendados();
       setAba('agendados');
     } catch (e) {
@@ -225,6 +278,69 @@ function Push() {
     } finally {
       setAgendando(false);
     }
+  }
+
+  /** Reconstrói os filtros de público (inverso de `montarPublico`) ao editar. */
+  function aplicarPublico(pub: PublicoPush) {
+    setBase(pub.base ?? 'CONTAS');
+    setUsuarioId(pub.usuarioId ?? '');
+    setUsuarioNome('');
+    setPlataformas(pub.plataformas ?? []);
+    setEntidadeAtiva(!!pub.entidadeId);
+    setEntidadeId(pub.entidadeId ?? '');
+    setExcluirEntidades(!!pub.excluirEntidadeIds?.length);
+    setExcluirIds(pub.excluirEntidadeIds ?? []);
+    setSemArma(!!pub.semArma);
+    setSemEmail(!!pub.semEmail);
+    setInativosAtivo(!!pub.inativosDias);
+    setDias(pub.inativosDias ?? 30);
+    setPremium(pub.premium ?? '');
+    setFiliado(pub.filiado ?? '');
+    setAcervos(pub.acervos ?? []);
+    setSoDesatualizados(!!pub.versaoMenorQue);
+    setVersaoIgualAtivo(!!pub.versaoIgual);
+    setVersaoIgual(pub.versaoIgual ?? '');
+  }
+
+  /** Reconstrói o destino/deep-link (inverso de `dadosDoEnvio`) ao editar. */
+  function aplicarDados(dados: Record<string, string> | null) {
+    if (!dados) {
+      setDestino('');
+      setNoticiaSel(null);
+      return;
+    }
+    if (dados.noticiaId) {
+      setDestino('noticia');
+      // Placeholder: round-trip pelo id; o admin pode re-escolher a notícia.
+      setNoticiaSel({ id: dados.noticiaId, titulo: 'Notícia selecionada' } as Noticia);
+      return;
+    }
+    const igual = (a: Record<string, string>, b?: Record<string, string>) =>
+      !!b && JSON.stringify(a) === JSON.stringify(b);
+    const achado = DESTINOS_PUSH.find((d) => igual(dados, d.dados));
+    setDestino(achado?.valor ?? '');
+    setNoticiaSel(null);
+  }
+
+  /** Carrega um agendamento no formulário da aba Enviar para edição. */
+  function editarAgendado(a: PushAgendado) {
+    setEditandoId(a.id);
+    setTitulo(a.titulo);
+    setCorpo(a.corpo);
+    aplicarDados(a.dados);
+    aplicarPublico(a.publico);
+    setHorario(a.horario);
+    // Heurística de "uma vez": começa e termina no mesmo dia.
+    const umaVez = !!a.fimEm && a.fimEm === a.inicioEm;
+    setRepeticao(umaVez ? 'unica' : 'semanal');
+    setDiasSemana(a.diasSemana);
+    setInicioEm(a.inicioEm);
+    setFimEm(a.fimEm ?? '');
+    setAgendar(true);
+    setAba('enviar');
+    setErro('');
+    setResultado(null);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function alternarAtivoAgendado(a: PushAgendado) {
@@ -281,7 +397,13 @@ function Push() {
     (!versaoIgualAtivo || !!versaoIgual);
 
   const agendamentoValido =
-    !!titulo && !!corpo && publicoValido && !!horario && !!inicioEm && diasSemana.length > 0;
+    !!titulo &&
+    !!corpo &&
+    publicoValido &&
+    destinoValido &&
+    !!horario &&
+    !!inicioEm &&
+    (repeticao === 'unica' || diasSemana.length > 0);
 
   /** Passo 1: calcula a prévia (sem enviar) e abre o pop-up de confirmação. */
   async function abrirConfirmacao() {
@@ -294,6 +416,8 @@ function Push() {
         { metodo: 'POST', corpo: { publico: montarPublico() } }
       );
       setPrevia(r);
+      // Uma chave por confirmação: reusada se o botão for clicado 2x.
+      setIdemKey(typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
     } catch (e) {
       setErro(e instanceof ErroApi ? e.message : 'Falha ao calcular o público');
     } finally {
@@ -303,38 +427,51 @@ function Push() {
 
   /** Passo 2: envia de fato (chamado só ao confirmar no pop-up). */
   async function enviar() {
+    // Trava síncrona: dois cliques rápidos não disparam dois POSTs (o `disabled`
+    // só vale no próximo render). A idempotência no servidor é a 2ª rede.
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
     setErro('');
     setResultado(null);
     setPrevia(null);
     setEnviando(true);
-    const dadosDoDestino = DESTINOS_PUSH.find((d) => d.valor === destino)?.dados;
+    const dados = dadosDoEnvio();
     try {
-      const r = await api<{ totalUsuarios: number; totalTokens: number; aceitos: number; falhas: number }>(
-        '/api/admin/push',
-        {
-          metodo: 'POST',
-          corpo: {
-            titulo,
-            corpo,
-            // Só manda `dados` quando há destino escolhido (tela interna, tipo
-            // dedicado ou link externo — já montado em DESTINOS_PUSH).
-            ...(dadosDoDestino ? { dados: dadosDoDestino } : {}),
-            publico: montarPublico(),
-          },
-        }
-      );
+      const r = await api<{
+        totalUsuarios: number;
+        totalTokens: number;
+        aceitos: number;
+        falhas: number;
+        duplicado?: boolean;
+      }>('/api/admin/push', {
+        metodo: 'POST',
+        corpo: {
+          titulo,
+          corpo,
+          // Só manda `dados` quando há destino escolhido (tela interna, tipo
+          // dedicado, link externo ou a notícia escolhida — { noticiaId }).
+          ...(dados ? { dados } : {}),
+          publico: montarPublico(),
+          ...(idemKey ? { idempotencia: idemKey } : {}),
+        },
+      });
       setResultado(
-        `Enviado para ${r.totalUsuarios} usuário(s) · ${r.totalTokens} dispositivo(s) · ${r.aceitos} aceito(s)` +
-          (r.falhas ? ` · ${r.falhas} falha(s)` : '')
+        r.duplicado
+          ? 'Este envio já havia sido disparado — ignorado para não duplicar.'
+          : `Enviado para ${r.totalUsuarios} usuário(s) · ${r.totalTokens} dispositivo(s) · ${r.aceitos} aceito(s)` +
+              (r.falhas ? ` · ${r.falhas} falha(s)` : '')
       );
       setTitulo('');
       setCorpo('');
       setDestino('');
+      setNoticiaSel(null);
+      setIdemKey('');
       carregarHistorico();
     } catch (e) {
       setErro(e instanceof ErroApi ? e.message : 'Falha ao enviar');
     } finally {
       setEnviando(false);
+      enviandoRef.current = false;
     }
   }
 
@@ -438,6 +575,34 @@ function Push() {
           <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>
             Para onde o app vai quando o usuário toca na notificação.
           </span>
+
+          {destinoNoticia && (
+            <div style={{ marginTop: 12 }}>
+              <BuscaNoticia
+                selecionada={noticiaSel}
+                aoEscolher={(n) => {
+                  setNoticiaSel(n);
+                  // Conveniência: puxa título/mensagem da notícia se estiverem vazios.
+                  if (!titulo.trim()) setTitulo(n.titulo);
+                  if (!corpo.trim()) setCorpo(n.resumo ?? 'Toque para ler a notícia.');
+                }}
+                aoLimpar={() => setNoticiaSel(null)}
+              />
+              {noticiaSel?.entidadeNome && (
+                <p
+                  style={{
+                    marginTop: 8,
+                    fontSize: 12,
+                    color: 'var(--aviso, #b45309)',
+                  }}
+                >
+                  ⚠️ Esta notícia é exclusiva da entidade <strong>{noticiaSel.entidadeNome}</strong>.
+                  Quem não for vinculado a ela recebe o push, mas não consegue abrir a notícia.
+                  Considere mirar o público nessa entidade.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ---------- Público: base + TODOS os filtros combináveis (E) ---------- */}
@@ -718,8 +883,55 @@ function Push() {
             Agendar em vez de enviar agora
           </label>
 
+          {agendar && editandoId && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: 'var(--acento-fraco)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                fontSize: 13,
+              }}
+            >
+              <span>✏️ Editando um agendamento existente.</span>
+              <button type="button" className="secundario pequeno" onClick={limparAgendamento}>
+                Cancelar edição
+              </button>
+            </div>
+          )}
+
           {agendar && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 14 }}>
+              {/* Modo: uma vez (padrão) ou repetição semanal. */}
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Frequência</div>
+                <div className="radio-linha">
+                  {([
+                    ['unica', 'Uma vez'],
+                    ['semanal', 'Repetir (dias da semana)'],
+                  ] as const).map(([valor, rotulo]) => (
+                    <label
+                      key={valor}
+                      className={`radio-opcao ${repeticao === valor ? 'sel' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <input
+                        type="radio"
+                        name="repeticao"
+                        checked={repeticao === valor}
+                        onChange={() => setRepeticao(valor)}
+                        style={{ width: 'auto' }}
+                      />
+                      {rotulo}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
@@ -733,75 +945,83 @@ function Push() {
                   />
                 </div>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Início</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                    {repeticao === 'unica' ? 'Data do disparo' : 'Início'}
+                  </div>
                   <input
                     type="date"
                     value={inicioEm}
+                    min={repeticao === 'unica' ? hojeBrasilia() : undefined}
                     onChange={(e) => setInicioEm(e.target.value)}
                     style={{ width: 180 }}
                   />
                 </div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-                    Fim (opcional)
+                {repeticao === 'semanal' && (
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                      Fim (opcional)
+                    </div>
+                    <input
+                      type="date"
+                      value={fimEm}
+                      min={inicioEm}
+                      onChange={(e) => setFimEm(e.target.value)}
+                      style={{ width: 180 }}
+                    />
                   </div>
-                  <input
-                    type="date"
-                    value={fimEm}
-                    min={inicioEm}
-                    onChange={(e) => setFimEm(e.target.value)}
-                    style={{ width: 180 }}
-                  />
-                </div>
+                )}
               </div>
 
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Repetir nos dias</div>
-                <div className="radio-linha">
-                  {DIAS_SEMANA.map((d, i) => (
-                    <label
-                      key={i}
-                      className={`radio-opcao ${diasSemana.includes(i) ? 'sel' : ''}`}
-                      style={{ cursor: 'pointer' }}
+              {repeticao === 'semanal' && (
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Repetir nos dias</div>
+                  <div className="radio-linha">
+                    {DIAS_SEMANA.map((d, i) => (
+                      <label
+                        key={i}
+                        className={`radio-opcao ${diasSemana.includes(i) ? 'sel' : ''}`}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={diasSemana.includes(i)}
+                          onChange={() => alternarDia(i)}
+                          style={{ width: 'auto' }}
+                        />
+                        {d}
+                      </label>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="secundario pequeno"
+                      onClick={() => setDiasSemana([1, 2, 3, 4, 5])}
                     >
-                      <input
-                        type="checkbox"
-                        checked={diasSemana.includes(i)}
-                        onChange={() => alternarDia(i)}
-                        style={{ width: 'auto' }}
-                      />
-                      {d}
-                    </label>
-                  ))}
+                      Dias úteis
+                    </button>
+                    <button
+                      type="button"
+                      className="secundario pequeno"
+                      onClick={() => setDiasSemana([0, 1, 2, 3, 4, 5, 6])}
+                    >
+                      Todos os dias
+                    </button>
+                    <button
+                      type="button"
+                      className="secundario pequeno"
+                      onClick={() => setDiasSemana([])}
+                    >
+                      Limpar
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="secundario pequeno"
-                    onClick={() => setDiasSemana([1, 2, 3, 4, 5])}
-                  >
-                    Dias úteis
-                  </button>
-                  <button
-                    type="button"
-                    className="secundario pequeno"
-                    onClick={() => setDiasSemana([0, 1, 2, 3, 4, 5, 6])}
-                  >
-                    Todos os dias
-                  </button>
-                  <button
-                    type="button"
-                    className="secundario pequeno"
-                    onClick={() => setDiasSemana([])}
-                  >
-                    Limpar
-                  </button>
-                </div>
-              </div>
+              )}
 
               <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>
-                O público é resolvido na hora do disparo. Cada dia marcado dispara uma vez, no horário
-                acima (fuso de Brasília).
+                {repeticao === 'unica'
+                  ? 'Dispara uma única vez, na data e horário acima (fuso de Brasília). O público é resolvido na hora.'
+                  : 'O público é resolvido na hora do disparo. Cada dia marcado dispara uma vez, no horário acima (fuso de Brasília).'}
               </span>
             </div>
           )}
@@ -812,12 +1032,18 @@ function Push() {
 
         {agendar ? (
           <button onClick={agendarPush} disabled={agendando || !agendamentoValido}>
-            {agendando ? 'Agendando…' : 'Agendar push'}
+            {agendando
+              ? 'Salvando…'
+              : editandoId
+                ? 'Salvar alterações'
+                : 'Agendar push'}
           </button>
         ) : (
           <button
             onClick={abrirConfirmacao}
-            disabled={enviando || carregandoPrevia || !titulo || !corpo || !publicoValido}
+            disabled={
+              enviando || carregandoPrevia || !titulo || !corpo || !publicoValido || !destinoValido
+            }
           >
             {carregandoPrevia ? 'Calculando público…' : enviando ? 'Enviando…' : 'Enviar push'}
           </button>
@@ -830,7 +1056,7 @@ function Push() {
           previa={previa}
           titulo={titulo}
           corpo={corpo}
-          acaoRotulo={DESTINOS_PUSH.find((d) => d.valor === destino)?.rotulo ?? 'Abre o app'}
+          acaoRotulo={acaoRotulo()}
           versaoRotulo={
             versaoIgualAtivo && versaoIgual
               ? `Somente versão ${versaoIgual}`
@@ -972,6 +1198,9 @@ function Push() {
                   <div style={{ color: 'var(--texto-suave)', fontSize: 13, marginTop: 4 }}>{a.corpo}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                  <button className="secundario pequeno" onClick={() => editarAgendado(a)}>
+                    Editar
+                  </button>
                   <button className="secundario pequeno" onClick={() => alternarAtivoAgendado(a)}>
                     {a.ativo ? 'Pausar' : 'Ativar'}
                   </button>
@@ -992,17 +1221,31 @@ function Push() {
               >
                 <dt style={{ color: 'var(--texto-suave)' }}>Horário</dt>
                 <dd style={{ margin: 0 }}>{a.horario} (Brasília)</dd>
-                <dt style={{ color: 'var(--texto-suave)' }}>Dias</dt>
-                <dd style={{ margin: 0 }}>
-                  {a.diasSemana.length === 7
-                    ? 'Todos os dias'
-                    : a.diasSemana.map((d) => DIAS_SEMANA[d]).join(', ') || '—'}
-                </dd>
-                <dt style={{ color: 'var(--texto-suave)' }}>Período</dt>
-                <dd style={{ margin: 0 }}>
-                  {a.inicioEm.split('-').reverse().join('/')}
-                  {a.fimEm ? ` até ${a.fimEm.split('-').reverse().join('/')}` : ' · sem fim'}
-                </dd>
+                {(() => {
+                  const umaVez = !!a.fimEm && a.fimEm === a.inicioEm;
+                  return umaVez ? (
+                    <>
+                      <dt style={{ color: 'var(--texto-suave)' }}>Quando</dt>
+                      <dd style={{ margin: 0 }}>
+                        Uma vez em {a.inicioEm.split('-').reverse().join('/')}
+                      </dd>
+                    </>
+                  ) : (
+                    <>
+                      <dt style={{ color: 'var(--texto-suave)' }}>Dias</dt>
+                      <dd style={{ margin: 0 }}>
+                        {a.diasSemana.length === 7
+                          ? 'Todos os dias'
+                          : a.diasSemana.map((d) => DIAS_SEMANA[d]).join(', ') || '—'}
+                      </dd>
+                      <dt style={{ color: 'var(--texto-suave)' }}>Período</dt>
+                      <dd style={{ margin: 0 }}>
+                        {a.inicioEm.split('-').reverse().join('/')}
+                        {a.fimEm ? ` até ${a.fimEm.split('-').reverse().join('/')}` : ' · sem fim'}
+                      </dd>
+                    </>
+                  );
+                })()}
                 <dt style={{ color: 'var(--texto-suave)' }}>Público</dt>
                 <dd style={{ margin: 0 }}>{a.resumoPublico ?? '—'}</dd>
                 <dt style={{ color: 'var(--texto-suave)' }}>Último disparo</dt>
@@ -1119,6 +1362,91 @@ function BuscaUsuario({
               style={{ padding: '8px 10px', cursor: 'pointer', borderRadius: 6 }}
             >
               {u.nome} <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>· {u.email}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Seletor de notícia publicada para o push abrir direto nela (deep-link).
+ * Carrega as publicadas e filtra por título no cliente — a lista de notícias
+ * é pequena e o endpoint admin não tem busca textual.
+ */
+function BuscaNoticia({
+  selecionada,
+  aoEscolher,
+  aoLimpar,
+}: {
+  selecionada: Noticia | null;
+  aoEscolher: (n: Noticia) => void;
+  aoLimpar: () => void;
+}) {
+  const [termo, setTermo] = useState('');
+  const [noticias, setNoticias] = useState<Noticia[]>([]);
+  const [carregando, setCarregando] = useState(false);
+
+  useEffect(() => {
+    setCarregando(true);
+    api<{ noticias: Noticia[] }>('/api/admin/noticias?status=PUBLICADA&limite=100')
+      .then((r) => setNoticias(r.noticias))
+      .catch(() => {})
+      .finally(() => setCarregando(false));
+  }, []);
+
+  if (selecionada) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span>
+          Notícia: <strong>{selecionada.titulo}</strong>
+        </span>
+        <button className="secundario pequeno" onClick={aoLimpar}>
+          Trocar
+        </button>
+      </div>
+    );
+  }
+
+  const t = termo.trim().toLowerCase();
+  const filtradas = t
+    ? noticias.filter((n) => n.titulo.toLowerCase().includes(t))
+    : noticias.slice(0, 8);
+
+  return (
+    <div>
+      <input
+        placeholder="Buscar notícia publicada pelo título…"
+        value={termo}
+        onChange={(e) => setTermo(e.target.value)}
+      />
+      {carregando ? (
+        <div style={{ color: 'var(--texto-suave)', fontSize: 12, marginTop: 6 }}>Carregando…</div>
+      ) : noticias.length === 0 ? (
+        <div style={{ color: 'var(--texto-suave)', fontSize: 12, marginTop: 6 }}>
+          Nenhuma notícia publicada. Publique uma na aba Notícias.
+        </div>
+      ) : (
+        <div className="cartao" style={{ marginTop: 6, padding: 6 }}>
+          {filtradas.length === 0 && (
+            <div style={{ padding: '8px 10px', color: 'var(--texto-suave)', fontSize: 12 }}>
+              Nada encontrado.
+            </div>
+          )}
+          {filtradas.map((n) => (
+            <div
+              key={n.id}
+              onClick={() => {
+                aoEscolher(n);
+                setTermo('');
+              }}
+              style={{ padding: '8px 10px', cursor: 'pointer', borderRadius: 6 }}
+            >
+              {n.titulo}
+              {n.entidadeNome && (
+                <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}> · {n.entidadeNome}</span>
+              )}
             </div>
           ))}
         </div>

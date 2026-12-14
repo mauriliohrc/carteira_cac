@@ -140,6 +140,19 @@ export function Protegido({ children }: { children: React.ReactNode }) {
 
   const ehAtivo = (href: string) => pathname === href || pathname.startsWith(href + '/');
 
+  // "Minha conta" para todo admin; gestão de admins e auditoria só p/ super admin.
+  const configMenu: ItemMenu[] = [
+    ...CONFIG_MENU,
+    { href: '/conta', rotulo: 'Minha conta' },
+    ...(admin.papel === 'SUPER_ADMIN'
+      ? ([
+          { sep: true },
+          { href: '/admins', rotulo: 'Administradores' },
+          { href: '/auditoria', rotulo: 'Auditoria do painel' },
+        ] as ItemMenu[])
+      : []),
+  ];
+
   return (
     <>
       <header className="topo">
@@ -175,7 +188,7 @@ export function Protegido({ children }: { children: React.ReactNode }) {
             ))}
 
             <NavDropdown rotulo="Despachante" itens={DESPACHANTE_MENU} ativo={ehAtivo('/despachante')} />
-            <NavDropdown rotulo="Configurações" itens={CONFIG_MENU} ativo={CONFIG_MENU.some((o) => 'href' in o && ehAtivo(o.href))} />
+            <NavDropdown rotulo="Configurações" itens={configMenu} ativo={configMenu.some((o) => 'href' in o && ehAtivo(o.href))} />
             <NavDropdown rotulo="Recursos" itens={OUTROS} ativo={OUTROS.some((o) => 'href' in o && ehAtivo(o.href))} />
           </nav>
         </div>

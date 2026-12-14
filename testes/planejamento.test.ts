@@ -208,5 +208,22 @@ console.log('\n11. Sem nada pendente, nem habitualidade, não agenda');
   conferir('plano vazio', planejar([], OPCOES).length === 0);
 }
 
+console.log('\n12. Documento sem data de validade (ou inválida) não gera alerta');
+{
+  // Regressão: documento salvo sem data (dataValidade '') dava diffDias NaN,
+  // o teste `dias > 30` deixava passar e virava um "vencido há NaN dias"
+  // perpétuo (os pushes fantasma de CRAF/arma de teste).
+  const entradas = [
+    doc('a1', 'mpeits', 'CRAF', ''),
+    doc('a2', 'rwltza', 'CRAF', 'data-ruim'),
+  ];
+  conferir('agruparNoDia ignora validade inválida', agruparNoDia(HOJE, entradas).length === 0);
+  conferir('planejar não agenda nada', planejar(entradas, OPCOES).length === 0);
+
+  // Mas um documento VÁLIDO no mesmo lote continua gerando alerta.
+  const misto = [...entradas, doc('a3', 'Glock G25', 'CRAF', somarDias(HOJE, 5))];
+  conferir('documento válido no mesmo lote ainda alerta', agruparNoDia(HOJE, misto).length === 1);
+}
+
 console.log(falhas ? `\n${falhas} verificação(ões) falharam\n` : '\nTodas as verificações passaram\n');
 process.exit(falhas ? 1 : 0);

@@ -1221,6 +1221,9 @@ model EnvioPush {
   totalTokens   Int      @default(0)
   totalAceitos  Int      @default(0)
   autorId       String?
+  /// Chave de idempotência: evita disparo em dobro (duplo-clique, retry). Única
+  /// quando presente; `null` para envios antigos/sem chave (vários nulos são ok).
+  idempotencia  String?  @unique
   criadoEm      DateTime @default(now())
 
   @@map("envios_push")
@@ -1451,6 +1454,33 @@ model LogEmail {
   @@index([usuarioId, criadoEm])
   @@index([tipo, criadoEm])
   @@map("logs_email")
+}
+
+/// Auditoria das AÇÕES feitas no BACKOFFICE: toda requisição que altera algo
+/// (POST/PATCH/PUT/DELETE em /api/admin/*) por um admin autenticado vira uma
+/// linha aqui, via hook global. Nome/e-mail do autor são denormalizados para o
+/// registro sobreviver à exclusão do admin. O corpo é sanitizado (segredos
+/// ocultados) e truncado. Não confundir com `LogNotificacao` (envios a usuários).
+model LogAuditoria {
+  id         String   @id @default(cuid())
+  /// Autor da ação (admin do backoffice). Null se a conta foi excluída depois.
+  adminId    String?
+  adminNome  String?
+  adminEmail String?
+  /// Método HTTP (POST/PATCH/PUT/DELETE).
+  metodo     String
+  /// Caminho completo chamado, com ids (ex.: /api/admin/admins/abc123).
+  rota       String   @db.Text
+  /// Corpo da requisição, sanitizado (senhas/segredos ocultos) e truncado.
+  corpo      String?  @db.Text
+  /// Status HTTP da resposta (200/201/204/4xx/5xx).
+  status     Int
+  ip         String?
+  criadoEm   DateTime @default(now())
+
+  @@index([adminId, criadoEm])
+  @@index([criadoEm])
+  @@map("logs_auditoria")
 }
 
 /// Conversa de WhatsApp (1:1) espelhada no backoffice — "WhatsApp Web" do

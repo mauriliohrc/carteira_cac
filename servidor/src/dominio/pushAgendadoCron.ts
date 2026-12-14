@@ -63,7 +63,24 @@ function deveDisparar(
   return true;
 }
 
+// Trava de reentrância: o envio à Expo de centenas de tokens pode passar de um
+// minuto, e o `setInterval` abaixo roda a cada minuto. Sem esta trava, um
+// segundo `rodar()` começaria antes do primeiro terminar e ambos disparariam o
+// mesmo agendamento (push duplicado). A trava vale só DENTRO do processo; a
+// reivindicação atômica em `ultimoDisparoEm` cobre restarts/concorrência real.
+let rodando = false;
+
 async function rodar(log?: Logger): Promise<void> {
+  if (rodando) return;
+  rodando = true;
+  try {
+    await rodarInterno(log);
+  } finally {
+    rodando = false;
+  }
+}
+
+async function rodarInterno(log?: Logger): Promise<void> {
   const agora = new Date();
   const ativos = await prisma.pushAgendado.findMany({ where: { ativo: true } });
 
@@ -75,6 +92,18 @@ async function rodar(log?: Logger): Promise<void> {
         continue;
       }
       if (!deveDisparar(ag, agora)) continue;
+
+      // Reivindica o disparo de hoje de forma ATÔMICA (compare-and-set em
+      // `ultimoDisparoEm`): grava ANTES de enviar e só segue se o valor ainda
+      // era o que lemos. Se outra execução concorrente — um restart no meio do
+      // envio, ou duas instâncias — já reivindicou, o `updateMany` não casa
+      // (count 0) e paramos aqui, sem duplicar. O resumo da execução é gravado
+      // depois, quando o envio termina.
+      const claim = await prisma.pushAgendado.updateMany({
+        where: { id: ag.id, ultimoDisparoEm: ag.ultimoDisparoEm },
+        data: { ultimoDisparoEm: agora },
+      });
+      if (claim.count === 0) continue;
 
       let publico: Publico;
       let dados: Record<string, string> | undefined;
@@ -99,14 +128,18 @@ async function rodar(log?: Logger): Promise<void> {
         publico,
         autorId: ag.autorId,
         prefixoHistorico: 'Agendado',
+        // Chave determinística: no máximo UMA linha por agendamento por dia
+        // (Brasília), além do claim em `ultimoDisparoEm` — dupla rede de proteção.
+        idempotencia: `ag:${ag.id}:${partesBrasilia(agora).ymd}`,
       });
 
       const resumo =
         `${r.totalUsuarios} usuário(s) · ${r.totalTokens} aparelho(s) · ${r.aceitos} aceito(s)` +
         (r.falhas ? ` · ${r.falhas} falha(s)` : '');
+      // `ultimoDisparoEm` já foi reivindicado acima; aqui só gravamos o resumo.
       await prisma.pushAgendado.update({
         where: { id: ag.id },
-        data: { ultimoDisparoEm: agora, ultimaExecucaoResumo: resumo },
+        data: { ultimaExecucaoResumo: resumo },
       });
       log?.info({ id: ag.id, ...r }, '[push agendado] disparado');
     } catch (e) {

@@ -102,6 +102,28 @@ export const atualizarUsuarioEntidadeSchema = z.object({
   ativo: z.boolean().optional(),
 });
 
+// ----------------------------------- administradores do backoffice (donos)
+export const criarAdminSchema = z.object({
+  nome: z.string().trim().min(2, 'Nome muito curto'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
+  senha: z.string().min(6, 'Senha deve ter ao menos 6 caracteres'),
+  papel: z.enum(PAPEIS_ADMIN as [string, ...string[]]).optional(),
+});
+
+export const atualizarAdminSchema = z.object({
+  nome: z.string().trim().min(2).optional(),
+  email: z.string().trim().toLowerCase().email('E-mail inválido').optional(),
+  senha: z.string().min(6, 'Senha deve ter ao menos 6 caracteres').optional(),
+  papel: z.enum(PAPEIS_ADMIN as [string, ...string[]]).optional(),
+  ativo: z.boolean().optional(),
+});
+
+/** O próprio admin troca a sua senha (confere a atual). */
+export const trocarMinhaSenhaSchema = z.object({
+  senhaAtual: z.string().min(1, 'Informe a senha atual'),
+  novaSenha: z.string().min(6, 'A nova senha deve ter ao menos 6 caracteres'),
+});
+
 // ----------------------------------------------- usuário final do app (CAC)
 /** Celular BR opcional: só dígitos, 10–11 (com DDD); vazio vira null. */
 const celularOpcional = z
@@ -205,6 +227,9 @@ export const enviarPushSchema = z.object({
   /** Deep link opcional, ex.: { noticiaId: "..." }. */
   dados: z.record(z.string(), z.string()).optional(),
   publico: publicoPushSchema,
+  /** Chave de idempotência do cliente: dois cliques/retries com a mesma chave
+   *  disparam UMA vez só. Opcional (clientes antigos seguem funcionando). */
+  idempotencia: z.string().trim().min(8).max(100).optional(),
 });
 
 /**
@@ -238,7 +263,8 @@ export const enviarPushHabitualidadeSchema = z
 export const criarPushAgendadoSchema = z.object({
   titulo: z.string().trim().min(1, 'Informe o título').max(120),
   corpo: z.string().trim().min(1, 'Informe a mensagem').max(1000),
-  dados: z.record(z.string(), z.string()).optional(),
+  // `null` limpa o deep-link na edição (PATCH); `undefined` o deixa intacto.
+  dados: z.record(z.string(), z.string()).nullish(),
   publico: publicoPushSchema,
   horario: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido (use HH:MM)'),
   diasSemana: z.array(z.number().int().min(0).max(6)).min(1, 'Escolha ao menos um dia da semana'),

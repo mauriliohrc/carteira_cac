@@ -5,6 +5,9 @@ import { ZodError } from 'zod';
 import { ambiente } from './config/ambiente.js';
 import { ErroHttp } from './http/erros.js';
 import { rotasAutenticacao } from './rotas/autenticacao.js';
+import { rotasAdminsAdmin } from './rotas/adminsAdmin.js';
+import { rotasAuditoriaAdmin } from './rotas/auditoriaAdmin.js';
+import { registrarAuditoria } from './http/auditoria.js';
 import { rotasEntidades } from './rotas/entidades.js';
 import { rotasEntidade } from './rotas/entidade.js';
 import { rotasEntidadeCompeticoes } from './rotas/entidadeCompeticoes.js';
@@ -108,8 +111,14 @@ export function construirApp() {
 
   app.get('/api/saude', async () => ({ ok: true, agora: new Date().toISOString() }));
 
+  // Auditoria: hook global (registrado ANTES das rotas) que grava toda ação de
+  // admin que altera algo no backoffice.
+  registrarAuditoria(app);
+
   // Backoffice (admin do app e usuários de entidade).
   app.register(rotasAutenticacao);
+  app.register(rotasAdminsAdmin);
+  app.register(rotasAuditoriaAdmin);
   app.register(rotasEntidades);
   app.register(rotasEntidade);
   app.register(rotasEntidadeCompeticoes);
