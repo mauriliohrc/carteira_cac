@@ -46,6 +46,8 @@ interface Dashboard {
     planoAnual: number;
     planoMensal: number;
     premiumGratis: number;
+    premiumTrial: number;
+    premiumIndicacao: number;
     churnCancelouRenovacao: number;
     churnPerdidos30: number;
     leadsProcesso: number;
@@ -183,6 +185,8 @@ function Conteudo() {
         { titulo: 'Plano anual ativo', valor: d.cards.planoAnual, dica: 'Assinantes anuais', href: '/dashboard/planoAnual' },
         { titulo: 'Plano mensal ativo', valor: d.cards.planoMensal, dica: 'Assinantes mensais', href: '/dashboard/planoMensal' },
         { titulo: 'Premium grátis', valor: d.cards.premiumGratis, dica: 'Premium via cupom', href: '/dashboard/premiumGratis' },
+        { titulo: 'Premium trial', valor: d.cards.premiumTrial, dica: 'Em período de teste grátis', href: '/dashboard/premiumTrial' },
+        { titulo: 'Indicações', valor: d.cards.premiumIndicacao, dica: 'Premium por indicação (referral)', href: '/dashboard/premiumIndicacao' },
         {
           titulo: 'Cancelaram renovação',
           valor: d.cards.churnCancelouRenovacao,

@@ -227,7 +227,7 @@ function ListaUsuarios() {
       <div className="filtros">
         <div className="filtro-grupo">
           <span className="rotulo">Plano</span>
-          {(['GRATIS', 'ANUAL', 'MENSAL', 'CORTESIA', 'FEDERADO', 'CHURN'] as const).map((cat) => (
+          {(Object.keys(PLANO_META) as (keyof typeof PLANO_META)[]).map((cat) => (
             <button
               key={cat}
               className={`filtro-chip ${planos.has(cat) ? 'ativo' : ''}`}

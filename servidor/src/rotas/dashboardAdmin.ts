@@ -84,6 +84,8 @@ const FILTROS: Record<string, () => Prisma.UsuarioAppWhereInput> = {
   planoAnual: () => ({ premium: true, premiumTipo: { in: ['ANUAL', 'ANUAL_PARCEIRO'] } }),
   planoMensal: () => ({ premium: true, premiumTipo: 'MENSAL' }),
   premiumGratis: () => ({ premium: true, premiumTipo: 'CUPOM' }),
+  premiumTrial: () => ({ premium: true, premiumTipo: 'TRIAL' }),
+  premiumIndicacao: () => ({ premium: true, premiumTipo: 'INDICACAO' }),
 };
 
 /** Compara versões de marketing ("1.8.1" vs "1.8.0") por segmentos numéricos. */
@@ -209,6 +211,8 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       planoAnual,
       planoMensal,
       premiumGratis,
+      premiumTrial,
+      premiumIndicacao,
       anonimos,
       armasSistema,
       processosTotal,
@@ -234,6 +238,8 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       prisma.usuarioApp.count({ where: { premium: true, premiumTipo: { in: ['ANUAL', 'ANUAL_PARCEIRO'] }, ...pc } }),
       prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'MENSAL', ...pc } }),
       prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'CUPOM', ...pc } }),
+      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'TRIAL', ...pc } }),
+      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'INDICACAO', ...pc } }),
       prisma.dispositivoPush.count({ where: { usuarioId: null, ...pc } }),
       prisma.registroSync.count({ where: { tipo: 'armas', removido: false } }),
       prisma.processoDespachante.count({ where: { ...pc } }),
@@ -293,6 +299,8 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
         planoAnual,
         planoMensal,
         premiumGratis,
+        premiumTrial,
+        premiumIndicacao,
         // Processos de despachante (serviços).
         processosTotal,
         processosAguardando,

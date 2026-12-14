@@ -27,6 +27,8 @@ const TITULOS: Record<string, string> = {
   planoAnual: 'Assinantes do plano anual',
   planoMensal: 'Assinantes do plano mensal',
   premiumGratis: 'Premium grátis (cupom)',
+  premiumTrial: 'Premium em trial',
+  premiumIndicacao: 'Premium por indicação',
   desatualizados: 'Usuários desatualizados (abaixo da última ou sem versão)',
   semVersao: 'Usuários sem versão reportada',
 };

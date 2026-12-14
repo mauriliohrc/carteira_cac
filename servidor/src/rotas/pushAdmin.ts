@@ -110,10 +110,22 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       // Plano: faixas combinam em OR entre si (quem é anual OU mensal, p.ex.).
       const planoCond: Record<string, Prisma.UsuarioAppWhereInput> = {
         GRATIS: { premium: false, premiumTipo: null },
+        TRIAL: { premium: true, premiumTipo: 'TRIAL' },
         ANUAL: { premium: true, premiumTipo: { in: ['ANUAL', 'ANUAL_PARCEIRO'] } },
         MENSAL: { premium: true, premiumTipo: 'MENSAL' },
         CORTESIA: { premium: true, premiumTipo: 'CUPOM' },
         FEDERADO: { premium: true, premiumTipo: 'FILIACAO' },
+        INDICACAO: { premium: true, premiumTipo: 'INDICACAO' },
+        BONUS: { premium: true, premiumTipo: 'BONUS' },
+        // "Premium" genérico: premium ativo cujo tipo não cai em nenhuma das
+        // categorias acima (espelha o caso `default` de categoriaPlano).
+        PREMIUM: {
+          premium: true,
+          OR: [
+            { premiumTipo: null },
+            { premiumTipo: { notIn: ['TRIAL', 'ANUAL', 'ANUAL_PARCEIRO', 'MENSAL', 'CUPOM', 'FILIACAO', 'INDICACAO', 'BONUS', 'CHURN'] } },
+          ],
+        },
         CHURN: { premium: false, premiumTipo: 'CHURN' },
       };
       const planos = (q.planos ?? '')
