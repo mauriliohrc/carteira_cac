@@ -1,0 +1,4 @@
+# Dados pessoais (telefones/nomes de terceiros extraídos de grupos).
+# NÃO versionar — publicar isso no GitHub é dado pessoal no histórico pra sempre.
+*
+!.gitignore

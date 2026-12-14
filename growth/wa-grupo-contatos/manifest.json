@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "WA Grupo → Contatos CSV",
+  "version": "2.0.0",
+  "description": "Lê os membros do grupo aberto no WhatsApp Web (direto da tela) e exporta para CSV. Remover admins e formato configurável.",
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

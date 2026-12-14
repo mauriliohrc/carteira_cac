@@ -14,6 +14,9 @@ type UsuarioLinha = UsuarioApp;
 const TITULOS: Record<string, string> = {
   todos: 'Usuários com conta',
   online: 'Usuários online agora',
+  onlineHoje: 'Usuários online hoje',
+  onlineOntem: 'Usuários online ontem',
+  onlineSemana: 'Usuários online essa semana',
   ativos: 'Usuários ativos',
   contasAtivas: 'Contas ativas',
   semAtivar: 'Usuários sem validar o e-mail',

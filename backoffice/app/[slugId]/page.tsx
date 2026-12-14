@@ -124,7 +124,22 @@ export async function generateMetadata({
   if (!n) return { title: 'Notícia — Carteira CAC' };
   const descricao = n.resumo ?? 'Confira esta notícia no Carteira CAC.';
   const url = `${SITE}/${slugId}`;
-  const imagens = n.imagemUrl ? [{ url: n.imagemUrl, alt: n.titulo }] : undefined;
+  // WhatsApp não renderiza og:image em WebP e ignora imagens externas sem
+  // dimensões; passamos pela /api/og-image, que devolve JPEG 1200x630.
+  const OG_FALLBACK = 'https://www.carteiracac.com/og-image.png';
+  const imagemOg = n.imagemUrl
+    ? `${SITE}/api/og-image?u=${encodeURIComponent(n.imagemUrl)}`
+    : OG_FALLBACK;
+  const imagens = [
+    {
+      url: imagemOg,
+      secureUrl: imagemOg,
+      width: 1200,
+      height: 630,
+      alt: n.titulo,
+      type: n.imagemUrl ? 'image/jpeg' : 'image/png',
+    },
+  ];
   return {
     metadataBase: new URL(SITE),
     title: `${n.titulo} — Carteira CAC`,
@@ -142,10 +157,10 @@ export async function generateMetadata({
       authors: n.entidadeNome ? [n.entidadeNome] : ['Carteira CAC'],
     },
     twitter: {
-      card: n.imagemUrl ? 'summary_large_image' : 'summary',
+      card: 'summary_large_image',
       title: n.titulo,
       description: descricao,
-      images: n.imagemUrl ? [n.imagemUrl] : undefined,
+      images: [imagemOg],
     },
   };
 }

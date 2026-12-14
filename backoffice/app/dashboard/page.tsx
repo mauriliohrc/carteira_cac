@@ -16,6 +16,23 @@ const TABS: { id: AbaDashboard; rotulo: string }[] = [
   { id: 'jornadas', rotulo: 'Jornadas' },
 ];
 
+// Filtro de período do dashboard (cohort por data de cadastro). 'tudo' = sem
+// filtro (todo o período); 'custom' = intervalo específico (de/até).
+const FILTROS_PERIODO: { id: string; rotulo: string }[] = [
+  { id: 'tudo', rotulo: 'Todo o período' },
+  { id: '90', rotulo: '90 dias' },
+  { id: '30', rotulo: '30 dias' },
+  { id: '15', rotulo: '15 dias' },
+  { id: '7', rotulo: '7 dias' },
+  { id: 'custom', rotulo: 'Período específico' },
+];
+
+function montarQueryPeriodo(periodo: string, de: string, ate: string): string | null {
+  if (periodo === 'tudo') return '';
+  if (periodo === 'custom') return de && ate ? `?de=${de}&ate=${ate}` : null;
+  return `?dias=${periodo}`;
+}
+
 interface Dashboard {
   cards: {
     totalGeral: number;
@@ -49,6 +66,9 @@ interface Dashboard {
     semCadastro: number;
   };
   online: number;
+  onlineHoje: number;
+  onlineOntem: number;
+  onlineSemana: number;
   minOnline: number;
   armasSistema: number;
   plataformas: { ios: number; android: number };
@@ -81,11 +101,20 @@ function Conteudo() {
   const [d, setD] = useState<Dashboard | null>(null);
   const [versoes, setVersoes] = useState<AppVersoes | null>(null);
   const [aba, setAba] = useState<AbaDashboard>('kpis');
+  const [periodo, setPeriodo] = useState<string>('tudo');
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
 
   useEffect(() => {
-    api<Dashboard>('/api/admin/dashboard').then(setD).catch(() => setD(null));
     api<AppVersoes>('/api/admin/app-versoes').then(setVersoes).catch(() => {});
   }, []);
+
+  // Recarrega os indicadores quando o período muda (custom só com de+até).
+  useEffect(() => {
+    const qs = montarQueryPeriodo(periodo, de, ate);
+    if (qs === null) return;
+    api<Dashboard>(`/api/admin/dashboard${qs}`).then(setD).catch(() => setD(null));
+  }, [periodo, de, ate]);
 
   if (!d) return <div className="vazio">Carregando…</div>;
 
@@ -195,6 +224,60 @@ function Conteudo() {
         </div>
       </div>
 
+      <div
+        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 18 }}
+      >
+        <Link
+          href="/dashboard/online"
+          className="cartao"
+          style={{ textDecoration: 'none', color: 'inherit', borderColor: 'rgba(34,197,94,.4)', cursor: 'pointer' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <span className="ponto online" style={{ width: 10, height: 10 }} />
+            <span style={{ color: 'var(--texto-suave)', fontSize: 13 }}>Online agora ›</span>
+          </div>
+          <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{d.online}</div>
+          <div style={{ color: 'var(--texto-suave)', fontSize: 12, marginTop: 5 }}>últimos {d.minOnline} min</div>
+        </Link>
+        {[
+          { v: d.onlineHoje, l: 'Online hoje', m: 'onlineHoje' },
+          { v: d.onlineOntem, l: 'Online ontem', m: 'onlineOntem' },
+          { v: d.onlineSemana, l: 'Online essa semana', m: 'onlineSemana' },
+        ].map((x) => (
+          <Link
+            key={x.l}
+            href={`/dashboard/${x.m}`}
+            className="cartao"
+            style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            <div style={{ color: 'var(--texto-suave)', fontSize: 13, marginBottom: 8 }}>{x.l} ›</div>
+            <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{x.v}</div>
+          </Link>
+        ))}
+      </div>
+
+      <div className="filtros" style={{ marginBottom: 12 }}>
+        <div className="filtro-grupo">
+          {FILTROS_PERIODO.map((f) => (
+            <button
+              key={f.id}
+              className={`filtro-chip ${periodo === f.id ? 'ativo' : ''}`}
+              onClick={() => setPeriodo(f.id)}
+            >
+              {f.rotulo}
+            </button>
+          ))}
+        </div>
+        {periodo === 'custom' && (
+          <div className="filtro-grupo" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <input type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} />
+            <span style={{ color: 'var(--texto-suave)', fontSize: 13 }}>até</span>
+            <input type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} />
+            {(!de || !ate) && <span style={{ color: 'var(--texto-suave)', fontSize: 12 }}>escolha as duas datas</span>}
+          </div>
+        )}
+      </div>
+
       <div className="filtros" style={{ marginBottom: 16 }}>
         <div className="filtro-grupo">
           {TABS.map((t) => (
@@ -211,19 +294,6 @@ function Conteudo() {
 
       {aba === 'kpis' && (
         <>
-          <Link href="/dashboard/online" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <div
-              className="cartao"
-              style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, borderColor: 'rgba(34,197,94,.4)', cursor: 'pointer' }}
-            >
-              <span className="ponto online" style={{ width: 12, height: 12 }} />
-              <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1 }}>{d.online}</div>
-              <div style={{ color: 'var(--texto-suave)', fontSize: 14 }}>
-                online agora · ativos nos últimos {d.minOnline} min ›
-              </div>
-            </div>
-          </Link>
-
       {grupos.map((g) =>
         g.cards.length === 0 ? null : (
           <section key={g.titulo} style={{ marginBottom: 22 }}>
@@ -275,7 +345,7 @@ function Conteudo() {
         </>
       )}
 
-      {aba === 'mapa' && <MapaRegioes />}
+      {aba === 'mapa' && <MapaRegioes periodo={periodo} de={de} ate={ate} />}
 
       {aba === 'graficos' && (
         <>
@@ -351,14 +421,16 @@ const REGIOES: Record<string, string[]> = {
   Sul: ['PR', 'RS', 'SC'],
 };
 
-function MapaRegioes() {
+function MapaRegioes({ periodo, de, ate }: { periodo: string; de: string; ate: string }) {
   const [d, setD] = useState<Regioes | null>(null);
   const [regiao, setRegiao] = useState<string>('Todas');
   const [hover, setHover] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Regioes>('/api/admin/dashboard/regioes').then(setD).catch(() => setD(null));
-  }, []);
+    const qs = montarQueryPeriodo(periodo, de, ate);
+    if (qs === null) return;
+    api<Regioes>(`/api/admin/dashboard/regioes${qs}`).then(setD).catch(() => setD(null));
+  }, [periodo, de, ate]);
 
   const ufsVisiveis = regiao === 'Todas' ? Object.keys(ESTADOS_BR) : REGIOES[regiao] ?? [];
   const max = Math.max(1, ...ufsVisiveis.map((uf) => d?.ufs[uf] ?? 0));

@@ -1,0 +1,29 @@
+# Carteira CAC
+
+> Carteira CAC é um aplicativo brasileiro (iOS e Android, gratuito) para Colecionadores, Atiradores e Caçadores (CAC) organizarem sua documentação de armas de fogo e se manterem regulares perante o Exército, sem planilhas e sem depender do clube. Reúne acervo, CRAF, CR, guias de tráfego (GT), laudos e controle de habitualidade, com avisos automáticos antes de cada vencimento.
+
+## O que o app faz
+- **Acervo**: cadastro de todas as armas (modelo, calibre, SIGMA, número de série, tipo de uso), com leitura automática do CRAF para preencher os dados.
+- **Documentos**: CRAF, CR, guias de tráfego, laudos e comprovantes organizados e vinculados a cada arma.
+- **Habitualidade**: registro e acompanhamento da habitualidade exigida pela legislação, sem planilha e à prova de exigência na renovação.
+- **Avisos de vencimento**: alerta antecipado de CR, CRAF, guias e habitualidade, para o CAC nunca perder prazo.
+- **Liga Brasil**: acesso a provas e tiro esportivo dentro do próprio app.
+- **Suporte**: atendimento humano por WhatsApp para prazos apertados, renovação/emissão de guias e recuperação de histórico.
+
+## Para quem é
+Colecionadores, Atiradores e Caçadores (CAC) no Brasil que precisam manter documentação e habitualidade em dia perante o Exército (SIGMA).
+
+## Fatos
+- Plataformas: iOS (App Store) e Android (Google Play).
+- Preço: gratuito, com versão Premium opcional.
+- País/idioma: Brasil, português (pt-BR).
+- Mais de 10 anos ajudando o CAC com a burocracia.
+
+## Links
+- Site: https://www.carteiracac.com/
+- Download: https://www.carteiracac.com/download
+- App Store: https://apps.apple.com/br/app/carteira-cac/id6814230068
+- Google Play: https://play.google.com/store/apps/details?id=br.com.cacbrasil.carteira
+- Instagram: https://www.instagram.com/carteiracac/
+- Termos de uso: https://www.carteiracac.com/termos.html
+- Política de privacidade: https://www.carteiracac.com/privacidade.html

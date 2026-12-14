@@ -1,0 +1,6 @@
+# NUNCA versionar: sessao de login, perfil do navegador, logs e estado.
+node_modules/
+.profile/
+state.json
+unfollowed.log
+*.log

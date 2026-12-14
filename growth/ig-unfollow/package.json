@@ -1,0 +1,15 @@
+{
+  "name": "ig-unfollow",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Helper de unfollow lento e supervisionado para @carteiracac. Login manual, ritmo humano, sem senha no codigo.",
+  "scripts": {
+    "start": "node unfollow.mjs",
+    "dry": "node unfollow.mjs --dry",
+    "login": "node unfollow.mjs --login-only"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

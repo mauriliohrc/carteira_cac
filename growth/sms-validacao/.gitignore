@@ -1,0 +1,5 @@
+# estado, logs e resultados não vão pro git (contêm números/telefones reais)
+estado.json
+enviados.log
+resultados.csv
+*.log

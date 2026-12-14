@@ -50,10 +50,30 @@ function extrairDDD(celular: string): string | null {
   return n.slice(0, 2);
 }
 
+// Limites de dia/semana no fuso de Brasília (UTC-3), reusados nos buckets de
+// "online" (hoje/ontem/essa semana) — tanto na contagem quanto no drilldown.
+const BRT_MS = 3 * 3_600_000;
+function diaBRT(offset: number): Date {
+  const b = new Date(Date.now() - BRT_MS);
+  b.setUTCHours(0, 0, 0, 0);
+  b.setUTCDate(b.getUTCDate() + offset);
+  return new Date(b.getTime() + BRT_MS);
+}
+function inicioSemanaBRT(): Date {
+  const b = new Date(Date.now() - BRT_MS);
+  const dow = b.getUTCDay();
+  b.setUTCHours(0, 0, 0, 0);
+  b.setUTCDate(b.getUTCDate() - dow); // volta ao domingo
+  return new Date(b.getTime() + BRT_MS);
+}
+
 /** Filtros das métricas que viram listas de usuários (card → lista → CSV). */
 const FILTROS: Record<string, () => Prisma.UsuarioAppWhereInput> = {
   todos: () => ({}),
   online: () => ({ ultimoAcessoEm: { gte: new Date(Date.now() - MIN_ONLINE * 60_000) } }),
+  onlineHoje: () => ({ ultimoAcessoEm: { gte: diaBRT(0) } }),
+  onlineOntem: () => ({ ultimoAcessoEm: { gte: diaBRT(-1), lt: diaBRT(0) } }),
+  onlineSemana: () => ({ ultimoAcessoEm: { gte: inicioSemanaBRT() } }),
   ativos: () => ({ ultimoAcessoEm: { gte: new Date(Date.now() - DIAS_ATIVO * 86_400_000) } }),
   contasAtivas: () => ({ ativo: true }),
   semAtivar: () => ({ emailVerificado: false }),
@@ -149,14 +169,38 @@ async function idsPorVersao(metrica: string): Promise<string[] | null> {
 export async function rotasDashboardAdmin(app: FastifyInstance) {
   app.addHook('preHandler', exigirAdmin());
 
-  app.get('/api/admin/dashboard', async () => {
+  app.get('/api/admin/dashboard', async (req) => {
     const corteAtivo = new Date(Date.now() - DIAS_ATIVO * 86_400_000);
     const corteOnline = new Date(Date.now() - MIN_ONLINE * 60_000);
+
+    // Filtro de período (cohort por data de cadastro `criadoEm`). Sem parâmetro
+    // = todo o período (comportamento padrão). `dias=N` ou `de`/`ate`
+    // (YYYY-MM-DD, interpretados no fuso de Brasília).
+    const q = (req.query ?? {}) as { dias?: string; de?: string; ate?: string };
+    let periodo: { gte?: Date; lte?: Date } | undefined;
+    if (q.de || q.ate) {
+      periodo = {};
+      if (q.de) periodo.gte = new Date(`${q.de}T00:00:00-03:00`);
+      if (q.ate) periodo.lte = new Date(`${q.ate}T23:59:59-03:00`);
+    } else if (q.dias && Number(q.dias) > 0) {
+      periodo = { gte: new Date(Date.now() - Number(q.dias) * 86_400_000) };
+    }
+    const pc = periodo ? { criadoEm: periodo } : {};
+
+    // Buckets de "online" por último acesso, no fuso de Brasília (UTC-3).
+    // Não são afetados pelo filtro de período (são atividade em tempo real).
+    const inicioHoje = diaBRT(0);
+    const inicioOntem = diaBRT(-1);
+    const inicioSemana = inicioSemanaBRT();
+
     const [
       total,
       contasAtivas,
       ativos,
       online,
+      onlineHoje,
+      onlineOntem,
+      onlineSemana,
       semAtivar,
       semVinculo,
       comVinculo,
@@ -175,27 +219,30 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
       filiacoesVencidas,
       filiacoesAguardandoPagamento,
     ] = await Promise.all([
-      prisma.usuarioApp.count(),
-      prisma.usuarioApp.count({ where: { ativo: true } }),
-      prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: corteAtivo } } }),
+      prisma.usuarioApp.count({ where: { ...pc } }),
+      prisma.usuarioApp.count({ where: { ativo: true, ...pc } }),
+      prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: corteAtivo }, ...pc } }),
       prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: corteOnline } } }),
-      prisma.usuarioApp.count({ where: { emailVerificado: false } }),
-      prisma.usuarioApp.count({ where: { vinculos: { none: {} } } }),
-      prisma.usuarioApp.count({ where: { vinculos: { some: {} } } }),
-      prisma.usuarioApp.count({ where: { registrosSync: { some: { tipo: 'documentos', removido: false } } } }),
-      prisma.usuarioApp.count({ where: { registrosSync: { none: { tipo: 'documentos', removido: false } } } }),
-      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: { in: ['ANUAL', 'ANUAL_PARCEIRO'] } } }),
-      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'MENSAL' } }),
-      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'CUPOM' } }),
-      prisma.dispositivoPush.count({ where: { usuarioId: null } }),
+      prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: inicioHoje } } }),
+      prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: inicioOntem, lt: inicioHoje } } }),
+      prisma.usuarioApp.count({ where: { ultimoAcessoEm: { gte: inicioSemana } } }),
+      prisma.usuarioApp.count({ where: { emailVerificado: false, ...pc } }),
+      prisma.usuarioApp.count({ where: { vinculos: { none: {} }, ...pc } }),
+      prisma.usuarioApp.count({ where: { vinculos: { some: {} }, ...pc } }),
+      prisma.usuarioApp.count({ where: { registrosSync: { some: { tipo: 'documentos', removido: false } }, ...pc } }),
+      prisma.usuarioApp.count({ where: { registrosSync: { none: { tipo: 'documentos', removido: false } }, ...pc } }),
+      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: { in: ['ANUAL', 'ANUAL_PARCEIRO'] }, ...pc } }),
+      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'MENSAL', ...pc } }),
+      prisma.usuarioApp.count({ where: { premium: true, premiumTipo: 'CUPOM', ...pc } }),
+      prisma.dispositivoPush.count({ where: { usuarioId: null, ...pc } }),
       prisma.registroSync.count({ where: { tipo: 'armas', removido: false } }),
-      prisma.processoDespachante.count(),
-      prisma.processoDespachante.count({ where: { status: 'aguardando_pagamento' } }),
-      prisma.processoDespachante.count({ where: { status: 'pago' } }),
-      prisma.filiacaoLiga.count({ where: { status: 'ativa' } }),
-      prisma.filiacaoLiga.count({ where: { status: 'ativa', documentacaoCompleta: false } }),
-      prisma.filiacaoLiga.count({ where: { status: 'vencida' } }),
-      prisma.filiacaoLiga.count({ where: { status: 'pendente_pagamento' } }),
+      prisma.processoDespachante.count({ where: { ...pc } }),
+      prisma.processoDespachante.count({ where: { status: 'aguardando_pagamento', ...pc } }),
+      prisma.processoDespachante.count({ where: { status: 'pago', ...pc } }),
+      prisma.filiacaoLiga.count({ where: { status: 'ativa', ...pc } }),
+      prisma.filiacaoLiga.count({ where: { status: 'ativa', documentacaoCompleta: false, ...pc } }),
+      prisma.filiacaoLiga.count({ where: { status: 'vencida', ...pc } }),
+      prisma.filiacaoLiga.count({ where: { status: 'pendente_pagamento', ...pc } }),
     ]);
 
     // Processos aguardando documentação (status dinâmicos com papel AGUARDANDO_DOC).
@@ -219,7 +266,7 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
 
     // Leads (oportunidades não convertidas) por origem — janela de 60 dias,
     // igual ao padrão do quadro de /leads.
-    const leads = await contarLeadsPorOrigem(new Date(Date.now() - 60 * 86_400_000));
+    const leads = await contarLeadsPorOrigem(periodo?.gte ?? new Date(Date.now() - 60 * 86_400_000));
 
     // Distribuição de plataformas (aparelhos ativos).
     const porPlataforma = await prisma.dispositivoPush.groupBy({
@@ -270,6 +317,9 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
         semCadastro: anonimos,
       },
       online,
+      onlineHoje,
+      onlineOntem,
+      onlineSemana,
       minOnline: MIN_ONLINE,
       armasSistema,
       plataformas,
@@ -278,10 +328,21 @@ export async function rotasDashboardAdmin(app: FastifyInstance) {
   });
 
   // Mapa de calor por estado: conta usuários por UF a partir do DDD do celular.
-  app.get('/api/admin/dashboard/regioes', async () => {
-    const comConta = await prisma.usuarioApp.count();
+  app.get('/api/admin/dashboard/regioes', async (req) => {
+    // Mesmo filtro de período (cohort por `criadoEm`) do dashboard principal.
+    const q = (req.query ?? {}) as { dias?: string; de?: string; ate?: string };
+    let periodo: { gte?: Date; lte?: Date } | undefined;
+    if (q.de || q.ate) {
+      periodo = {};
+      if (q.de) periodo.gte = new Date(`${q.de}T00:00:00-03:00`);
+      if (q.ate) periodo.lte = new Date(`${q.ate}T23:59:59-03:00`);
+    } else if (q.dias && Number(q.dias) > 0) {
+      periodo = { gte: new Date(Date.now() - Number(q.dias) * 86_400_000) };
+    }
+    const pc = periodo ? { criadoEm: periodo } : {};
+    const comConta = await prisma.usuarioApp.count({ where: { ...pc } });
     const usuarios = await prisma.usuarioApp.findMany({
-      where: { celular: { not: null } },
+      where: { celular: { not: null }, ...pc },
       select: { celular: true },
     });
     const ufs: Record<string, number> = {};

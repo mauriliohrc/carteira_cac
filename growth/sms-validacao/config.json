@@ -1,0 +1,29 @@
+
+{
+  "modo": "adb",
+  "adbPath": "/Users/bad/Library/Android/sdk/platform-tools/adb",
+  "simSlot": null,
+
+  "dailyLimit": 400,
+  "perRun": 400,
+
+  "minDelaySec": 20,
+  "maxDelaySec": 45,
+
+  "activeHours": { "start": 9, "end": 20 },
+
+  "mensagem": "Carteira CAC: mantenha acervo, CRAF e habitualidade em dia no app gratis: {link} Nao quer msgs? responda SAIR.",
+  "link": "https://carteiracac.com/app?ref=CAC7CCSR",
+
+  "dryRun": true,
+
+  "adb": {
+    "pacoteSms": "com.google.android.apps.messaging",
+    "sendTapX": 985,
+    "sendTapY": 2190,
+    "abrirMs": 2800,
+    "depoisEnviarMs": 1500
+  },
+
+  "provider": "smsdev"
+}

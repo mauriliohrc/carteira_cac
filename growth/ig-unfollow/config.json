@@ -1,0 +1,23 @@
+{
+  "username": "carteiracac",
+
+  "dryRun": true,
+
+  "dailyLimit": 10000,
+  "sessionLimit": 30000,
+
+  "minDelayMs": 30000,
+  "maxDelayMs": 50000,
+
+  "batchSize": 20,
+  "longPauseMinMs": 60000,
+  "longPauseMaxMs": 120000,
+
+  "activeHours": { "start": 0, "end": 23 },
+
+  "headless": false,
+
+  "whitelist": [
+    "instagram"
+  ]
+}
