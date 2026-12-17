@@ -19,18 +19,36 @@ function Automacoes() {
   const [ativo, setAtivo] = useState(true);
   const [gatilhos, setGatilhos] = useState<GatilhoMensagem[]>([]);
   const [modelos, setModelos] = useState<ModeloMensagem[]>([]);
+  const [retroativo, setRetroativo] = useState<Record<string, boolean>>({});
+  const [desde, setDesde] = useState<Record<string, string | null>>({});
   const [carregando, setCarregando] = useState(true);
   const [aba, setAba] = useState('');
 
   const carregar = useCallback(async () => {
-    const r = await api<{ ativo: boolean; gatilhos: GatilhoMensagem[]; modelos: ModeloMensagem[] }>(
-      '/api/admin/mensagens-automaticas'
-    );
+    const r = await api<{
+      ativo: boolean;
+      gatilhos: GatilhoMensagem[];
+      modelos: ModeloMensagem[];
+      retroativo?: Record<string, boolean>;
+      desde?: Record<string, string | null>;
+    }>('/api/admin/mensagens-automaticas');
     setAtivo(r.ativo);
     setGatilhos(r.gatilhos);
     setModelos(r.modelos);
+    setRetroativo(r.retroativo ?? {});
+    setDesde(r.desde ?? {});
     setCarregando(false);
   }, []);
+
+  async function mudarRetroativo(gatilho: string, valor: boolean) {
+    // Otimista; o servidor devolve a nova data de ativação ao recarregar.
+    setRetroativo((r) => ({ ...r, [gatilho]: valor }));
+    await api('/api/admin/mensagens-automaticas/retroativo', {
+      metodo: 'PATCH',
+      corpo: { gatilho, retroativo: valor },
+    });
+    await carregar();
+  }
 
   useEffect(() => {
     carregar();
@@ -87,6 +105,13 @@ function Automacoes() {
         .map((g) => (
           <div key={g.id} style={{ opacity: ativo ? 1 : 0.6 }}>
             <p className="subtitulo" style={{ marginTop: 0 }}>{g.descricao}</p>
+            {g.tempo && (
+              <ModoRetroativo
+                retroativo={!!retroativo[g.id]}
+                desde={desde[g.id] ?? null}
+                aoMudar={(v) => mudarRetroativo(g.id, v)}
+              />
+            )}
             {modelos
               .filter((m) => m.gatilho === g.id)
               .map((m) => (
@@ -95,6 +120,59 @@ function Automacoes() {
           </div>
         ))}
     </>
+  );
+}
+
+/**
+ * Alcance do gatilho de tempo: retroativo (toda a base histórica) ou só a partir
+ * de agora (quem cruzar o prazo DEPOIS de habilitado). Ex.: "30 dias sem uso" só
+ * a partir de agora — quem já estava 30+ dias inativo antes NÃO recebe; só quem
+ * completar 30 dias de ausência daqui pra frente.
+ */
+function ModoRetroativo({
+  retroativo,
+  desde,
+  aoMudar,
+}: {
+  retroativo: boolean;
+  desde: string | null;
+  aoMudar: (v: boolean) => void;
+}) {
+  const dataFmt = desde ? new Date(desde).toLocaleDateString('pt-BR') : null;
+  return (
+    <div className="cartao" style={{ marginBottom: 12 }}>
+      <span className="etiqueta">Quem recebe</span>
+      <label className="radio-opcao" style={{ width: 'fit-content', marginTop: 8 }}>
+        <input
+          type="radio"
+          name="modo-retroativo"
+          checked={!retroativo}
+          onChange={() => aoMudar(false)}
+          style={{ width: 'auto' }}
+        />
+        <span>
+          <strong>Só a partir de agora</strong> — quem cruzar o prazo depois de habilitado
+          {dataFmt && !retroativo ? ` (valendo desde ${dataFmt})` : ''}.
+        </span>
+      </label>
+      <label className="radio-opcao" style={{ width: 'fit-content', marginTop: 6 }}>
+        <input
+          type="radio"
+          name="modo-retroativo"
+          checked={retroativo}
+          onChange={() => aoMudar(true)}
+          style={{ width: 'auto' }}
+        />
+        <span>
+          <strong>Retroativo</strong> — inclui toda a base que já está no prazo (aos poucos, pela
+          fila).
+        </span>
+      </label>
+      <p className="subtitulo" style={{ marginBottom: 0, marginTop: 8 }}>
+        Ex.: &quot;30 dias sem uso&quot; só a partir de agora não atinge quem já estava inativo há
+        30+ dias antes; só quem completar 30 dias de ausência daqui pra frente.
+      </p>
+    </div>
   );
 }
 

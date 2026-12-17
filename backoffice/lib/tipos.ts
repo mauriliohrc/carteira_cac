@@ -406,6 +406,8 @@ export interface PublicoPush {
   versaoMenorQue?: string;
   /** Só aparelhos exatamente nesta versão do app (atualizados nesta versão). */
   versaoIgual?: string;
+  /** Só aparelhos com versão do app maior ou igual a esta (dessa versão pra cima). */
+  versaoMaiorOuIgual?: string;
   /** Plano premium (AND). Ausente = qualquer. */
   premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM';
   /** Filiação à liga (AND). Ausente = qualquer. */
@@ -634,6 +636,8 @@ export interface GatilhoMensagem {
   id: string;
   rotulo: string;
   descricao: string;
+  /** Gatilho baseado em tempo (tem modo retroativo x a partir da data). */
+  tempo?: boolean;
 }
 
 export interface ModeloMensagem {

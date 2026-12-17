@@ -20,6 +20,7 @@ export type Publico = {
   inativosDias?: number;
   versaoMenorQue?: string;
   versaoIgual?: string;
+  versaoMaiorOuIgual?: string;
   // Categorias combináveis (AND entre si e com o resto).
   premium?: 'PREMIUM' | 'NAO_PREMIUM' | 'PREMIUM_GRATUITO' | 'NUNCA_PREMIUM';
   filiado?: 'SIM' | 'NAO';
@@ -123,6 +124,7 @@ export function resumoPublico(p: Publico): string {
   if (p.inativosDias) partes.push(`Inativos ${p.inativosDias}d`);
   if (p.versaoMenorQue) partes.push(`Desatualizados (< ${p.versaoMenorQue})`);
   if (p.versaoIgual) partes.push(`Versão ${p.versaoIgual}`);
+  if (p.versaoMaiorOuIgual) partes.push(`Versão ${p.versaoMaiorOuIgual}+`);
   partes.push(...rotulosCategoria(p));
   return partes.join(' · ');
 }
@@ -199,10 +201,14 @@ export async function tokensDoPublico(
 
   const corte = p.versaoMenorQue;
   const exata = p.versaoIgual;
+  const minimo = p.versaoMaiorOuIgual;
   const tokens = disp
     .filter((d) => {
       if (corte && !(d.appVersao == null || compararVersao(d.appVersao, corte) < 0)) return false;
       if (exata && !(d.appVersao != null && compararVersao(d.appVersao, exata) === 0)) return false;
+      // "Dessa versão pra cima": só aparelhos com versão conhecida >= o mínimo
+      // (sem versão reportada NÃO entra — não dá para garantir que é recente).
+      if (minimo && !(d.appVersao != null && compararVersao(d.appVersao, minimo) >= 0)) return false;
       return true;
     })
     .map((d) => d.token);

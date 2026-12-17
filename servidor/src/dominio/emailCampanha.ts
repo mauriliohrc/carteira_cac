@@ -111,7 +111,7 @@ export interface ConteudoCampanha {
  * TEM ao menos um aparelho que casa. `null` = sem filtro de versão.
  */
 async function usuariosComVersao(p: Publico): Promise<Set<string> | null> {
-  if (!p.versaoMenorQue && !p.versaoIgual) return null;
+  if (!p.versaoMenorQue && !p.versaoIgual && !p.versaoMaiorOuIgual) return null;
   const disp = await prisma.dispositivoPush.findMany({
     where: { ativo: true, usuarioId: { not: null } },
     select: { usuarioId: true, appVersao: true },
@@ -124,6 +124,9 @@ async function usuariosComVersao(p: Publico): Promise<Set<string> | null> {
     if (p.versaoMenorQue && !(d.appVersao == null || compararVersao(d.appVersao, p.versaoMenorQue) < 0))
       continue;
     if (p.versaoIgual && !(d.appVersao != null && compararVersao(d.appVersao, p.versaoIgual) === 0))
+      continue;
+    // "Dessa versão pra cima": só versão conhecida >= o mínimo (igual ao push).
+    if (p.versaoMaiorOuIgual && !(d.appVersao != null && compararVersao(d.appVersao, p.versaoMaiorOuIgual) >= 0))
       continue;
     ok.add(d.usuarioId);
   }

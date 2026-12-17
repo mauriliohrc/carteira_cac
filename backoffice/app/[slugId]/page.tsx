@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import { BotoesCompartilhar } from './BotoesCompartilhar';
 import { buscarAnuncioPublico, MercadoDetalhe, metadataAnuncio } from './MercadoPublico';
+import { AbrirNoApp } from './AbrirNoApp';
 
 /**
  * Página PÚBLICA de uma notícia, servida no subdomínio
@@ -71,6 +72,59 @@ async function noHostDeMercado(): Promise<boolean> {
   return host.startsWith('mercado.');
 }
 
+async function noHostDeResgatar(): Promise<boolean> {
+  const host = (await headers()).get('host') ?? '';
+  return host.startsWith('resgatar.');
+}
+
+const RESGATAR = 'https://resgatar.carteiracac.com';
+
+/**
+ * Converte o slug de `resgatar.carteiracac.com/<slug>` no deep link do app
+ * (`cacbrasil:///<tela>`). Aceita apelidos de tela (premium, indicacao, liga…) e
+ * — como as notícias — um slug terminando em `-<id>`, que abre a notícia no app.
+ * Qualquer outro slug vira caminho direto (sanitizado), para telas futuras.
+ */
+const APELIDOS_TELA: Record<string, string> = {
+  premium: 'premium',
+  assinar: 'premium',
+  assinatura: 'premium',
+  indicacao: 'indicacao',
+  indique: 'indicacao',
+  indicar: 'indicacao',
+  liga: 'filiacao',
+  filiacao: 'filiacao',
+  'filie-se': 'filiacao',
+  provas: 'provas',
+  habitualidade: 'habitualidade',
+};
+
+/** Texto do preview (OG) por tela, para o link ficar bonito no WhatsApp. */
+const TITULO_TELA: Record<string, string> = {
+  premium: 'Teste o Premium — 1º mês grátis',
+  indicacao: 'Indique e ganhe Premium',
+  filiacao: 'Filie-se à Liga Brasil',
+  provas: 'Provas da Liga',
+  habitualidade: 'Sua habitualidade em dia',
+};
+
+function telaDoSlug(slug: string): string {
+  const s = slug.toLowerCase();
+  if (APELIDOS_TELA[s]) return APELIDOS_TELA[s];
+  // Estilo notícia: termina em "-<id>" (cuid, sem hífen) → abre a notícia no app.
+  const i = s.lastIndexOf('-');
+  if (i >= 0) {
+    const id = slug.slice(i + 1);
+    if (/^[a-z0-9]{10,}$/i.test(id)) return `noticias/${id}`;
+  }
+  // Fallback: usa o próprio slug como caminho (só caracteres de rota).
+  return s.replace(/[^a-z0-9/_-]/g, '') || 'premium';
+}
+
+function deeplinkDaTela(tela: string): string {
+  return `cacbrasil:///${tela}`;
+}
+
 async function buscar(id: string): Promise<Noticia | null> {
   try {
     // O endpoint serve apenas status PUBLICADA — rascunho responde 404.
@@ -117,6 +171,30 @@ export async function generateMetadata({
     const { slugId } = await params;
     const a = await buscarAnuncioPublico(idDoSlug(slugId));
     return metadataAnuncio(a, slugId);
+  }
+  if (await noHostDeResgatar()) {
+    const { slugId } = await params;
+    const tela = telaDoSlug(slugId);
+    const titulo = TITULO_TELA[tela] ?? 'Abrir no Carteira CAC';
+    const descricao = 'Toque para abrir direto no app Carteira CAC.';
+    const og = 'https://www.carteiracac.com/og-image.png';
+    const url = `${RESGATAR}/${slugId}`;
+    return {
+      metadataBase: new URL(RESGATAR),
+      title: `${titulo} — Carteira CAC`,
+      description: descricao,
+      alternates: { canonical: url },
+      openGraph: {
+        type: 'website',
+        locale: 'pt_BR',
+        title: titulo,
+        description: descricao,
+        url,
+        siteName: 'Carteira CAC',
+        images: [{ url: og, width: 1200, height: 630, alt: titulo }],
+      },
+      twitter: { card: 'summary_large_image', title: titulo, description: descricao, images: [og] },
+    };
   }
   if (!(await noHostDeNoticias())) return {};
   const { slugId } = await params;
@@ -176,6 +254,13 @@ export default async function PaginaNoticiaPublica({
     const a = await buscarAnuncioPublico(idDoSlug(slugId));
     if (!a) notFound();
     return <MercadoDetalhe anuncio={a} />;
+  }
+
+  // Abrir no app: host resgatar.* → redireciona pro esquema cacbrasil:// da tela.
+  if (await noHostDeResgatar()) {
+    const { slugId } = await params;
+    const tela = telaDoSlug(slugId);
+    return <AbrirNoApp deeplink={deeplinkDaTela(tela)} titulo={TITULO_TELA[tela] ?? 'Abrindo…'} />;
   }
 
   // Fora dos subdomínios de notícias/mercado este catch-all não serve nada

@@ -281,6 +281,8 @@ function ConteudoEmail() {
   const [soDesatualizados, setSoDesatualizados] = useState(false);
   const [versaoIgualAtivo, setVersaoIgualAtivo] = useState(false);
   const [versaoIgual, setVersaoIgual] = useState('');
+  const [versaoMinAtivo, setVersaoMinAtivo] = useState(false);
+  const [versaoMin, setVersaoMin] = useState('');
 
   // ---- agendamento ----
   const [agendar, setAgendar] = useState(false);
@@ -320,6 +322,7 @@ function ConteudoEmail() {
     if (excluirAtivo && excluirIds.length) p.excluirEntidadeIds = excluirIds;
     if (soDesatualizados && versoes?.latest) p.versaoMenorQue = versoes.latest;
     if (versaoIgualAtivo && versaoIgual) p.versaoIgual = versaoIgual;
+    if (versaoMinAtivo && versaoMin) p.versaoMaiorOuIgual = versaoMin;
     return p;
   }, [
     base,
@@ -338,6 +341,8 @@ function ConteudoEmail() {
     soDesatualizados,
     versaoIgualAtivo,
     versaoIgual,
+    versaoMinAtivo,
+    versaoMin,
     versoes,
   ]);
 
@@ -521,6 +526,8 @@ function ConteudoEmail() {
     setSoDesatualizados(!!a.publico.versaoMenorQue);
     setVersaoIgualAtivo(!!a.publico.versaoIgual);
     setVersaoIgual(a.publico.versaoIgual ?? '');
+    setVersaoMinAtivo(!!a.publico.versaoMaiorOuIgual);
+    setVersaoMin(a.publico.versaoMaiorOuIgual ?? '');
     setHorario(a.horario);
     setDiasSemana(a.diasSemana);
     setInicioEm(a.inicioEm ?? hojeBrasilia());
@@ -883,6 +890,32 @@ function ConteudoEmail() {
                   .map((v) => (
                     <option key={v.versao} value={v.versao!}>
                       {v.versao} ({v.usuarios})
+                    </option>
+                  ))}
+              </select>
+            )}
+          </div>
+          <div className="campo">
+            <label
+              className="radio-opcao"
+              style={versoes?.versoes?.length ? { marginBottom: 6 } : { marginBottom: 6, opacity: 0.6 }}
+            >
+              <input
+                type="checkbox"
+                checked={versaoMinAtivo}
+                disabled={!versoes?.versoes?.length}
+                onChange={(e) => setVersaoMinAtivo(e.target.checked)}
+              />{' '}
+              Dessa versão pra cima
+            </label>
+            {versaoMinAtivo && (
+              <select value={versaoMin} onChange={(e) => setVersaoMin(e.target.value)}>
+                <option value="">Escolha a versão mínima…</option>
+                {versoes?.versoes
+                  ?.filter((v) => v.versao)
+                  .map((v) => (
+                    <option key={v.versao} value={v.versao!}>
+                      {v.versao} e acima
                     </option>
                   ))}
               </select>

@@ -2,7 +2,7 @@ import { prisma } from '../db/cliente.js';
 import {
   CHAVE_AUTOMACOES,
   CHAVE_LIMITES_WHATS,
-  CHAVE_MARCO_AUTOMACOES,
+  gravarBool,
   gravarTexto,
   lerBool,
   lerTexto,
@@ -27,7 +27,7 @@ import { registrarLog } from '../log/auditoria.js';
 export type Gatilho = 'BOAS_VINDAS' | 'PREMIUM_1D' | 'SEM_ARMA_7D' | 'INATIVO_30D' | 'WINBACK';
 export type Canal = 'WHATSAPP' | 'PUSH';
 
-export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string }[] = [
+export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string; tempo?: boolean }[] = [
   {
     id: 'BOAS_VINDAS',
     rotulo: 'Boas-vindas (no cadastro)',
@@ -39,16 +39,19 @@ export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string }[] = [
     descricao:
       'Oferece 1 mês grátis de Premium a quem não é premium, 1 dia após o cadastro. ' +
       'No push, tocar abre o paywall (tela de assinatura). Enviado uma vez por usuário.',
+    tempo: true,
   },
   {
     id: 'SEM_ARMA_7D',
     rotulo: '7 dias sem cadastrar arma',
     descricao: 'Lembrete para cadastrar documentação/armas após 7 dias sem acervo.',
+    tempo: true,
   },
   {
     id: 'INATIVO_30D',
     rotulo: '30 dias sem acessar o app',
     descricao: 'Reengajamento: enviado uma vez a quem passa 30 dias sem abrir o aplicativo.',
+    tempo: true,
   },
   {
     id: 'WINBACK',
@@ -370,17 +373,54 @@ export function dispararBoasVindas(usuario: UsuarioAlvo): void {
   void dispararGatilho(usuario, 'BOAS_VINDAS').catch(() => {});
 }
 
+// --- Retroativo x "só a partir de agora", POR GATILHO de tempo --------------
+// Cada gatilho de tempo guarda se vale para a base inteira (retroativo) ou só
+// para quem cruzar o prazo DEPOIS da data em que foi habilitado (`desde`).
+// Default = NÃO retroativo (comportamento seguro: não despeja na base antiga).
+const chaveRetro = (g: Gatilho) => `automacao_retroativo_${g}`;
+const chaveDesde = (g: Gatilho) => `automacao_desde_${g}`;
+
+export async function lerRetroativoGatilho(g: Gatilho): Promise<boolean> {
+  return lerBool(chaveRetro(g), false);
+}
+export async function lerDesdeGatilho(g: Gatilho): Promise<string | null> {
+  return lerTexto(chaveDesde(g));
+}
 /**
- * Marco de ativação das automações de tempo. Fixado na 1ª execução da varredura
- * (lazy). A partir daí, só usuários que cruzam o prazo DEPOIS do marco entram —
- * a base antiga nunca "vence de uma vez".
+ * Define o modo do gatilho. Ao (re)entrar em "só a partir de agora" — vindo de
+ * retroativo ou sem âncora — fixa `desde = agora`, para a janela passar a contar
+ * a partir deste momento (é a "data de ativação" que o admin escolheu).
  */
-async function marcoDeAtivacao(): Promise<Date> {
-  const txt = await lerTexto(CHAVE_MARCO_AUTOMACOES);
-  if (txt) return new Date(txt);
-  const agora = new Date();
-  await gravarTexto(CHAVE_MARCO_AUTOMACOES, agora.toISOString());
-  return agora;
+export async function definirRetroativoGatilho(g: Gatilho, retroativo: boolean): Promise<void> {
+  const antes = await lerBool(chaveRetro(g), false);
+  await gravarBool(chaveRetro(g), retroativo);
+  if (!retroativo && (antes || !(await lerTexto(chaveDesde(g))))) {
+    await gravarTexto(chaveDesde(g), new Date().toISOString());
+  }
+}
+
+/**
+ * Início (piso) da janela de um gatilho de tempo. `null` = retroativo (sem piso:
+ * pega toda a base histórica). Senão, conta a partir de `desde` menos o prazo.
+ *
+ * Sem `desde` ainda (gatilho nunca configurado): fixa `desde = AGORA` de forma
+ * preguiçosa. NÃO usa mais o marco global — que, por ser do lançamento, fazia a
+ * janela cobrir a base inteira (foi a causa do envio em massa). Ancorando em
+ * agora, a janela nasce vazia e cresce só pra frente.
+ */
+async function inicioJanela(g: Gatilho, prazoDias: number): Promise<Date | null> {
+  if (await lerRetroativoGatilho(g)) return null;
+  let desdeTxt = await lerDesdeGatilho(g);
+  if (!desdeTxt) {
+    desdeTxt = new Date().toISOString();
+    await gravarTexto(chaveDesde(g), desdeTxt);
+  }
+  return new Date(new Date(desdeTxt).getTime() - prazoDias * 86_400_000);
+}
+
+/** Monta o filtro de data: com piso (janela) ou só teto (retroativo). */
+function faixa(gte: Date | null, lt: Date): { gte?: Date; lt: Date } {
+  return gte ? { gte, lt } : { lt };
 }
 
 /**
@@ -437,12 +477,12 @@ async function varrer(
 let rodandoSweep = false;
 
 /**
- * Varredura periódica dos gatilhos de tempo: 7 dias sem arma e 30 dias sem
- * acessar o app. Boas-vindas não entra aqui (só no cadastro). Para não atingir
- * a base histórica de uma vez, cada gatilho considera só quem cruza o prazo
- * DEPOIS do marco de ativação (janela [marco - prazo, agora - prazo)). No
- * instante do marco a janela é vazia; com o tempo inclui, aos poucos, só quem
- * naturalmente vence o prazo. Espaça os envios para não disparar em rajada.
+ * Varredura periódica dos gatilhos de tempo: 1 dia (Premium), 7 dias sem arma e
+ * 30 dias sem acessar o app. Boas-vindas não entra aqui (só no cadastro). Para
+ * não atingir a base histórica de uma vez, cada gatilho tem um piso de janela
+ * (ver `inicioJanela`): "só a partir de agora" conta a partir da data em que foi
+ * habilitado; "retroativo" pega toda a base. Espaça os envios (fila) para não
+ * disparar em rajada.
  */
 export async function processarAutomacoes(): Promise<void> {
   if (rodandoSweep) return;
@@ -454,7 +494,6 @@ export async function processarAutomacoes(): Promise<void> {
   rodandoSweep = true;
   try {
     await garantirModelosPadrao();
-    const marco = await marcoDeAtivacao();
     const agora = Date.now();
 
     // Boas-vindas PENDENTES: cadastros recentes cujo push/WhatsApp ainda não foi
@@ -464,42 +503,35 @@ export async function processarAutomacoes(): Promise<void> {
     await varrer({ ativo: true, criadoEm: { gte: new Date(agora - 3 * 86_400_000) } }, 'BOAS_VINDAS');
 
     // 1 dia após o cadastro — oferta de Premium grátis, só para quem NÃO é
-    // premium. criadoEm ∈ [marco-1d, agora-1d).
+    // premium. Piso da janela depende do modo (retroativo x a partir da data).
+    const iniPremium = await inicioJanela('PREMIUM_1D', DIAS_PREMIUM_1);
     await varrer(
       {
         ativo: true,
         premium: false,
-        criadoEm: {
-          gte: new Date(marco.getTime() - DIAS_PREMIUM_1 * 86_400_000),
-          lt: new Date(agora - DIAS_PREMIUM_1 * 86_400_000),
-        },
+        criadoEm: faixa(iniPremium, new Date(agora - DIAS_PREMIUM_1 * 86_400_000)),
       },
       'PREMIUM_1D'
     );
 
-    // 7 dias sem cadastrar arma: criadoEm ∈ [marco-7d, agora-7d), sem arma, ativo.
+    // 7 dias sem cadastrar arma, sem arma, ativo.
+    const iniSemArma = await inicioJanela('SEM_ARMA_7D', DIAS_SEM_ARMA);
     await varrer(
       {
         ativo: true,
-        criadoEm: {
-          gte: new Date(marco.getTime() - DIAS_SEM_ARMA * 86_400_000),
-          lt: new Date(agora - DIAS_SEM_ARMA * 86_400_000),
-        },
+        criadoEm: faixa(iniSemArma, new Date(agora - DIAS_SEM_ARMA * 86_400_000)),
         registrosSync: { none: { tipo: 'armas', removido: false } },
       },
       'SEM_ARMA_7D'
     );
 
-    // 30 dias sem acessar o app: ultimoAcessoEm ∈ [marco-30d, agora-30d), ativo.
-    // (Se os modelos do gatilho estiverem desativados, nada é enviado/registrado
-    // — passa a valer quando o admin habilitar.)
+    // 30 dias sem acessar o app. (Se os modelos do gatilho estiverem desativados,
+    // nada é enviado/registrado — passa a valer quando o admin habilitar.)
+    const iniInativo = await inicioJanela('INATIVO_30D', DIAS_INATIVO);
     await varrer(
       {
         ativo: true,
-        ultimoAcessoEm: {
-          gte: new Date(marco.getTime() - DIAS_INATIVO * 86_400_000),
-          lt: new Date(agora - DIAS_INATIVO * 86_400_000),
-        },
+        ultimoAcessoEm: faixa(iniInativo, new Date(agora - DIAS_INATIVO * 86_400_000)),
       },
       'INATIVO_30D'
     );
@@ -536,13 +568,24 @@ export async function drenarFilaWhats(): Promise<void> {
     const limites = await lerLimitesWhats();
     const usados = await usoWhatsHoje();
 
+    // Só drena gatilhos cujo modelo de WhatsApp está ATIVO. Desligar um gatilho
+    // passa a congelar também o que já está na fila dele (antes o dreno mandava
+    // qualquer PENDENTE — foi o que deixou a fila escoar com o modelo desligado).
+    const ativos = await prisma.modeloMensagem.findMany({
+      where: { canal: 'WHATSAPP', ativo: true },
+      select: { gatilho: true },
+    });
+    const gatilhosAtivos = new Set(ativos.map((m) => m.gatilho));
+
     while (true) {
       if (!dentroDaJanelaAutomacoes()) break; // fora da janela: espera a próxima
       if (!estaConectado()) break; // WhatsApp offline: tenta na próxima rodada
 
-      // Gatilhos ainda abaixo do teto de hoje.
-      const tiposOk = Object.keys(limites).filter((t) => (usados[t] ?? 0) < limites[t]);
-      if (!tiposOk.length) break; // todos no teto: nada mais sai hoje
+      // Gatilhos com modelo ativo E ainda abaixo do teto de hoje.
+      const tiposOk = Object.keys(limites).filter(
+        (t) => gatilhosAtivos.has(t) && (usados[t] ?? 0) < limites[t]
+      );
+      if (!tiposOk.length) break; // nada elegível: nada mais sai agora
 
       const item = await prisma.filaWhatsApp.findFirst({
         where: { status: 'PENDENTE', tipo: { in: tiposOk } },

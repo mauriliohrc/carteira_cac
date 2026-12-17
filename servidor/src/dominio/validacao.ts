@@ -208,6 +208,9 @@ export const publicoPushSchema = z
     versaoMenorQue: z.string().trim().max(20).optional(),
     /** Só aparelhos EXATAMENTE nesta versão do app (atualizados nesta versão). */
     versaoIgual: z.string().trim().max(20).optional(),
+    /** Só aparelhos cuja versão do app é MAIOR OU IGUAL a esta (dessa versão pra
+     *  cima). Apps sem versão reportada NÃO entram. */
+    versaoMaiorOuIgual: z.string().trim().max(20).optional(),
     /**
      * Categorias de conta — filtros combináveis (AND com os demais, e entre si).
      * Ausente = sem restrição. Premium/filiação vêm de UsuarioApp; `acervos`

@@ -17,6 +17,10 @@ import {
   lerLimitesWhats,
   gravarLimitesWhats,
   usoWhatsHoje,
+  lerRetroativoGatilho,
+  lerDesdeGatilho,
+  definirRetroativoGatilho,
+  type Gatilho,
 } from '../whatsapp/automacoes.js';
 import { CHAVE_AUTOMACOES, CHAVE_SALVAR_CONTATO, gravarBool, lerBool } from '../config/configStore.js';
 import { z } from 'zod';
@@ -164,9 +168,33 @@ export async function rotasWhatsAdmin(app: FastifyInstance) {
       lerLimitesWhats(),
       usoWhatsHoje(),
     ]);
+    // Modo de cada gatilho de tempo: retroativo (base inteira) x só a partir da
+    // data em que foi habilitado (`desde`).
+    const temporais = GATILHOS.filter((g) => g.tempo).map((g) => g.id);
+    const retroativo: Record<string, boolean> = {};
+    const desde: Record<string, string | null> = {};
+    for (const g of temporais) {
+      retroativo[g] = await lerRetroativoGatilho(g);
+      desde[g] = await lerDesdeGatilho(g);
+    }
     // `ativo` é o interruptor-mestre: com ele desligado, nenhum gatilho dispara.
     // `limites`/`usoHoje` = tetos diários de WhatsApp por gatilho e o já enviado hoje.
-    return { ativo, gatilhos: GATILHOS, modelos, limites, usoHoje };
+    return { ativo, gatilhos: GATILHOS, modelos, limites, usoHoje, retroativo, desde };
+  });
+
+  // Modo retroativo x "só a partir de agora" de um gatilho de tempo.
+  app.patch('/api/admin/mensagens-automaticas/retroativo', async (req) => {
+    const idsValidos = GATILHOS.filter((g) => g.tempo).map((g) => g.id) as [string, ...string[]];
+    const { gatilho, retroativo } = z
+      .object({ gatilho: z.enum(idsValidos), retroativo: z.boolean() })
+      .parse(req.body);
+    await definirRetroativoGatilho(gatilho as Gatilho, retroativo);
+    return {
+      ok: true,
+      gatilho,
+      retroativo,
+      desde: await lerDesdeGatilho(gatilho as Gatilho),
+    };
   });
 
   // Liga/desliga TODAS as mensagens automáticas de uma vez.

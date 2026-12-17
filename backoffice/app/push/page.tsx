@@ -116,6 +116,8 @@ function Push() {
   const [soDesatualizados, setSoDesatualizados] = useState(false);
   const [versaoIgualAtivo, setVersaoIgualAtivo] = useState(false);
   const [versaoIgual, setVersaoIgual] = useState('');
+  const [versaoMinAtivo, setVersaoMinAtivo] = useState(false);
+  const [versaoMin, setVersaoMin] = useState('');
   const [versoes, setVersoes] = useState<AppVersoes | null>(null);
   const [semArma, setSemArma] = useState(false);
   const [semEmail, setSemEmail] = useState(false);
@@ -300,6 +302,8 @@ function Push() {
     setSoDesatualizados(!!pub.versaoMenorQue);
     setVersaoIgualAtivo(!!pub.versaoIgual);
     setVersaoIgual(pub.versaoIgual ?? '');
+    setVersaoMinAtivo(!!pub.versaoMaiorOuIgual);
+    setVersaoMin(pub.versaoMaiorOuIgual ?? '');
   }
 
   /** Reconstrói o destino/deep-link (inverso de `dadosDoEnvio`) ao editar. */
@@ -387,6 +391,7 @@ function Push() {
     if (excluirEntidades && excluirIds.length) pub.excluirEntidadeIds = excluirIds;
     if (soDesatualizados && versoes?.latest) pub.versaoMenorQue = versoes.latest;
     if (versaoIgualAtivo && versaoIgual) pub.versaoIgual = versaoIgual;
+    if (versaoMinAtivo && versaoMin) pub.versaoMaiorOuIgual = versaoMin;
     return pub;
   }
 
@@ -394,7 +399,8 @@ function Push() {
     (base !== 'USUARIO' || !!usuarioId) &&
     (!permiteFiltroConta || !entidadeAtiva || !!entidadeId) &&
     (!permiteFiltroConta || !inativosAtivo || dias >= 1) &&
-    (!versaoIgualAtivo || !!versaoIgual);
+    (!versaoIgualAtivo || !!versaoIgual) &&
+    (!versaoMinAtivo || !!versaoMin);
 
   const agendamentoValido =
     !!titulo &&
@@ -863,6 +869,39 @@ function Push() {
                       ))}
                   </select>
                 )}
+
+                <label
+                  className="radio-opcao"
+                  style={{
+                    cursor: versoes?.versoes?.length ? 'pointer' : 'not-allowed',
+                    opacity: versoes?.versoes?.length ? 1 : 0.6,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={versaoMinAtivo}
+                    onChange={(e) => setVersaoMinAtivo(e.target.checked)}
+                    disabled={!versoes?.versoes?.length}
+                    style={{ width: 'auto' }}
+                  />
+                  Dessa versão pra cima
+                </label>
+                {versaoMinAtivo && (
+                  <select
+                    value={versaoMin}
+                    onChange={(e) => setVersaoMin(e.target.value)}
+                    style={{ marginLeft: 26, maxWidth: 240 }}
+                  >
+                    <option value="">Escolha a versão mínima…</option>
+                    {versoes?.versoes
+                      ?.filter((v) => v.versao)
+                      .map((v) => (
+                        <option key={v.versao} value={v.versao as string}>
+                          {v.versao} e acima
+                        </option>
+                      ))}
+                  </select>
+                )}
               </div>
             </div>
           )}
@@ -1060,9 +1099,11 @@ function Push() {
           versaoRotulo={
             versaoIgualAtivo && versaoIgual
               ? `Somente versão ${versaoIgual}`
-              : soDesatualizados && versoes?.latest
-                ? `Desatualizados (< ${versoes.latest})`
-                : 'Todas as versões'
+              : versaoMinAtivo && versaoMin
+                ? `Versão ${versaoMin} e acima`
+                : soDesatualizados && versoes?.latest
+                  ? `Desatualizados (< ${versoes.latest})`
+                  : 'Todas as versões'
           }
           enviando={enviando}
           aoCancelar={() => setPrevia(null)}
