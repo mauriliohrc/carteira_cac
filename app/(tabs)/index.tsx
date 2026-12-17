@@ -15,6 +15,7 @@ import { SecaoCompeticoesPainel } from '@/competicoes/SecaoCompeticoesPainel';
 import { SecaoProvasPainel } from '@/provas/SecaoProvasPainel';
 import { ResumoHabitualidade } from '@/ui/habitualidade';
 import { obterFiliacao, filiacaoVigente } from '@/db/filiacoes';
+import { obterIndicacao, type ResumoIndicacao } from '@/crescimento/api';
 import { CHAVES, lerConfig } from '@/db/config';
 import type { Filiacao } from '@/domain/tipos';
 
@@ -51,6 +52,17 @@ export default function Painel() {
         );
       })().catch(() => {});
     }, [premium])
+  );
+
+  // Progresso da indicação, para o card do painel mostrar momentum (prova social
+  // de que o programa funciona) em vez de uma chamada genérica. Só busca para
+  // quem já tem acervo — é quando o card aparece. Falha (anônimo/offline) → null.
+  const [indicacao, setIndicacao] = useState<ResumoIndicacao | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (semNada) return;
+      obterIndicacao().then(setIndicacao).catch(() => {});
+    }, [semNada])
   );
 
   return (
@@ -149,7 +161,9 @@ export default function Painel() {
           <View style={{ flex: 1 }}>
             <Text style={p.indicacaoTitulo}>Indique e ganhe 1 mês de Premium</Text>
             <Text style={p.indicacaoSub}>
-              Convide outros CACs: quando cadastrarem o primeiro documento, você ganha.
+              {indicacao && indicacao.convidados > 0
+                ? `${indicacao.convidados} convidado${indicacao.convidados > 1 ? 's' : ''} · ${indicacao.creditados} ${indicacao.creditados === 1 ? 'mês ganho' : 'meses ganhos'} — convide mais.`
+                : 'Convide outros CACs: quando cadastrarem o primeiro documento, você ganha.'}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textoFraco} />

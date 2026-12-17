@@ -122,6 +122,15 @@ function comTimeout<T>(promessa: Promise<T>, ms: number, aoEstourar: T): Promise
 
 let conectado = false;
 let iniciando: Promise<void> | null = null;
+/**
+ * Cache dos produtos da loja (por SKU), preenchido quando a vitrine carrega.
+ * No Android o fluxo de compra PRECISA do `offerToken` do produto; sem cache,
+ * `comprarPlano` refazia um `fetchProducts` (mais um timeout de 8s) logo depois
+ * de `carregarOfertas` já ter buscado o mesmo produto — o usuário tocava
+ * "Começar" e esperava a 2ª busca ANTES da sheet do Google abrir (parecia
+ * travado). Guardando aqui, a compra reaproveita o que a vitrine já buscou.
+ */
+const produtosCache = new Map<string, ProductSubscription>();
 /** Resolve a compra em andamento quando o evento correspondente chega. */
 let pendente: ((sucesso: boolean) => void) | null = null;
 /** AppContext registra aqui para reagir a compras/renovações fora do paywall. */
@@ -415,15 +424,30 @@ export async function consultarPremium(): Promise<boolean> {
   return consultarPremiumCache();
 }
 
+/**
+ * Busca produtos de assinatura e os guarda no cache por SKU. Uma 2ª tentativa
+ * quando a 1ª vem vazia: no Android o Play costuma só popular a lista na 2ª
+ * passada (billing recém-aberto / cache frio) — era um dos modos de falha que
+ * fazia a compra lançar "plano não encontrado" com o plano existindo.
+ */
+async function buscarProdutosAssinatura(skus: string[]): Promise<ProductSubscription[]> {
+  const buscar = () =>
+    comTimeout(
+      fetchProducts({ skus, type: 'subs' }) as Promise<ProductSubscription[]>,
+      8_000,
+      [] as ProductSubscription[]
+    );
+  let produtos = await buscar();
+  if (produtos.length === 0) produtos = await buscar();
+  for (const p of produtos) produtosCache.set(p.id, p);
+  return produtos;
+}
+
 /** Planos disponíveis com preço da loja. Vazio se a loja não respondeu. */
 export async function carregarOfertas(): Promise<OfertaPlano[]> {
   await iniciarBilling();
   if (!conectado) return [];
-  const produtos = await comTimeout(
-    fetchProducts({ skus: [...PRODUTOS_ASSINATURA], type: 'subs' }) as Promise<ProductSubscription[]>,
-    8_000,
-    [] as ProductSubscription[]
-  );
+  const produtos = await buscarProdutosAssinatura([...PRODUTOS_ASSINATURA]);
   const porId = new Map(produtos.map((p) => [p.id, p]));
 
   return PLANOS.flatMap((meta) => {
@@ -552,11 +576,12 @@ export async function comprarPlano(id: IdPlano | typeof PRODUTO_PARCEIRO): Promi
   // pegamos a primeira oferta. No iOS o `apple.sku` basta.
   let ofertasAndroid: { sku: string; offerToken: string }[] | undefined;
   if (Platform.OS === 'android') {
-    const produtos = await comTimeout(
-      fetchProducts({ skus: [id], type: 'subs' }) as Promise<ProductSubscription[]>,
-      8_000,
-      [] as ProductSubscription[]
-    );
+    // Reaproveita o produto que a vitrine (`carregarOfertas`) já buscou — assim
+    // a sheet do Google abre na hora, sem um 2º fetch (timeout 8s) por cima.
+    // Só busca (com retry) se o cache não tiver (ex.: compra sem passar pelo
+    // paywall, ou vitrine que não respondeu).
+    const cacheado = produtosCache.get(id);
+    const produtos = cacheado ? [cacheado] : await buscarProdutosAssinatura([id]);
     const prod = produtos.find((p) => p.id === id) as
       | {
           subscriptionOffers?: {

@@ -3,10 +3,11 @@ import { ambiente } from './config/ambiente.js';
 import { construirApp } from './app.js';
 import { iniciar as iniciarWhatsapp } from './whatsapp/cliente.js';
 import { registrarRetomada, retomar } from './whatsapp/dispatcher.js';
-import { iniciarAgendador } from './whatsapp/automacoes.js';
+import { iniciarAgendador, iniciarCronFilaWhats } from './whatsapp/automacoes.js';
 import { iniciarCronAssinaturas } from './dominio/assinaturaCron.js';
 import { iniciarCronBonus } from './dominio/crescimentoCron.js';
 import { iniciarCronPushAgendado } from './dominio/pushAgendadoCron.js';
+import { iniciarCronEmail } from './dominio/emailCron.js';
 
 const app = construirApp();
 
@@ -22,10 +23,12 @@ app
       iniciarWhatsapp().catch((e) => app.log.error({ e }, 'falha ao iniciar WhatsApp'));
     }
     retomar(); // retoma campanhas EM_ANDAMENTO após restart
-    iniciarAgendador(); // mensagens automáticas (boas-vindas / 7 dias sem arma)
+    iniciarAgendador(); // varredura: enfileira as automações de WhatsApp
+    iniciarCronFilaWhats(); // dreno da fila de WhatsApp (janela + intervalo anti-ban)
     iniciarCronAssinaturas(app.log); // rede de segurança: expira assinaturas vencidas
     iniciarCronBonus(app.log); // rede de segurança: rebaixa premium de bônus/indicação vencido
     iniciarCronPushAgendado(app.log); // dispara os pushes agendados no horário de Brasília
+    iniciarCronEmail(app.log); // drena a fila de e-mail, dispara agendados e avalia gatilhos
   })
   .catch((erro) => {
     app.log.error(erro);

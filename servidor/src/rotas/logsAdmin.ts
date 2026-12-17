@@ -16,6 +16,7 @@ export async function rotasLogsAdmin(app: FastifyInstance) {
       canal?: string;
       tipo?: string;
       usuarioId?: string;
+      busca?: string;
       pagina?: string;
       limite?: string;
     };
@@ -23,16 +24,37 @@ export async function rotasLogsAdmin(app: FastifyInstance) {
     const limite = Math.min(100, Math.max(1, Number(q.limite) || 30));
 
     const where: Prisma.LogNotificacaoWhereInput = {};
-    if (q.canal === 'WHATSAPP' || q.canal === 'PUSH') where.canal = q.canal;
+    if (q.canal === 'WHATSAPP' || q.canal === 'PUSH' || q.canal === 'EMAIL') where.canal = q.canal;
     if (
       q.tipo === 'BOAS_VINDAS' ||
+      q.tipo === 'PREMIUM_1D' ||
       q.tipo === 'SEM_ARMA_7D' ||
       q.tipo === 'INATIVO_30D' ||
       q.tipo === 'WINBACK' ||
-      q.tipo === 'NOTICIA'
+      q.tipo === 'NOTICIA' ||
+      q.tipo === 'CAMPANHA'
     )
       where.tipo = q.tipo;
     if (q.usuarioId) where.usuarioId = q.usuarioId;
+    // Filtro por usuário (nome/e-mail/CPF ou destino do envio).
+    const busca = q.busca?.trim();
+    if (busca) {
+      const digitos = busca.replace(/\D/g, '');
+      where.OR = [
+        { destino: { contains: busca } },
+        {
+          usuario: {
+            is: {
+              OR: [
+                { nome: { contains: busca } },
+                { email: { contains: busca } },
+                ...(digitos ? [{ cpf: { contains: digitos } }] : []),
+              ],
+            },
+          },
+        },
+      ];
+    }
 
     const [total, logs] = await Promise.all([
       prisma.logNotificacao.count({ where }),

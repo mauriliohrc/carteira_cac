@@ -6,9 +6,10 @@ import type { ConfigAsaasAdmin } from '@/lib/tipos';
 import { Protegido } from '../componentes/Protegido';
 import { SecaoLiga } from '../componentes/SecaoLiga';
 
-type AbaAjustes = 'whatsapp' | 'asaas' | 'liga' | 'app';
+type AbaAjustes = 'whatsapp' | 'email' | 'asaas' | 'liga' | 'app';
 const TABS: { id: AbaAjustes; rotulo: string }[] = [
   { id: 'whatsapp', rotulo: 'WhatsApp' },
+  { id: 'email', rotulo: 'E-mail' },
   { id: 'asaas', rotulo: 'Asaas' },
   { id: 'liga', rotulo: 'Liga' },
   { id: 'app', rotulo: 'App' },
@@ -49,7 +50,13 @@ function Ajustes() {
         </div>
       </div>
 
-      {aba === 'whatsapp' && <AuxilioJuridico />}
+      {aba === 'whatsapp' && (
+        <>
+          <AuxilioJuridico />
+          <LimitesWhats />
+        </>
+      )}
+      {aba === 'email' && <FrequenciaEmail />}
       {aba === 'asaas' && <IntegracaoAsaas />}
       {aba === 'liga' && <SecaoLiga />}
       {aba === 'app' && <VersaoApp />}
@@ -320,6 +327,206 @@ function IntegracaoAsaas() {
       <div style={{ marginTop: 12 }}>
         <button className="secundario pequeno" disabled={salvando} onClick={salvar}>
           {salvando ? 'Salvando…' : 'Salvar integração'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Tetos diários de envio de WhatsApp por automação (anti-ban). Centraliza aqui a
+ * configuração dos limites, com barra de progresso do que já foi enviado hoje.
+ */
+function LimitesWhats() {
+  const [gatilhos, setGatilhos] = useState<{ id: string; rotulo: string }[]>([]);
+  const [limites, setLimites] = useState<Record<string, number>>({});
+  const [usoHoje, setUsoHoje] = useState<Record<string, number>>({});
+  const [carregando, setCarregando] = useState(true);
+
+  const carregar = useCallback(async () => {
+    const r = await api<{
+      gatilhos: { id: string; rotulo: string }[];
+      limites: Record<string, number>;
+      usoHoje: Record<string, number>;
+    }>('/api/admin/mensagens-automaticas');
+    setGatilhos(r.gatilhos);
+    setLimites(r.limites ?? {});
+    setUsoHoje(r.usoHoje ?? {});
+    setCarregando(false);
+  }, []);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function salvar(id: string, valor: number) {
+    const r = await api<{ limites: Record<string, number> }>(
+      '/api/admin/mensagens-automaticas/limites',
+      { metodo: 'PATCH', corpo: { limites: { ...limites, [id]: valor } } }
+    );
+    setLimites(r.limites);
+  }
+
+  const comLimite = gatilhos.filter((g) => g.id in limites);
+
+  return (
+    <div className="cartao" style={{ marginBottom: 16 }}>
+      <h2 style={{ marginTop: 0, fontSize: 16 }}>Limites de envio por dia (WhatsApp)</h2>
+      <p className="subtitulo">
+        Teto diário de mensagens de WhatsApp por automação (anti-ban). O que passar do teto fica na
+        fila e sai no dia seguinte. Aumente aos poucos.
+      </p>
+      {carregando ? (
+        <p className="vazio">Carregando…</p>
+      ) : (
+        comLimite.map((g) => (
+          <LinhaLimite
+            key={g.id}
+            rotulo={g.rotulo}
+            limite={limites[g.id]}
+            usado={usoHoje[g.id] ?? 0}
+            aoSalvar={(v) => salvar(g.id, v)}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
+/** Anti-flood de e-mail: teto por usuário/dia + janela do anti-duplicado. */
+function FrequenciaEmail() {
+  const [tetoDia, setTetoDia] = useState(1);
+  const [antidupDias, setAntidupDias] = useState(7);
+  const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+  const [ok, setOk] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const r = await api<{ tetoDia: number; antidupDias: number }>('/api/admin/email/frequencia');
+    setTetoDia(r.tetoDia);
+    setAntidupDias(r.antidupDias);
+    setCarregando(false);
+  }, []);
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function salvar() {
+    setSalvando(true);
+    setOk(false);
+    try {
+      await api('/api/admin/email/frequencia', { metodo: 'PATCH', corpo: { tetoDia, antidupDias } });
+      setOk(true);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  if (carregando) return <div className="cartao"><p className="vazio">Carregando…</p></div>;
+
+  return (
+    <div className="cartao" style={{ marginBottom: 16 }}>
+      <h2 style={{ marginTop: 0, fontSize: 16 }}>Frequência de e-mail (anti-flood)</h2>
+      <p className="subtitulo">
+        Evita que a mesma pessoa receba muitos e-mails. O que passar do teto NÃO é descartado — fica
+        na fila e sai no dia seguinte, priorizando o mais importante. E-mails transacionais
+        (confirmação de conta / reset de senha) não entram nessa conta.
+      </p>
+      <div className="campo">
+        <label>Máximo de e-mails de marketing por pessoa por dia</label>
+        <input
+          type="number"
+          min={0}
+          value={tetoDia}
+          onChange={(e) => setTetoDia(Math.max(0, Number(e.target.value) || 0))}
+          style={{ width: 120 }}
+        />
+        <p className="subtitulo" style={{ margin: '4px 0 0' }}>0 = sem teto.</p>
+      </div>
+      <div className="campo">
+        <label>Não reenviar o mesmo assunto por (dias)</label>
+        <input
+          type="number"
+          min={0}
+          value={antidupDias}
+          onChange={(e) => setAntidupDias(Math.max(0, Number(e.target.value) || 0))}
+          style={{ width: 120 }}
+        />
+        <p className="subtitulo" style={{ margin: '4px 0 0' }}>
+          Anti-duplicado: ninguém recebe o mesmo assunto duas vezes nessa janela. 0 = desligado.
+        </p>
+      </div>
+      {ok && <div className="resultado-ok">Salvo.</div>}
+      <button className="secundario pequeno" disabled={salvando} onClick={salvar}>
+        {salvando ? 'Salvando…' : 'Salvar'}
+      </button>
+    </div>
+  );
+}
+
+function LinhaLimite({
+  rotulo,
+  limite,
+  usado,
+  aoSalvar,
+}: {
+  rotulo: string;
+  limite: number;
+  usado: number;
+  aoSalvar: (v: number) => Promise<void> | void;
+}) {
+  const [valor, setValor] = useState(limite);
+  const [salvando, setSalvando] = useState(false);
+  useEffect(() => setValor(limite), [limite]);
+
+  const pct = limite > 0 ? Math.min(100, Math.round((usado / limite) * 100)) : 100;
+  const cor = pct >= 100 ? 'var(--perigo)' : pct >= 80 ? '#C9A227' : 'var(--acento)';
+
+  async function salvar() {
+    setSalvando(true);
+    try {
+      await aoSalvar(valor);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div style={{ padding: '12px 0', borderTop: '1px solid var(--borda)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+        <strong>{rotulo}</strong>
+        <span style={{ fontSize: 13 }}>
+          Hoje: <strong>{usado}</strong> / {limite}{' '}
+          <span style={{ color: cor, fontWeight: 700 }}>({pct}%)</span>
+        </span>
+      </div>
+      <div
+        style={{
+          height: 8,
+          borderRadius: 999,
+          background: 'var(--superficie-2)',
+          overflow: 'hidden',
+          margin: '8px 0 10px',
+        }}
+      >
+        <div style={{ width: `${pct}%`, height: '100%', background: cor, transition: 'width .3s' }} />
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input
+          type="number"
+          min={0}
+          value={valor}
+          onChange={(e) => setValor(Math.max(0, Number(e.target.value) || 0))}
+          style={{ width: 110 }}
+          aria-label={`Máximo por dia — ${rotulo}`}
+        />
+        <span className="subtitulo" style={{ margin: 0 }}>máx/dia</span>
+        <button
+          className="secundario pequeno"
+          disabled={salvando || valor === limite}
+          onClick={salvar}
+        >
+          {salvando ? 'Salvando…' : 'Salvar'}
         </button>
       </div>
     </div>

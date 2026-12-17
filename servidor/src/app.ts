@@ -23,6 +23,8 @@ import { rotasContatosAdmin } from './rotas/contatosAdmin.js';
 import { rotasDashboardAdmin } from './rotas/dashboardAdmin.js';
 import { rotasNoticias } from './rotas/noticias.js';
 import { rotasPushAdmin } from './rotas/pushAdmin.js';
+import { rotasEmailAdmin } from './rotas/emailAdmin.js';
+import { rotasPublicoEmail } from './rotas/publicoEmail.js';
 import { rotasLogsAdmin } from './rotas/logsAdmin.js';
 import { rotasLogsEmailAdmin } from './rotas/logsEmailAdmin.js';
 import { rotasWhatsChatAdmin } from './rotas/whatsChatAdmin.js';
@@ -133,6 +135,8 @@ export function construirApp() {
   app.register(rotasContatosAdmin);
   app.register(rotasNoticias);
   app.register(rotasPushAdmin);
+  app.register(rotasEmailAdmin);
+  app.register(rotasPublicoEmail);
   app.register(rotasLogsAdmin);
   app.register(rotasLogsEmailAdmin);
   app.register(rotasWhatsAdmin);

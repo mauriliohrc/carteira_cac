@@ -505,6 +505,9 @@ model UsuarioApp {
   winbackParceiroEm        DateTime?
   /// Quando aceitou o EULA do marketplace (exigido antes de anunciar). Null = nunca.
   aceitouEulaMarketplaceEm DateTime?
+  /// Quando pediu para não receber mais e-mails de marketing (link "descadastrar").
+  /// Null = recebe campanhas. Não afeta e-mails transacionais (verificação/reset).
+  emailMarketingOptOutEm   DateTime?
   /// Código de indicação PRÓPRIO deste usuário (compartilhável). Gerado sob
   /// demanda, estável e único. Quem se cadastra com ele vira uma Indicacao.
   codigoIndicacao          String?   @unique
@@ -1264,6 +1267,172 @@ model PushAgendado {
 
   @@index([ativo])
   @@map("pushes_agendados")
+}
+
+// ============================================================================
+// MÁQUINA DE E-MAIL (marketing/conversão) — espelha a mecânica de PUSH, com
+// rastreamento por destinatário (abertura/clique) e atribuição de conversão
+// via eventos_usuario. Ver dominio/emailCampanha.ts, emailAgendadoCron.ts e
+// emailGatilhoCron.ts. Respeita o opt-out (UsuarioApp.emailMarketingOptOutEm).
+// ============================================================================
+
+/// Um disparo de campanha de e-mail (manual, agendado ou por gatilho). Guarda o
+/// conteúdo, o objetivo (evento de conversão) e os totais. Cada destinatário
+/// vira uma linha em EmailDestinatario para medir o funil (abertura/clique/conversão).
+model EmailCampanha {
+  id                 String   @id @default(cuid())
+  assunto            String
+  titulo             String
+  corpo              String   @db.Text
+  /// Imagem de topo (hero) opcional — URL absoluta.
+  imagemUrl          String?  @db.Text
+  /// Rótulo e destino do botão CTA (deep-link/URL). Null = sem botão.
+  ctaTexto           String?
+  ctaUrl             String?  @db.Text
+  /// Evento de conversão esperado (ex.: DOC_CRIADO). Null = sem objetivo.
+  objetivo           String?
+  /// Prioridade p/ o teto diário por usuário: 1=baixa, 2=média, 3=alta. Quando
+  /// o usuário bate o teto do dia, a de maior prioridade sai e as outras esperam.
+  prioridade         Int      @default(2)
+  /// Resumo legível do público-alvo.
+  alvoResumo         String?
+  /// MANUAL | AGENDADO | GATILHO
+  origem             String   @default("MANUAL")
+  /// Referência à definição que originou (agendadoId/gatilhoId), quando houver.
+  refId              String?
+  autorId            String?
+  /// Idempotência do disparo (claim antes de enviar). Único quando presente.
+  idempotencia       String?  @unique
+  totalDestinatarios Int      @default(0)
+  totalEnviados      Int      @default(0)
+  totalFalhas        Int      @default(0)
+  criadoEm           DateTime @default(now())
+
+  destinatarios EmailDestinatario[]
+
+  @@index([criadoEm])
+  @@map("email_campanhas")
+}
+
+/// Uma linha por destinatário de uma campanha — base da medição do funil.
+model EmailDestinatario {
+  id         String    @id @default(cuid())
+  campanhaId String
+  usuarioId  String
+  email      String
+  /// PENDENTE | ENVIADO | FALHOU (a fila é drenada pelo cron, com throttle)
+  status     String    @default("PENDENTE")
+  erro       String?   @db.Text
+  /// Quando foi efetivamente enviado (início da janela de atribuição).
+  enviadoEm  DateTime  @default(now())
+  /// Primeira abertura (pixel) e total de aberturas.
+  abriuEm    DateTime?
+  aberturas  Int       @default(0)
+  /// Primeiro clique (CTA) e total de cliques.
+  clicouEm   DateTime?
+  cliques    Int       @default(0)
+
+  campanha EmailCampanha @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+
+  @@unique([campanhaId, usuarioId])
+  @@index([usuarioId])
+  @@map("email_destinatarios")
+}
+
+/// Campanha de e-mail AGENDADA (recorrente, horário de Brasília) — espelha PushAgendado.
+model EmailAgendado {
+  id                   String    @id @default(cuid())
+  assunto              String
+  titulo               String
+  corpo                String    @db.Text
+  imagemUrl            String?   @db.Text
+  ctaTexto             String?
+  ctaUrl               String?   @db.Text
+  objetivo             String?
+  prioridade           Int       @default(2)
+  /// Filtros de público (JSON do Publico), resolvidos no disparo.
+  publico              String    @db.Text
+  resumoPublico        String?
+  /// Horário local de Brasília "HH:MM".
+  horario              String
+  /// Dias da semana (CSV 0=Dom .. 6=Sáb).
+  diasSemana           String
+  inicioEm             DateTime  @db.Date
+  fimEm                DateTime? @db.Date
+  ativo                Boolean   @default(true)
+  ultimoDisparoEm      DateTime?
+  ultimaExecucaoResumo String?
+  autorId              String?
+  criadoEm             DateTime  @default(now())
+  atualizadoEm         DateTime  @updatedAt
+
+  @@index([ativo])
+  @@map("emails_agendados")
+}
+
+/// Gatilho comportamental de e-mail: quando um usuário satisfaz a condição por
+/// `aposDias`, recebe o e-mail uma única vez (dedupe em EmailGatilhoEnvio).
+model EmailGatilho {
+  id           String   @id @default(cuid())
+  nome         String
+  ativo        Boolean  @default(true)
+  /// Condição: SEM_DOCUMENTO | SEM_ARMA | NAO_PREMIUM | INATIVO
+  condicao     String
+  /// Dias desde o cadastro (condições SEM_DOCUMENTO/SEM_ARMA/NAO_PREMIUM) ou de
+  /// inatividade (condição INATIVO).
+  aposDias     Int      @default(2)
+  assunto      String
+  titulo       String
+  corpo        String   @db.Text
+  imagemUrl    String?  @db.Text
+  ctaTexto     String?
+  ctaUrl       String?  @db.Text
+  objetivo     String?
+  prioridade   Int      @default(2)
+  autorId      String?
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  envios EmailGatilhoEnvio[]
+
+  @@index([ativo])
+  @@map("emails_gatilhos")
+}
+
+/// Dedupe: registra que um usuário já recebeu um gatilho (nunca repete).
+model EmailGatilhoEnvio {
+  id        String   @id @default(cuid())
+  gatilhoId String
+  usuarioId String
+  enviadoEm DateTime @default(now())
+
+  gatilho EmailGatilho @relation(fields: [gatilhoId], references: [id], onDelete: Cascade)
+
+  @@unique([gatilhoId, usuarioId])
+  @@index([usuarioId])
+  @@map("emails_gatilho_envios")
+}
+
+/// Fila de envio de WhatsApp das AUTOMAÇÕES (anti-ban: respeita janela de
+/// horário e intervalo entre mensagens, drenada por um cron). O ATENDIMENTO e a
+/// reconquista manual (WINBACK) NÃO entram aqui — vão direto.
+model FilaWhatsApp {
+  id         String    @id @default(cuid())
+  usuarioId  String?
+  nome       String?
+  destino    String
+  texto      String    @db.Text
+  /// Gatilho de origem: BOAS_VINDAS | PREMIUM_1D | SEM_ARMA_7D | INATIVO_30D.
+  tipo       String
+  /// PENDENTE | ENVIADO | FALHOU
+  status     String    @default("PENDENTE")
+  tentativas Int       @default(0)
+  erro       String?   @db.Text
+  criadoEm   DateTime  @default(now())
+  enviadoEm  DateTime?
+
+  @@index([status, criadoEm])
+  @@map("fila_whatsapp")
 }
 
 /// Campanha de mensagens de WhatsApp (relacionamento) disparada pelo backoffice.

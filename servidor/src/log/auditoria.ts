@@ -1,7 +1,15 @@
 import { prisma } from '../db/cliente.js';
 
-export type CanalLog = 'WHATSAPP' | 'PUSH';
-export type TipoLog = 'BOAS_VINDAS' | 'SEM_ARMA_7D' | 'INATIVO_30D' | 'WINBACK' | 'NOTICIA' | 'DESPACHANTE';
+export type CanalLog = 'WHATSAPP' | 'PUSH' | 'EMAIL';
+export type TipoLog =
+  | 'BOAS_VINDAS'
+  | 'PREMIUM_1D'
+  | 'SEM_ARMA_7D'
+  | 'INATIVO_30D'
+  | 'WINBACK'
+  | 'NOTICIA'
+  | 'DESPACHANTE'
+  | 'CAMPANHA';
 export type StatusLog = 'OK' | 'FALHOU' | 'PULADO';
 
 /**

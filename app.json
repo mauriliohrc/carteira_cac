@@ -2,7 +2,7 @@
   "expo": {
     "name": "Carteira CAC",
     "slug": "cac-brasil",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "cacbrasil",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "br.com.cacbrasil.carteira",
-      "buildNumber": "3655224",
+      "buildNumber": "3660785",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "A Carteira CAC usa suas fotos para você anexar imagens dos seus documentos — CRAF, guia de tráfego, laudo e CR — à carteira. As imagens ficam salvas só neste aparelho.",
         "NSCameraUsageDescription": "A Carteira CAC usa a câmera para você fotografar documentos (CRAF, guia de tráfego, laudo, CR) e para gravar o vídeo e fotografar o alvo nas Provas da Liga. As capturas ficam no aparelho até você enviar.",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "br.com.cacbrasil.carteira",
-      "versionCode": 3655224,
+      "versionCode": 3660785,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {

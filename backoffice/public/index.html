@@ -180,7 +180,7 @@
   .stage .glow{position:absolute;width:76%;height:70%;top:14%;left:12%;background:radial-gradient(circle,rgba(16,185,129,.26),transparent 68%);filter:blur(42px);z-index:0}
   .device{position:relative;z-index:1;width:min(300px,78%);border-radius:46px;padding:11px;background:linear-gradient(155deg,#2a2a2e,#0d0d0f 60%);box-shadow:0 2px 0 rgba(255,255,255,.06) inset,0 40px 90px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.04);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
   .device:hover{transform:translateY(-6px)}
-  .device img{width:100%;display:block;border-radius:36px;background:#000}
+  .device img{width:100%;height:auto;aspect-ratio:1206/2622;display:block;border-radius:36px;background:#000}
   .device.tilt{transform:rotate(-2deg)}
   .device.tilt:hover{transform:rotate(-2deg) translateY(-6px)}
 
@@ -314,7 +314,7 @@
   .dlpop-qr{width:160px;height:160px;margin:6px auto 18px;background:#fff;border-radius:16px;padding:11px}
   .dlpop-qr svg{width:100%;height:100%;display:block}
   .dlpop .stores{justify-content:center}
-  .dlpop-x{position:absolute;top:12px;right:14px;color:var(--mut);font-size:26px;line-height:1;cursor:pointer;background:none;border:0;transition:color .15s}
+  .dlpop-x{position:absolute;top:12px;right:14px;z-index:3;color:var(--mut);font-size:26px;line-height:1;cursor:pointer;background:none;border:0;transition:color .15s}
   .dlpop-x:hover{color:var(--ink)}
   .dlpop-note{font-size:12px;color:var(--faint);margin-top:16px}
   @keyframes dlfade{from{opacity:0}to{opacity:1}}
@@ -395,7 +395,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.06 1.8.25 2.2.42.56.22.96.48 1.38.9.42.42.68.82.9 1.38.17.4.36 1 .42 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.06 1.2-.25 1.8-.42 2.2a3.7 3.7 0 0 1-.9 1.38 3.7 3.7 0 0 1-1.38.9c-.4.17-1 .36-2.2.42-1.3.06-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.06-1.8-.25-2.2-.42a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.17-.4-.36-1-.42-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.06-1.2.25-1.8.42-2.2.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.4-.17 1-.36 2.2-.42C8.4 2.2 8.8 2.2 12 2.2m0 1.8c-3.1 0-3.5 0-4.7.07-.9.04-1.4.2-1.7.32-.43.17-.73.37-1.05.69-.32.32-.52.62-.69 1.05-.12.3-.28.8-.32 1.7C3.8 8.5 3.8 8.9 3.8 12s0 3.5.07 4.7c.04.9.2 1.4.32 1.7.17.43.37.73.69 1.05.32.32.62.52 1.05.69.3.12.8.28 1.7.32 1.2.07 1.6.07 4.7.07s3.5 0 4.7-.07c.9-.04 1.4-.2 1.7-.32.43-.17.73-.37 1.05-.69.32-.32.52-.62.69-1.05.12-.3.28-.8.32-1.7.07-1.2.07-1.6.07-4.7s0-3.5-.07-4.7c-.04-.9-.2-1.4-.32-1.7a2.9 2.9 0 0 0-.69-1.05 2.9 2.9 0 0 0-1.05-.69c-.3-.12-.8-.28-1.7-.32C15.5 4 15.1 4 12 4m0 3.05A4.95 4.95 0 1 1 12 17a4.95 4.95 0 0 1 0-9.95m0 1.8a3.15 3.15 0 1 0 0 6.3 3.15 3.15 0 0 0 0-6.3M17.4 5.95a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3"/></svg>
       </a>
       <a class="nav-contato" href="#contato">Falar com a equipe</a>
-      <a class="nav-club" href="https://backoffice.carteiracac.com/entidade/login" target="_blank" rel="noopener">🔐 Acesso de clubes</a>
       <a class="nav-download" href="/download">⬇ Download grátis</a>
     </div>
   </div>

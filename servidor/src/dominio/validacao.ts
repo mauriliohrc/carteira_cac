@@ -279,6 +279,78 @@ export const criarPushAgendadoSchema = z.object({
 
 export const atualizarPushAgendadoSchema = criarPushAgendadoSchema.partial();
 
+// ============================================================================
+// MÁQUINA DE E-MAIL (campanhas de conversão). Reaproveita a segmentação do push
+// (publicoPushSchema), mas exclui ANONIMOS (quem não tem conta não tem e-mail).
+// ============================================================================
+
+/** Eventos de EventoUsuario aceitos como OBJETIVO de conversão de uma campanha. */
+export const OBJETIVOS_EMAIL = [
+  'DOC_CRIADO',
+  'ARMA_CRIADA',
+  'ASSINATURA_ATIVA',
+  'TRIAL_INICIADO',
+  'FILIACAO_ATIVA',
+  'PROCESSO_CRIADO',
+  'ONB_CONCLUIU',
+  'ONB_TORNAR_CAC',
+  'INDICACAO_CONVERTIDA',
+] as const;
+
+/** Condições comportamentais dos gatilhos de e-mail. */
+export const CONDICOES_GATILHO = ['SEM_DOCUMENTO', 'SEM_ARMA', 'NAO_PREMIUM', 'INATIVO'] as const;
+
+/** Conteúdo comum de uma campanha de e-mail (template rico). */
+const conteudoEmail = {
+  assunto: z.string().trim().min(1, 'Informe o assunto').max(160),
+  titulo: z.string().trim().min(1, 'Informe o título').max(160),
+  corpo: z.string().trim().min(1, 'Informe a mensagem').max(5000),
+  imagemUrl: z.string().trim().url('URL de imagem inválida').max(600).nullish(),
+  ctaTexto: z.string().trim().max(60).nullish(),
+  ctaUrl: z.string().trim().url('URL do botão inválida').max(600).nullish(),
+  objetivo: z.enum(OBJETIVOS_EMAIL).nullish(),
+  /** Prioridade p/ o teto diário: 4=Premium grátis, 3=Reativação, 2=Documento,
+   *  1=Outros. Maior = sai primeiro quando o usuário bate o teto. */
+  prioridade: z.number().int().min(1).max(4).optional(),
+};
+
+/** Público de e-mail: igual ao do push, porém sem ANONIMOS. */
+export const publicoEmailSchema = publicoPushSchema.refine((p) => p.base !== 'ANONIMOS', {
+  message: 'E-mail só vale para quem tem conta (sem anônimos).',
+});
+
+export const enviarEmailCampanhaSchema = z.object({
+  ...conteudoEmail,
+  publico: publicoEmailSchema,
+  idempotencia: z.string().trim().min(8).max(100).optional(),
+});
+
+export const criarEmailAgendadoSchema = z.object({
+  ...conteudoEmail,
+  publico: publicoEmailSchema,
+  horario: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido (use HH:MM)'),
+  diasSemana: z.array(z.number().int().min(0).max(6)).min(1, 'Escolha ao menos um dia da semana'),
+  inicioEm: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de início inválida'),
+  fimEm: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de fim inválida')
+    .nullable()
+    .optional(),
+  ativo: z.boolean().optional().default(true),
+});
+
+export const atualizarEmailAgendadoSchema = criarEmailAgendadoSchema.partial();
+
+export const criarEmailGatilhoSchema = z.object({
+  nome: z.string().trim().min(1, 'Dê um nome ao gatilho').max(80),
+  condicao: z.enum(CONDICOES_GATILHO),
+  aposDias: z.number().int().min(0).max(3650),
+  ...conteudoEmail,
+  ativo: z.boolean().optional().default(true),
+});
+
+export const atualizarEmailGatilhoSchema = criarEmailGatilhoSchema.partial();
+
 /** Push disparado por uma entidade: o alvo é sempre a própria entidade. */
 export const enviarPushEntidadeSchema = z.object({
   titulo: z.string().trim().min(1, 'Informe o título').max(120),

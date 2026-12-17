@@ -473,6 +473,97 @@ export interface PushAgendado {
   criadoEm: string;
 }
 
+// ----------------------------------------------------- Máquina de e-mail
+/** Público de e-mail = público de push, mas sem ANONIMOS (quem não tem conta). */
+export type PublicoEmail = PublicoPush;
+
+/** Conteúdo comum de uma campanha de e-mail (template rico). */
+export interface ConteudoEmail {
+  assunto: string;
+  titulo: string;
+  corpo: string;
+  imagemUrl?: string | null;
+  ctaTexto?: string | null;
+  ctaUrl?: string | null;
+  /** Evento de conversão esperado (ex.: DOC_CRIADO). */
+  objetivo?: string | null;
+}
+
+/** Uma campanha de e-mail disparada (manual, agendada ou por gatilho). */
+export interface EmailCampanha {
+  id: string;
+  assunto: string;
+  titulo: string;
+  corpo: string;
+  imagemUrl: string | null;
+  ctaTexto: string | null;
+  ctaUrl: string | null;
+  objetivo: string | null;
+  alvoResumo: string | null;
+  /** MANUAL | AGENDADO | GATILHO */
+  origem: string;
+  totalDestinatarios: number;
+  totalEnviados: number;
+  totalFalhas: number;
+  criadoEm: string;
+}
+
+/** Funil de uma campanha (enviados → abriram → clicaram → converteram). */
+export interface EstatisticasEmail {
+  totalDestinatarios: number;
+  pendentes: number;
+  enviados: number;
+  falhas: number;
+  suprimidos: number;
+  abriram: number;
+  clicaram: number;
+  objetivo: string | null;
+  converteram: number;
+}
+
+/** Campanha de e-mail agendada (recorrente no horário de Brasília). */
+export interface EmailAgendado {
+  id: string;
+  assunto: string;
+  titulo: string;
+  corpo: string;
+  imagemUrl: string | null;
+  ctaTexto: string | null;
+  ctaUrl: string | null;
+  objetivo: string | null;
+  prioridade: number;
+  publico: PublicoPush;
+  resumoPublico: string | null;
+  horario: string;
+  diasSemana: number[];
+  inicioEm: string | null;
+  fimEm: string | null;
+  ativo: boolean;
+  ultimoDisparoEm: string | null;
+  ultimaExecucaoResumo: string | null;
+  criadoEm: string;
+}
+
+/** Gatilho comportamental de e-mail. */
+export interface EmailGatilho {
+  id: string;
+  nome: string;
+  ativo: boolean;
+  /** SEM_DOCUMENTO | SEM_ARMA | NAO_PREMIUM | INATIVO */
+  condicao: string;
+  aposDias: number;
+  assunto: string;
+  titulo: string;
+  corpo: string;
+  imagemUrl: string | null;
+  ctaTexto: string | null;
+  ctaUrl: string | null;
+  objetivo: string | null;
+  prioridade: number;
+  totalEnviados?: number;
+  criadoEm: string;
+}
+
 // ------------------------------------------------------------- WhatsApp
 export type EstadoWhatsapp = 'DESCONECTADO' | 'CONECTANDO' | 'QR' | 'CONECTADO';
 

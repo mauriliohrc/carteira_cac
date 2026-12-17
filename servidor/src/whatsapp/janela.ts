@@ -42,6 +42,30 @@ export function dentroDaJanela(): boolean {
   return s >= JANELA_INICIO * 3600 && s < JANELA_FIM * 3600;
 }
 
+// ---------------------------------------------------------------------------
+// Janela ESPECÍFICA das automações (push/WhatsApp automáticos): 9h–20h, de
+// segunda a sexta (BRT). O que cair fora da janela espera a próxima abertura
+// (a varredura tenta de novo a cada rodada). Não afeta o dispatcher de
+// campanhas manuais, que continua usando `dentroDaJanela`.
+// ---------------------------------------------------------------------------
+export const AUTO_JANELA_INICIO = 9;
+export const AUTO_JANELA_FIM = 20;
+
+/** Dia da semana no fuso de Brasília (0=Dom .. 6=Sáb). */
+function diaSemanaBR(): number {
+  const wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(new Date());
+  const mapa: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return mapa[wd] ?? 0;
+}
+
+/** Janela das automações: 9h ≤ agora < 19h, de segunda a sexta (BRT). */
+export function dentroDaJanelaAutomacoes(): boolean {
+  const d = diaSemanaBR();
+  if (d === 0 || d === 6) return false; // fim de semana: não dispara
+  const s = segundosNoDiaBR();
+  return s >= AUTO_JANELA_INICIO * 3600 && s < AUTO_JANELA_FIM * 3600;
+}
+
 /**
  * Milissegundos até a próxima abertura da janela (próximo 9:00 BRT). Se já
  * estamos dentro da janela, retorna 0. Como é um delta de relógio de parede e o

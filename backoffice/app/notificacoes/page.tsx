@@ -8,10 +8,18 @@ import { Protegido } from '../componentes/Protegido';
 
 const ROTULO_TIPO: Record<string, string> = {
   BOAS_VINDAS: 'Boas-vindas',
+  PREMIUM_1D: 'Oferta Premium (1 dia)',
   SEM_ARMA_7D: '7 dias sem cadastro',
   INATIVO_30D: '30 dias sem acessar',
   WINBACK: 'Reconquista (churn)',
   NOTICIA: 'Notícia',
+  CAMPANHA: 'E-mail (campanha)',
+};
+
+const ROTULO_CANAL: Record<string, string> = {
+  WHATSAPP: 'WhatsApp',
+  PUSH: 'Push',
+  EMAIL: 'E-mail',
 };
 
 interface LogItem {
@@ -45,19 +53,31 @@ export default function PaginaAuditoria() {
 function Auditoria() {
   const [canal, setCanal] = useState('');
   const [tipo, setTipo] = useState('');
+  const [busca, setBusca] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
   const [pagina, setPagina] = useState(1);
   const [dados, setDados] = useState<Resposta | null>(null);
   const [carregando, setCarregando] = useState(true);
+
+  // Debounce da busca por usuário (nome/e-mail/CPF/destino).
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setBuscaAplicada(busca.trim());
+      setPagina(1);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [busca]);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
     const params = new URLSearchParams({ pagina: String(pagina), limite: '40' });
     if (canal) params.set('canal', canal);
     if (tipo) params.set('tipo', tipo);
+    if (buscaAplicada) params.set('busca', buscaAplicada);
     const r = await api<Resposta>(`/api/admin/logs-notificacao?${params.toString()}`);
     setDados(r);
     setCarregando(false);
-  }, [canal, tipo, pagina]);
+  }, [canal, tipo, buscaAplicada, pagina]);
 
   useEffect(() => {
     carregar();
@@ -79,18 +99,28 @@ function Auditoria() {
         <div>
           <h1>Auditoria de envios</h1>
           <p className="subtitulo">
-            Mensagens automáticas (WhatsApp/push) e notificações de notícias enviadas aos usuários.
+            Mensagens automáticas (WhatsApp/push), notícias e campanhas de e-mail enviadas aos usuários.
           </p>
         </div>
       </div>
 
       <div className="cartao" style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <div className="campo" style={{ margin: 0, flex: '1 1 220px' }}>
+          <label>Usuário</label>
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Nome, e-mail, CPF ou destino…"
+          />
+        </div>
         <div className="campo" style={{ margin: 0 }}>
           <label>Canal</label>
           <select value={canal} onChange={(e) => mudarCanal(e.target.value)}>
             <option value="">Todos</option>
             <option value="WHATSAPP">WhatsApp</option>
             <option value="PUSH">Push</option>
+            <option value="EMAIL">E-mail</option>
           </select>
         </div>
         <div className="campo" style={{ margin: 0 }}>
@@ -98,10 +128,12 @@ function Auditoria() {
           <select value={tipo} onChange={(e) => mudarTipo(e.target.value)}>
             <option value="">Todos</option>
             <option value="BOAS_VINDAS">Boas-vindas</option>
+            <option value="PREMIUM_1D">Oferta Premium (1 dia)</option>
             <option value="SEM_ARMA_7D">7 dias sem cadastro</option>
             <option value="INATIVO_30D">30 dias sem acessar</option>
             <option value="WINBACK">Reconquista (churn)</option>
             <option value="NOTICIA">Notícia</option>
+            <option value="CAMPANHA">E-mail (campanha)</option>
           </select>
         </div>
         {dados && <span className="subtitulo" style={{ margin: 0 }}>{dados.total} envio(s)</span>}
@@ -136,7 +168,7 @@ function Auditoria() {
                     )}
                   </td>
                   <td>{ROTULO_TIPO[l.tipo] ?? l.tipo}</td>
-                  <td>{l.canal === 'WHATSAPP' ? 'WhatsApp' : 'Push'}</td>
+                  <td>{ROTULO_CANAL[l.canal] ?? l.canal}</td>
                   <td style={{ maxWidth: 420 }}>
                     {l.titulo && <div style={{ fontWeight: 600 }}>{l.titulo}</div>}
                     {l.corpo ? (

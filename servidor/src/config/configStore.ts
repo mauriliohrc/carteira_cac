@@ -56,3 +56,14 @@ export const CHAVE_SALVAR_CONTATO = 'whats_salvar_contato';
  * evitando disparar para toda a base histórica quando a automação é ligada.
  */
 export const CHAVE_MARCO_AUTOMACOES = 'automacoes_marco';
+
+/**
+ * Tetos DIÁRIOS de envio de WhatsApp por gatilho (anti-ban). JSON tipo→número,
+ * ex.: {"PREMIUM_1D":30,"INATIVO_30D":10}. Ausente/parcial cai nos padrões.
+ */
+export const CHAVE_LIMITES_WHATS = 'wa_limites_diarios';
+
+/** Teto de e-mails de marketing por usuário por dia (anti-flood). Default 1. */
+export const CHAVE_EMAIL_TETO_DIA = 'email_teto_usuario_dia';
+/** Janela (dias) do anti-duplicado de e-mail — não reenvia o mesmo assunto. Default 7. */
+export const CHAVE_EMAIL_ANTIDUP_DIAS = 'email_antidup_dias';

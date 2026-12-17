@@ -1,6 +1,7 @@
 import { prisma } from '../db/cliente.js';
 import {
   CHAVE_AUTOMACOES,
+  CHAVE_LIMITES_WHATS,
   CHAVE_MARCO_AUTOMACOES,
   gravarTexto,
   lerBool,
@@ -9,7 +10,7 @@ import {
 import { enviarPush } from '../push/expo.js';
 import { enviarTexto, estaConectado } from './cliente.js';
 import { aplicarNome } from './mensagens.js';
-import { dentroDaJanela } from './janela.js';
+import { dentroDaJanelaAutomacoes } from './janela.js';
 import { registrarLog } from '../log/auditoria.js';
 
 /**
@@ -23,7 +24,7 @@ import { registrarLog } from '../log/auditoria.js';
  * repetir. O WhatsApp automático é espaçado para não parecer robô / evitar ban.
  */
 
-export type Gatilho = 'BOAS_VINDAS' | 'SEM_ARMA_7D' | 'INATIVO_30D' | 'WINBACK';
+export type Gatilho = 'BOAS_VINDAS' | 'PREMIUM_1D' | 'SEM_ARMA_7D' | 'INATIVO_30D' | 'WINBACK';
 export type Canal = 'WHATSAPP' | 'PUSH';
 
 export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string }[] = [
@@ -31,6 +32,13 @@ export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string }[] = [
     id: 'BOAS_VINDAS',
     rotulo: 'Boas-vindas (no cadastro)',
     descricao: 'Enviada assim que o usuário cria a conta, abrindo um canal direto.',
+  },
+  {
+    id: 'PREMIUM_1D',
+    rotulo: '1 dia após o cadastro — oferta Premium grátis',
+    descricao:
+      'Oferece 1 mês grátis de Premium a quem não é premium, 1 dia após o cadastro. ' +
+      'No push, tocar abre o paywall (tela de assinatura). Enviado uma vez por usuário.',
   },
   {
     id: 'SEM_ARMA_7D',
@@ -53,15 +61,79 @@ export const GATILHOS: { id: Gatilho; rotulo: string; descricao: string }[] = [
 
 const DIAS_SEM_ARMA = 7;
 const DIAS_INATIVO = 30;
-/** Espaçamento entre envios automáticos de WhatsApp (anti-ban), em segundos. */
-const AUTO_MIN_SEG = 30;
-const AUTO_MAX_SEG = 40;
-/** Teto de disparos de WhatsApp por rodada do agendador (evita rajada). */
-const LOTE_AUTO = 20;
+const DIAS_PREMIUM_1 = 1;
+
+/** Deep-link opcional do PUSH por gatilho (ao tocar). PREMIUM_1D abre o paywall. */
+const DADOS_POR_GATILHO: Partial<Record<Gatilho, Record<string, string>>> = {
+  PREMIUM_1D: { tela: '/premium' },
+};
+/** Espaçamento entre envios de WhatsApp da FILA (anti-ban), em segundos:
+ *  1min a 1min20s entre uma mensagem e a seguinte. */
+const AUTO_MIN_SEG = 60;
+const AUTO_MAX_SEG = 80;
+/** Quantas mensagens de WhatsApp cada gatilho ENFILEIRA por rodada da varredura
+ *  (o resto entra na próxima). O ritmo REAL de envio é do dreno da fila. */
+const LOTE_ENFILEIRA = 100;
 /** Teto de pushes por rodada (push não tem intervalo; só uma salvaguarda). */
 const LIMITE_PUSH = 1000;
-/** Intervalo do agendador. */
-const INTERVALO_AGENDADOR_MS = 30 * 60_000;
+/** Intervalo da varredura (enfileira novos candidatos): 10 minutos. */
+const INTERVALO_AGENDADOR_MS = 10 * 60_000;
+/** Intervalo do dreno da fila de WhatsApp (verifica se há o que enviar). */
+const INTERVALO_FILA_MS = 30_000;
+
+/** Tetos DIÁRIOS de WhatsApp por gatilho (padrões — editáveis no backoffice). */
+export const LIMITES_PADRAO_WHATS: Record<string, number> = {
+  BOAS_VINDAS: 40,
+  PREMIUM_1D: 30,
+  SEM_ARMA_7D: 20,
+  INATIVO_30D: 10,
+};
+
+/** Instante (UTC) da meia-noite de HOJE no fuso de Brasília. */
+function inicioDiaBRT(): Date {
+  const b = new Date(Date.now() - 3 * 3_600_000);
+  b.setUTCHours(0, 0, 0, 0);
+  return new Date(b.getTime() + 3 * 3_600_000);
+}
+
+/** Lê os tetos diários (padrões + overrides salvos no backoffice). */
+export async function lerLimitesWhats(): Promise<Record<string, number>> {
+  const base = { ...LIMITES_PADRAO_WHATS };
+  const txt = await lerTexto(CHAVE_LIMITES_WHATS);
+  if (txt) {
+    try {
+      const salvo = JSON.parse(txt) as Record<string, number>;
+      for (const [k, v] of Object.entries(salvo)) {
+        if (typeof v === 'number' && v >= 0) base[k] = Math.floor(v);
+      }
+    } catch {
+      /* JSON inválido → só padrões */
+    }
+  }
+  return base;
+}
+
+/** Salva os tetos diários (apenas gatilhos conhecidos). */
+export async function gravarLimitesWhats(limites: Record<string, number>): Promise<void> {
+  const limpo: Record<string, number> = {};
+  for (const k of Object.keys(LIMITES_PADRAO_WHATS)) {
+    const v = limites[k];
+    if (typeof v === 'number' && v >= 0) limpo[k] = Math.floor(v);
+  }
+  await gravarTexto(CHAVE_LIMITES_WHATS, JSON.stringify(limpo));
+}
+
+/** Quantas mensagens de cada gatilho JÁ foram enviadas hoje (BRT). */
+export async function usoWhatsHoje(): Promise<Record<string, number>> {
+  const rows = await prisma.filaWhatsApp.groupBy({
+    by: ['tipo'],
+    where: { status: 'ENVIADO', enviadoEm: { gte: inicioDiaBRT() } },
+    _count: { _all: true },
+  });
+  const r: Record<string, number> = {};
+  for (const x of rows) r[x.tipo] = x._count._all;
+  return r;
+}
 
 /** Modelos padrão — criados uma vez; edições do admin não são sobrescritas. */
 const PADROES: { gatilho: Gatilho; canal: Canal; titulo?: string; corpo: string; ativo: boolean }[] = [
@@ -80,6 +152,25 @@ const PADROES: { gatilho: Gatilho; canal: Canal; titulo?: string; corpo: string;
     ativo: false,
     titulo: 'Bem-vindo ao Carteira CAC!',
     corpo: 'Olá {{nome}}, que bom ter você aqui. Qualquer dúvida, fale com a gente. 🎯',
+  },
+  // Oferta de Premium grátis 1 dia após o cadastro. Nasce DESATIVADA — o admin
+  // escreve/ajusta os textos e habilita quando quiser. No PUSH, tocar abre o
+  // paywall (DADOS_POR_GATILHO.PREMIUM_1D = { tela: '/premium' }).
+  {
+    gatilho: 'PREMIUM_1D',
+    canal: 'PUSH',
+    ativo: false,
+    titulo: '1 mês de Premium por nossa conta 🎁',
+    corpo:
+      '{{nome}}, ative agora 1 mês grátis do Premium e organize todo o seu acervo de CAC sem limites. Toque para começar.',
+  },
+  {
+    gatilho: 'PREMIUM_1D',
+    canal: 'WHATSAPP',
+    ativo: false,
+    corpo:
+      'Oi {{nome}}! Preparei um presente pra você: 1 mês grátis do Premium no Carteira CAC, ' +
+      'pra deixar seus documentos, armas e habitualidade organizados sem limites. Quer ativar? É rapidinho. 🎁',
   },
   {
     gatilho: 'SEM_ARMA_7D',
@@ -167,6 +258,27 @@ export async function garantirModelosPadrao(): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sorteia = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1)) * 1000;
 
+// Variação leve da mensagem de WhatsApp (anti-ban): dois usuários não recebem o
+// texto idêntico. Troca a saudação inicial, o travessão e o emoji final por
+// equivalentes — sem alterar o sentido. Não toca em modelos sem esses elementos.
+const SAUDACOES = ['Oi', 'Olá', 'Opa', 'E aí'];
+const EMOJIS_FIM = ['👋', '😉', '🎯', '🙂', ''];
+const escolher = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+
+function variarWhats(texto: string): string {
+  let t = texto;
+  // Saudação no início (preserva espaço inicial e a pontuação logo após).
+  t = t.replace(/^(\s*)(Oi|Olá|Opa|E aí)(?=[\s,!.])/iu, (_m, ws: string) => ws + escolher(SAUDACOES));
+  // Travessão vira hífen em metade das vezes.
+  if (Math.random() < 0.5) t = t.replace(/ — /g, ' - ');
+  // Emoji final: troca por outro do conjunto (ou remove).
+  t = t.replace(/\s*(👋|😉|🎯|🙂)\s*$/u, () => {
+    const e = escolher(EMOJIS_FIM);
+    return e ? ' ' + e : '';
+  });
+  return t;
+}
+
 type UsuarioAlvo = { id: string; nome: string; celular: string | null };
 
 /**
@@ -200,24 +312,23 @@ export async function dispararGatilho(
 
     if (canal === 'WHATSAPP') {
       if (!usuario.celular) continue; // sem telefone: nunca vai por WhatsApp
-      if (!estaConectado()) continue; // offline: tenta de novo na próxima rodada
-      try {
-        await enviarTexto(usuario.celular, aplicarNome(modelo.corpo, usuario.nome), usuario.nome);
-        await registrar(usuario.id, gatilho, canal, 'OK');
-        await registrarLog({ usuarioId: usuario.id, canal: 'WHATSAPP', tipo: gatilho, destino: usuario.celular, status: 'OK' });
-      } catch (e) {
-        // Número sem WhatsApp etc.: trava para não insistir num caso perdido.
-        await registrar(usuario.id, gatilho, canal, 'FALHOU', e);
-        await registrarLog({
-          usuarioId: usuario.id,
-          canal: 'WHATSAPP',
-          tipo: gatilho,
-          destino: usuario.celular,
-          status: 'FALHOU',
-          erro: e instanceof Error ? e.message : String(e),
-        });
-      }
+      // Automações NÃO enviam na hora: entram na FILA (anti-ban — respeita a
+      // janela de horário e o intervalo entre mensagens). O envio real e o log
+      // OK/FALHOU acontecem no dreno (drenarFilaWhats). Marca o disparo como
+      // FILA para não reenfileirar nas próximas rodadas. Atendimento e a
+      // reconquista manual (WINBACK) não passam por aqui — vão direto.
+      const texto = variarWhats(aplicarNome(modelo.corpo, usuario.nome));
+      await registrar(usuario.id, gatilho, canal, 'FILA');
+      await prisma.filaWhatsApp.create({
+        data: { usuarioId: usuario.id, nome: usuario.nome, destino: usuario.celular, texto, tipo: gatilho },
+      });
+      void drenarFilaWhats().catch(() => {});
     } else if (canal === 'PUSH') {
+      // Pushes de engajamento respeitam a janela de horário: fora dela NÃO envia
+      // e NÃO registra — assim um cadastro de madrugada não recebe push às 3h; a
+      // varredura (que só roda na janela) reenvia na reabertura. Chamadas vindas
+      // da varredura já estão dentro da janela, então isto é transparente.
+      if (!dentroDaJanelaAutomacoes()) continue;
       const dispositivos = await prisma.dispositivoPush.findMany({
         where: { usuarioId: usuario.id, ativo: true },
         select: { token: true },
@@ -226,6 +337,7 @@ export async function dispararGatilho(
       const r = await enviarPush(dispositivos.map((d) => d.token), {
         titulo: aplicarNome(modelo.titulo ?? '', usuario.nome),
         corpo: aplicarNome(modelo.corpo, usuario.nome),
+        dados: DADOS_POR_GATILHO[gatilho],
       });
       const statusPush = r.aceitos > 0 ? 'OK' : 'FALHOU';
       await registrar(usuario.id, gatilho, canal, statusPush);
@@ -305,9 +417,9 @@ async function candidatos(
 
 /**
  * Varre um gatilho de tempo nos dois canais:
- *  - PUSH: todos de uma vez, SEM intervalo (não há risco de ban).
- *  - WHATSAPP: espaçado 30–40s e com teto por rodada (anti-ban).
- * Ambos só rodam dentro da janela 9h–20h (garantido por processarAutomacoes).
+ *  - PUSH: enviado na hora, todos de uma vez (não há risco de ban).
+ *  - WHATSAPP: apenas ENFILEIRADO (o dreno da fila envia depois, respeitando
+ *    janela + intervalo). A varredura roda só dentro da janela (9h–20h seg–sex).
  */
 async function varrer(
   where: import('@prisma/client').Prisma.UsuarioAppWhereInput,
@@ -316,13 +428,10 @@ async function varrer(
   const push = await candidatos(where, gatilho, 'PUSH', LIMITE_PUSH);
   for (const u of push) await dispararGatilho(u, gatilho, ['PUSH']);
 
-  const whats = await candidatos(where, gatilho, 'WHATSAPP', LOTE_AUTO);
-  let primeiro = true;
-  for (const u of whats) {
-    if (!primeiro) await sleep(sorteia(AUTO_MIN_SEG, AUTO_MAX_SEG));
-    primeiro = false;
-    await dispararGatilho(u, gatilho, ['WHATSAPP']);
-  }
+  // WhatsApp: apenas ENFILEIRA (o dreno respeita janela + intervalo). Limita
+  // quantos enfileira por rodada para não despejar o backlog de uma vez.
+  const whats = await candidatos(where, gatilho, 'WHATSAPP', LOTE_ENFILEIRA);
+  for (const u of whats) await dispararGatilho(u, gatilho, ['WHATSAPP']);
 }
 
 let rodandoSweep = false;
@@ -341,12 +450,32 @@ export async function processarAutomacoes(): Promise<void> {
   // Só envia dentro da janela permitida (9h–20h BRT). Fora dela, a varredura
   // não faz nada e tenta de novo no próximo tick que cair no horário. (As
   // boas-vindas não passam por aqui — saem no cadastro.)
-  if (!dentroDaJanela()) return;
+  if (!dentroDaJanelaAutomacoes()) return;
   rodandoSweep = true;
   try {
     await garantirModelosPadrao();
     const marco = await marcoDeAtivacao();
     const agora = Date.now();
+
+    // Boas-vindas PENDENTES: cadastros recentes cujo push/WhatsApp ainda não foi
+    // enviado (ex.: cadastro de madrugada, fora da janela). A varredura só roda
+    // na janela, então o reenvio sai no horário certo. Quem já recebeu está
+    // registrado (DisparoAutomatico) e é excluído por `candidatos`.
+    await varrer({ ativo: true, criadoEm: { gte: new Date(agora - 3 * 86_400_000) } }, 'BOAS_VINDAS');
+
+    // 1 dia após o cadastro — oferta de Premium grátis, só para quem NÃO é
+    // premium. criadoEm ∈ [marco-1d, agora-1d).
+    await varrer(
+      {
+        ativo: true,
+        premium: false,
+        criadoEm: {
+          gte: new Date(marco.getTime() - DIAS_PREMIUM_1 * 86_400_000),
+          lt: new Date(agora - DIAS_PREMIUM_1 * 86_400_000),
+        },
+      },
+      'PREMIUM_1D'
+    );
 
     // 7 dias sem cadastrar arma: criadoEm ∈ [marco-7d, agora-7d), sem arma, ativo.
     await varrer(
@@ -379,9 +508,92 @@ export async function processarAutomacoes(): Promise<void> {
   }
 }
 
-/** Liga o agendador: roda uma vez no boot e depois a cada 30 min. */
+/** Liga o agendador da varredura: roda uma vez no boot e depois a cada 10 min. */
 export function iniciarAgendador(): void {
   // Pequeno atraso no boot para não concorrer com a subida do servidor.
   setTimeout(() => void processarAutomacoes().catch(() => {}), 20_000);
   setInterval(() => void processarAutomacoes().catch(() => {}), INTERVALO_AGENDADOR_MS);
+}
+
+// ======================= FILA DE WHATSAPP (automações) =======================
+let drenandoFila = false;
+
+/**
+ * Dreno da fila de WhatsApp: envia as mensagens PENDENTES uma a uma, respeitando
+ * a janela (9h–20h, seg–sex) e o intervalo anti-ban (60–80s entre envios reais).
+ * Roda continuamente enquanto houver fila, janela aberta e WhatsApp conectado.
+ * Uma falha de envio marca a mensagem como FALHOU (ex.: número sem WhatsApp) e
+ * segue para a próxima. Fora da janela, a fila fica guardada até a reabertura.
+ */
+export async function drenarFilaWhats(): Promise<void> {
+  if (drenandoFila) return;
+  if (!(await lerBool(CHAVE_AUTOMACOES, true))) return; // interruptor-mestre
+  drenandoFila = true;
+  try {
+    // Teto diário por gatilho: carrega os limites e o que JÁ saiu hoje; vai
+    // incrementando em memória a cada envio. Um gatilho que bateu o teto do dia
+    // é pulado (fica na fila para amanhã), mas os outros continuam saindo.
+    const limites = await lerLimitesWhats();
+    const usados = await usoWhatsHoje();
+
+    while (true) {
+      if (!dentroDaJanelaAutomacoes()) break; // fora da janela: espera a próxima
+      if (!estaConectado()) break; // WhatsApp offline: tenta na próxima rodada
+
+      // Gatilhos ainda abaixo do teto de hoje.
+      const tiposOk = Object.keys(limites).filter((t) => (usados[t] ?? 0) < limites[t]);
+      if (!tiposOk.length) break; // todos no teto: nada mais sai hoje
+
+      const item = await prisma.filaWhatsApp.findFirst({
+        where: { status: 'PENDENTE', tipo: { in: tiposOk } },
+        orderBy: { criadoEm: 'asc' },
+      });
+      if (!item) break; // fila vazia (ou só restam gatilhos no teto)
+
+      const tipo = item.tipo as Gatilho;
+      try {
+        await enviarTexto(item.destino, item.texto, item.nome ?? undefined);
+        await prisma.filaWhatsApp.update({
+          where: { id: item.id },
+          data: { status: 'ENVIADO', enviadoEm: new Date() },
+        });
+        if (item.usuarioId) await registrar(item.usuarioId, tipo, 'WHATSAPP', 'OK');
+        await registrarLog({
+          usuarioId: item.usuarioId,
+          canal: 'WHATSAPP',
+          tipo,
+          corpo: item.texto,
+          destino: item.destino,
+          status: 'OK',
+        });
+        usados[item.tipo] = (usados[item.tipo] ?? 0) + 1; // conta no teto do dia
+        // Intervalo anti-ban APÓS um envio real.
+        await sleep(sorteia(AUTO_MIN_SEG, AUTO_MAX_SEG));
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        await prisma.filaWhatsApp.update({
+          where: { id: item.id },
+          data: { status: 'FALHOU', tentativas: { increment: 1 }, erro: msg },
+        });
+        if (item.usuarioId) await registrar(item.usuarioId, tipo, 'WHATSAPP', 'FALHOU', e);
+        await registrarLog({
+          usuarioId: item.usuarioId,
+          canal: 'WHATSAPP',
+          tipo,
+          destino: item.destino,
+          status: 'FALHOU',
+          erro: msg,
+        });
+        // Falha não enviou nada → segue para o próximo sem esperar o intervalo.
+      }
+    }
+  } finally {
+    drenandoFila = false;
+  }
+}
+
+/** Liga o dreno da fila de WhatsApp (verifica a fila a cada 30s). */
+export function iniciarCronFilaWhats(): void {
+  setTimeout(() => void drenarFilaWhats().catch(() => {}), 25_000).unref();
+  setInterval(() => void drenarFilaWhats().catch(() => {}), INTERVALO_FILA_MS).unref();
 }

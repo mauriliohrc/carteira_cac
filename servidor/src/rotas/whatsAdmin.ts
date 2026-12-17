@@ -11,7 +11,13 @@ import { iniciar, logout, status } from '../whatsapp/cliente.js';
 import { resolverDestinatarios } from '../whatsapp/filtros.js';
 import { cutucar } from '../whatsapp/dispatcher.js';
 import { aplicarNome } from '../whatsapp/mensagens.js';
-import { GATILHOS, garantirModelosPadrao } from '../whatsapp/automacoes.js';
+import {
+  GATILHOS,
+  garantirModelosPadrao,
+  lerLimitesWhats,
+  gravarLimitesWhats,
+  usoWhatsHoje,
+} from '../whatsapp/automacoes.js';
 import { CHAVE_AUTOMACOES, CHAVE_SALVAR_CONTATO, gravarBool, lerBool } from '../config/configStore.js';
 import { z } from 'zod';
 
@@ -152,12 +158,15 @@ export async function rotasWhatsAdmin(app: FastifyInstance) {
   // ------------------------------- mensagens automáticas (push + whatsapp)
   app.get('/api/admin/mensagens-automaticas', async () => {
     await garantirModelosPadrao();
-    const [modelos, ativo] = await Promise.all([
+    const [modelos, ativo, limites, usoHoje] = await Promise.all([
       prisma.modeloMensagem.findMany({ orderBy: [{ gatilho: 'asc' }, { canal: 'asc' }] }),
       lerBool(CHAVE_AUTOMACOES, true),
+      lerLimitesWhats(),
+      usoWhatsHoje(),
     ]);
     // `ativo` é o interruptor-mestre: com ele desligado, nenhum gatilho dispara.
-    return { ativo, gatilhos: GATILHOS, modelos };
+    // `limites`/`usoHoje` = tetos diários de WhatsApp por gatilho e o já enviado hoje.
+    return { ativo, gatilhos: GATILHOS, modelos, limites, usoHoje };
   });
 
   // Liga/desliga TODAS as mensagens automáticas de uma vez.
@@ -165,6 +174,15 @@ export async function rotasWhatsAdmin(app: FastifyInstance) {
     const { ativo } = z.object({ ativo: z.boolean() }).parse(req.body);
     await gravarBool(CHAVE_AUTOMACOES, ativo);
     return { ok: true, ativo };
+  });
+
+  // Salva os tetos diários de WhatsApp por gatilho (anti-ban).
+  app.patch('/api/admin/mensagens-automaticas/limites', async (req) => {
+    const { limites } = z
+      .object({ limites: z.record(z.string(), z.number().int().min(0).max(100000)) })
+      .parse(req.body);
+    await gravarLimitesWhats(limites);
+    return { ok: true, limites: await lerLimitesWhats() };
   });
 
   app.patch('/api/admin/mensagens-automaticas/:id', async (req) => {

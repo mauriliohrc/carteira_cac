@@ -37,7 +37,9 @@ export function DetalheNoticia({ id, embutido }: { id: string; embutido?: boolea
     if (!noticia) return;
     const url = linkPublicoNoticia(noticia.id, noticia.titulo);
     try {
-      await Share.share({ title: noticia.titulo, message: `${noticia.titulo}\n${url}`, url });
+      // Só `message` (com o link embutido). Passar `url` junto duplica o link no
+      // iOS (o texto já tem a URL e o campo `url` é anexado por cima).
+      await Share.share({ title: noticia.titulo, message: `${noticia.titulo}\n${url}` });
     } catch {
       /* usuário cancelou */
     }

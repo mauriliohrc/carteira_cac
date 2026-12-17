@@ -6,13 +6,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useSessao } from '@/lib/sessao';
 import { api, urlWs } from '@/lib/api';
 
-// Itens de primeiro nível do menu. O restante vai para o submenu "Recursos".
+// Itens de primeiro nível do menu, na ordem: Dashboard · Atendimento · Usuários ·
+// Provas · (Despachante · Recursos · Configurações são os submenus, nesta ordem).
 const NAV = [
   { href: '/dashboard', rotulo: 'Dashboard' },
   { href: '/atendimento', rotulo: 'Atendimento' },
-  { href: '/provas', rotulo: 'Provas' },
-  { href: '/growth', rotulo: 'Growth' },
   { href: '/usuarios', rotulo: 'Usuários' },
+  { href: '/provas', rotulo: 'Provas' },
 ];
 
 type ItemMenu = { href: string; rotulo: string } | { sep: true };
@@ -27,29 +27,32 @@ const DESPACHANTE_MENU: ItemMenu[] = [
   { href: '/despachante/catalogo', rotulo: 'Status' },
 ];
 
-// Submenu "Configurações" — gestão do negócio e canais (ordem alfabética).
+// Submenu "Configurações" — AJUSTES e CANAIS (como o negócio/app é configurado),
+// ordem alfabética. Nada operacional/de dados aqui (isso vai para Recursos).
 const CONFIG_MENU: ItemMenu[] = [
   { href: '/config', rotulo: 'Ajustes' },
   { href: '/automacoes', rotulo: 'Automações' },
-  { href: '/reconquista', rotulo: 'Reconquista' },
-  { href: '/despachante/catalogo', rotulo: 'Catálogo Despachante' },
   { href: '/cupons', rotulo: 'Cupons' },
   { href: '/entidades', rotulo: 'Entidades' },
   { href: '/modelos-alvo', rotulo: 'Modelos de alvo' },
-  { href: '/push', rotulo: 'Push' },
   { href: '/whatsapp', rotulo: 'WhatsApp' },
 ];
 
-// Submenu "Recursos" — menus menos frequentes (ordem alfabética).
+// Submenu "Recursos" — operacional, dados e crescimento (menus menos frequentes),
+// ordem alfabética. Nada de ajuste/configuração aqui (isso vai para Configurações).
 const OUTROS: ItemMenu[] = [
   { href: '/notificacoes', rotulo: 'Auditoria' },
   { href: '/churn', rotulo: 'Churn' },
   { href: '/contatos', rotulo: 'Contatos' },
+  { href: '/email', rotulo: 'E-mail' },
   { href: '/logs-email', rotulo: 'Envios de e-mail' },
+  { href: '/growth', rotulo: 'Growth' },
   { href: '/leads', rotulo: 'Leads' },
   { href: '/filiacoes', rotulo: 'Liga' },
   { href: '/marketplace', rotulo: 'Marketplace' },
   { href: '/noticias', rotulo: 'Notícias' },
+  { href: '/push', rotulo: 'Push' },
+  { href: '/reconquista', rotulo: 'Reconquista' },
 ];
 
 /** Envolve páginas internas: redireciona para /login se não houver admin. */
@@ -59,6 +62,10 @@ export function Protegido({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [buscaUsuario, setBuscaUsuario] = useState('');
   const [naoLidas, setNaoLidas] = useState(0);
+  const [menuAberto, setMenuAberto] = useState(false);
+
+  // Fecha o menu mobile ao trocar de rota.
+  useEffect(() => setMenuAberto(false), [pathname]);
 
   // Badge de mensagens de WhatsApp não lidas no menu "Atendimento".
   // Poll a cada 20s como rede de segurança + socket ao vivo (abaixo) para refletir
@@ -153,15 +160,31 @@ export function Protegido({ children }: { children: React.ReactNode }) {
       : []),
   ];
 
+  // Grupos do menu (usados tanto nos dropdowns do desktop quanto no menu mobile).
+  const GRUPOS: { titulo: string; itens: ItemMenu[] }[] = [
+    { titulo: 'Despachante', itens: DESPACHANTE_MENU },
+    { titulo: 'Recursos', itens: OUTROS },
+    { titulo: 'Configurações', itens: configMenu },
+  ];
+
   return (
     <>
       <header className="topo">
-        <div className="linha-acoes" style={{ gap: 24 }}>
+        <div className="linha-acoes linha-marca" style={{ gap: 24 }}>
           <Link href="/dashboard" className="marca" style={{ textDecoration: 'none' }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo.png" alt="Carteira CAC" />
             Carteira <span>CAC</span>
           </Link>
+          <button
+            type="button"
+            className="menu-mobile-btn secundario"
+            aria-label="Abrir menu"
+            aria-expanded={menuAberto}
+            onClick={() => setMenuAberto((v) => !v)}
+          >
+            {menuAberto ? '✕' : '☰'} Menu
+          </button>
           <nav className="nav">
             {NAV.map((item) => (
               <Link key={item.href} href={item.href} className={ehAtivo(item.href) ? 'nav-ativo' : ''}>
@@ -188,10 +211,46 @@ export function Protegido({ children }: { children: React.ReactNode }) {
             ))}
 
             <NavDropdown rotulo="Despachante" itens={DESPACHANTE_MENU} ativo={ehAtivo('/despachante')} />
-            <NavDropdown rotulo="Configurações" itens={configMenu} ativo={configMenu.some((o) => 'href' in o && ehAtivo(o.href))} />
             <NavDropdown rotulo="Recursos" itens={OUTROS} ativo={OUTROS.some((o) => 'href' in o && ehAtivo(o.href))} />
+            <NavDropdown rotulo="Configurações" itens={configMenu} ativo={configMenu.some((o) => 'href' in o && ehAtivo(o.href))} />
           </nav>
         </div>
+
+        {menuAberto && (
+          <nav className="menu-mobile-painel" aria-label="Menu principal">
+            {NAV.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`menu-item ${ehAtivo(item.href) ? 'nav-ativo' : ''}`}
+                onClick={() => setMenuAberto(false)}
+              >
+                {item.rotulo}
+                {item.href === '/atendimento' && naoLidas > 0 && (
+                  <span className="menu-mobile-badge">{naoLidas}</span>
+                )}
+              </Link>
+            ))}
+            {GRUPOS.map((g) => (
+              <div key={g.titulo} className="menu-mobile-grupo">
+                <div className="menu-mobile-titulo">{g.titulo}</div>
+                {g.itens.map((o, i) =>
+                  'sep' in o ? null : (
+                    <Link
+                      key={o.href}
+                      href={o.href}
+                      className={`menu-item ${ehAtivo(o.href) ? 'nav-ativo' : ''}`}
+                      onClick={() => setMenuAberto(false)}
+                    >
+                      {o.rotulo}
+                    </Link>
+                  )
+                )}
+              </div>
+            ))}
+          </nav>
+        )}
+
         <div className="linha-acoes">
           <form onSubmit={buscarUsuario} role="search">
             <input

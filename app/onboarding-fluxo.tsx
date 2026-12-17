@@ -11,23 +11,28 @@ import { useConta } from '@/conta/ContaContext';
 import { CHAVES, gravarConfig } from '@/db/config';
 import { AnalisandoDocumento } from '@/ui/AnalisandoDocumento';
 import { capturarCraf, capturarDocumentoPessoal } from '@/ui/onboardingAcervo';
-import { registrarOfertaExibida } from '@/liga/oferta';
 import { registrarEvento, type PassoOnb } from '@/metricas';
 
 /**
  * Fluxo guiado único: conta → validar e-mail → qualificação → CR/Posse/Porte →
- * CRAF → filiação → liga.
+ * CRAF → pronto (celebração + convite).
  *
  * Os passos são DERIVADOS do estado (está logado? e-mail confirmado? já é CAC?
- * tem equipamento? tem documento? tem arma? é filiado?), não uma máquina manual.
- * Assim ele "retoma" sozinho ao voltar das telas de conta e serve tanto ao novo
- * usuário quanto a quem já tem conta mas ainda não cadastrou nada. Nada é
- * obrigatório: dá para pular cada passo.
+ * tem equipamento? tem documento? tem arma?), não uma máquina manual. Assim ele
+ * "retoma" sozinho ao voltar das telas de conta e serve tanto ao novo usuário
+ * quanto a quem já tem conta mas ainda não cadastrou nada. Nada é obrigatório:
+ * dá para pular cada passo.
  *
  * A QUALIFICAÇÃO roteia quem ainda não é do mundo CAC: quem não é CAC nem tem
  * equipamento é convidado a se tornar CAC (serviço de despachante); quem não tem
  * interesse entra no app sem pressão. A captura de documento/CRAF NÃO abre
  * formulário: sobe o arquivo, a IA lê e a gente cria o esqueleto do acervo.
+ *
+ * O onboarding NÃO vende mais Liga nem Premium (75% recusavam a oferta de Liga
+ * no fim do fluxo). O paywall agora aparece no MOMENTO DE VALOR (ao tentar a 2ª
+ * arma, via PaywallContextual) e a Liga é contextual (home, menu, provas). O
+ * passo final é uma celebração que aproveita o PICO EMOCIONAL — acabou de montar
+ * o acervo — para convidar amigos (indicação premiada), não um menu frio.
  */
 export default function OnboardingFluxo() {
   const c = useCores();
@@ -45,10 +50,9 @@ export default function OnboardingFluxo() {
 
   // Qualificação SIMPLIFICADA (resposta efêmera, como os "pulou*"): uma pergunta
   // só — já é CAC OU tem arma registrada? `recusouCac` = respondeu que não e não
-  // quer se tornar CAC; `filiado` = já é filiado a um clube de tiro.
+  // quer se tornar CAC.
   const [qualificado, setQualificado] = useState<boolean | null>(null);
   const [recusouCac, setRecusouCac] = useState(false);
-  const [filiado, setFiliado] = useState<boolean | null>(null);
 
   type Etapa =
     | 'conta'
@@ -58,8 +62,7 @@ export default function OnboardingFluxo() {
     | 'despedida'
     | 'cr'
     | 'craf'
-    | 'q-filiado'
-    | 'premium';
+    | 'pronto';
 
   const etapa: Etapa = !logado && !pulouConta
     ? 'conta'
@@ -76,17 +79,12 @@ export default function OnboardingFluxo() {
               ? 'cr'
               : !pulouCRAF
                 ? 'craf'
-                : filiado === null
-                  ? 'q-filiado'
-                  : 'premium';
+                : 'pronto';
 
   // Métricas do funil: 'onb_iniciou' uma vez e 'onb_passo_entrou' na 1ª vez que
-  // cada passo aparece. O passo 'premium' vira 'liga' (nome do funil no server).
-  // Chegar à liga também é a 1ª oferta: agenda o cooldown da reconversão e marca
-  // 'liga_vista', tudo aqui para não disparar duas vezes.
+  // cada passo aparece.
   const iniciouRegistrado = useRef(false);
   const passosVistos = useRef<Set<PassoOnb>>(new Set());
-  const ofertaRegistrada = useRef(false);
   useEffect(() => {
     if (!iniciouRegistrado.current) {
       iniciouRegistrado.current = true;
@@ -96,11 +94,6 @@ export default function OnboardingFluxo() {
     if (passo && !passosVistos.current.has(passo)) {
       passosVistos.current.add(passo);
       void registrarEvento('onb_passo_entrou', { passo });
-    }
-    if (etapa === 'premium' && !ofertaRegistrada.current) {
-      ofertaRegistrada.current = true;
-      void registrarEvento('liga_vista');
-      void registrarOfertaExibida();
     }
   }, [etapa]);
 
@@ -126,10 +119,21 @@ export default function OnboardingFluxo() {
   // no onboarding — e vê, logo em seguida, quanta coisa o Premium destrava.
   const jaInseriuCraf = armas.length > 0;
 
+  // Montou algo no onboarding? Decide o tom da celebração final.
+  const montouAlgo = armas.length > 0 || documentos.length > 0;
+
   const concluir = async () => {
     void registrarEvento('onb_concluiu');
     await gravarConfig(CHAVES.onboardingFluxo, '1').catch(() => {});
     router.back();
+  };
+
+  // Convite no PICO EMOCIONAL: encerra o onboarding e cai direto na indicação.
+  // `replace` para, ao fechar a indicação, voltar ao app — não ao onboarding.
+  const irParaIndicacao = async () => {
+    void registrarEvento('onb_concluiu');
+    await gravarConfig(CHAVES.onboardingFluxo, '1').catch(() => {});
+    router.replace('/indicacao' as never);
   };
 
   // "Quero me tornar um CAC": encerra o onboarding e cai DIRETO no teste de
@@ -266,47 +270,21 @@ export default function OnboardingFluxo() {
             />
           ) : null}
 
-          {etapa === 'q-filiado' ? (
+          {etapa === 'pronto' ? (
             <Passo
               p={p}
               c={c}
-              selo="SOBRE SUA ENTIDADE"
-              icone="people"
-              titulo={'Você é filiado a um\nclube de tiro hoje?'}
-              sub="A lei exige vínculo com uma entidade de tiro para o atirador manter o registro ativo."
-            />
-          ) : null}
-
-          {etapa === 'premium' && filiado === false ? (
-            <Passo
-              p={p}
-              c={c}
-              selo="VOCÊ PRECISA DE UMA ENTIDADE"
-              icone="ribbon"
-              titulo={'Filie-se na\nLiga Brasil!'}
-              sub="Sem vínculo com uma entidade de tiro você não mantém o registro ativo nem comprova habitualidade. Filie-se à nossa liga e resolva isso agora — com validade na Polícia Federal e assessoria jurídica."
+              selo="TUDO PRONTO"
+              icone="checkmark-circle"
+              titulo={montouAlgo ? 'Seu acervo\nestá montado!' : 'Tudo pronto\npra começar'}
+              sub={
+                montouAlgo
+                  ? 'Agora é só acompanhar prazos, habitualidade e documentos num lugar só. Conhece outro CAC? Indique e ganhe 1 mês de Premium grátis a cada amigo que entrar.'
+                  : 'Cadastre seus documentos e armas quando quiser — leva segundos com a IA. E se conhece outro CAC, indique e ganhe 1 mês de Premium grátis a cada amigo que entrar.'
+              }
               itens={[
-                { icone: 'shield-checkmark-outline', texto: 'Vínculo de 1 ano válido na PF' },
-                { icone: 'ribbon-outline', texto: 'Liga formalizada · responsáveis +10 anos no mercado' },
-                { icone: 'card-outline', texto: 'Carteirinha e certificado de filiação' },
-                { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
-              ]}
-            />
-          ) : null}
-
-          {etapa === 'premium' && filiado !== false ? (
-            <Passo
-              p={p}
-              c={c}
-              selo="LEVE SUA FILIAÇÃO ADIANTE"
-              icone="ribbon"
-              titulo={'Some a Liga Brasil\nà sua filiação'}
-              sub="Você já é filiado — com a nossa liga você ganha provas de nível nacional, assessoria jurídica e preço de filiado em todos os serviços. Vínculo válido na PF e Premium completo inclusos."
-              itens={[
-                { icone: 'trophy-outline', texto: 'Provas de nível nacional' },
-                { icone: 'pricetags-outline', texto: 'Descontos de filiado em todos os serviços' },
-                { icone: 'briefcase-outline', texto: 'Assessoria jurídica especializada' },
-                { icone: 'sparkles-outline', texto: 'Premium completo do app incluso' },
+                { icone: 'notifications-outline', texto: 'Avisos antes de cada vencimento' },
+                { icone: 'gift-outline', texto: '1 mês de Premium grátis por amigo indicado' },
               ]}
             />
           ) : null}
@@ -413,46 +391,19 @@ export default function OnboardingFluxo() {
           </>
         ) : null}
 
-        {etapa === 'q-filiado' ? (
-          <>
-            <Botao titulo="Sim, já sou filiado" icone="checkmark" aoTocar={() => setFiliado(true)} />
-            <Botao
-              titulo="Ainda não sou filiado"
-              variante="secundario"
-              aoTocar={() => setFiliado(false)}
-              estilo={{ marginTop: espaco.sm }}
-            />
-          </>
-        ) : null}
-
-        {etapa === 'premium' ? (
-          <>
-            <Botao
-              titulo={filiado === false ? 'Quero me filiar agora' : 'Quero me filiar à liga'}
-              icone="ribbon"
-              aoTocar={() => {
-                void registrarEvento('liga_filiou');
-                router.push('/filiacao');
-              }}
-            />
-            <Botao
-              titulo="Ver só o Premium do app"
-              variante="secundario"
-              icone="star-outline"
-              aoTocar={() => {
-                void registrarEvento('liga_mensal');
-                router.push('/premium');
-              }}
-              estilo={{ marginTop: espaco.sm }}
-            />
-            <Pular
-              titulo={filiado === false ? 'Depois eu me filio' : 'Continuar grátis com 1 arma'}
-              aoTocar={() => {
-                void registrarEvento('liga_recusou');
-                void concluir();
-              }}
-            />
-          </>
+        {etapa === 'pronto' ? (
+          logado ? (
+            <>
+              <Botao
+                titulo="Indicar amigos e ganhar Premium"
+                icone="gift"
+                aoTocar={() => void irParaIndicacao()}
+              />
+              <Pular titulo="Entrar no app" aoTocar={() => void concluir()} />
+            </>
+          ) : (
+            <Botao titulo="Entrar no app" icone="arrow-forward" aoTocar={() => void concluir()} />
+          )
         ) : null}
 
         <Text style={p.rodapeNota}>Você pode completar tudo depois, direto no app.</Text>
@@ -463,7 +414,7 @@ export default function OnboardingFluxo() {
   );
 }
 
-/** Passo do onboarding → passo do funil (métrica). `despedida` não conta. */
+/** Passo do onboarding → passo do funil (métrica). `despedida`/`pronto` não contam. */
 function passoDoFunil(etapa: string): PassoOnb | null {
   switch (etapa) {
     case 'conta':
@@ -477,10 +428,6 @@ function passoDoFunil(etapa: string): PassoOnb | null {
       return 'cr';
     case 'craf':
       return 'craf';
-    case 'q-filiado':
-      return 'filiado';
-    case 'premium':
-      return 'liga';
     default:
       return null;
   }
