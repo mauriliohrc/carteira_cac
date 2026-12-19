@@ -181,6 +181,8 @@ export async function dispararEmailParaPublico(args: {
         objetivo: conteudo.objetivo ?? null,
         prioridade: conteudo.prioridade ?? 1,
         alvoResumo,
+        // Público guardado para "Copiar campanha" (recriar com o mesmo alvo).
+        publico: JSON.stringify(publico),
         origem,
         refId: refId ?? null,
         autorId: autorId ?? null,

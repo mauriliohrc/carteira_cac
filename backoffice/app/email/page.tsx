@@ -501,6 +501,28 @@ function ConteudoEmail() {
     }
   }
 
+  /** Reconstrói a segmentação (inverso do useMemo `publico`) a partir de um alvo salvo. */
+  function aplicarPublico(pub: PublicoPush) {
+    setBase((pub.base === 'ANONIMOS' ? 'CONTAS' : pub.base) as Base);
+    setUsuarioId(pub.usuarioId ?? '');
+    setPremium(pub.premium ?? '');
+    setFiliado(pub.filiado ?? '');
+    setAcervos(pub.acervos ?? []);
+    setPlataformas(pub.plataformas ?? []);
+    setSemArma(!!pub.semArma);
+    setInativosAtivo(!!pub.inativosDias);
+    setInativosDias(pub.inativosDias ?? 30);
+    setEntidadeAtiva(!!pub.entidadeId);
+    setEntidadeId(pub.entidadeId ?? '');
+    setExcluirAtivo(!!pub.excluirEntidadeIds?.length);
+    setExcluirIds(pub.excluirEntidadeIds ?? []);
+    setSoDesatualizados(!!pub.versaoMenorQue);
+    setVersaoIgualAtivo(!!pub.versaoIgual);
+    setVersaoIgual(pub.versaoIgual ?? '');
+    setVersaoMinAtivo(!!pub.versaoMaiorOuIgual);
+    setVersaoMin(pub.versaoMaiorOuIgual ?? '');
+  }
+
   function editarAgendado(a: EmailAgendado) {
     setAssunto(a.assunto);
     setTitulo(a.titulo);
@@ -510,24 +532,7 @@ function ConteudoEmail() {
     setCtaUrl(a.ctaUrl ?? '');
     setObjetivo(a.objetivo ?? '');
     setPrioridade(a.prioridade ?? 2);
-    setBase((a.publico.base === 'ANONIMOS' ? 'CONTAS' : a.publico.base) as Base);
-    setUsuarioId(a.publico.usuarioId ?? '');
-    setPremium(a.publico.premium ?? '');
-    setFiliado(a.publico.filiado ?? '');
-    setAcervos(a.publico.acervos ?? []);
-    setPlataformas(a.publico.plataformas ?? []);
-    setSemArma(!!a.publico.semArma);
-    setInativosAtivo(!!a.publico.inativosDias);
-    setInativosDias(a.publico.inativosDias ?? 30);
-    setEntidadeAtiva(!!a.publico.entidadeId);
-    setEntidadeId(a.publico.entidadeId ?? '');
-    setExcluirAtivo(!!a.publico.excluirEntidadeIds?.length);
-    setExcluirIds(a.publico.excluirEntidadeIds ?? []);
-    setSoDesatualizados(!!a.publico.versaoMenorQue);
-    setVersaoIgualAtivo(!!a.publico.versaoIgual);
-    setVersaoIgual(a.publico.versaoIgual ?? '');
-    setVersaoMinAtivo(!!a.publico.versaoMaiorOuIgual);
-    setVersaoMin(a.publico.versaoMaiorOuIgual ?? '');
+    aplicarPublico(a.publico);
     setHorario(a.horario);
     setDiasSemana(a.diasSemana);
     setInicioEm(a.inicioEm ?? hojeBrasilia());
@@ -535,6 +540,30 @@ function ConteudoEmail() {
     setEditandoAgendado(a.id);
     setAgendar(true);
     setAba('enviar');
+  }
+
+  /**
+   * "Copiar campanha": traz uma campanha do histórico para o formulário como um
+   * NOVO envio (não edição), com o mesmo conteúdo, prioridade e público — o admin
+   * ajusta o que quiser e reenvia ou agenda. Campanhas antigas não guardam o
+   * público: nesses casos, só o conteúdo é copiado.
+   */
+  function copiarCampanha(c: EmailCampanha) {
+    setAssunto(c.assunto);
+    setTitulo(c.titulo);
+    setCorpo(c.corpo);
+    setImagemUrl(c.imagemUrl ?? '');
+    setCtaTexto(c.ctaTexto ?? '');
+    setCtaUrl(c.ctaUrl ?? '');
+    setObjetivo(c.objetivo ?? '');
+    setPrioridade(c.prioridade ?? 1);
+    if (c.publico) aplicarPublico(c.publico);
+    setEditandoAgendado(null);
+    setAgendar(false);
+    setPrevia(null);
+    setMsg(null);
+    setAba('enviar');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function alternarAgendado(a: EmailAgendado) {
@@ -1192,9 +1221,18 @@ function ConteudoEmail() {
                       {c.totalFalhas ? ` · ${c.totalFalhas} falha(s)` : ''}
                     </div>
                   </div>
-                  <button className="secundario pequeno" onClick={() => verFunil(c.id)}>
-                    {f ? 'Fechar funil' : 'Ver funil'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                    <button
+                      className="secundario pequeno"
+                      onClick={() => copiarCampanha(c)}
+                      title="Abrir no formulário com o mesmo conteúdo e público para reenviar ou reagendar"
+                    >
+                      Copiar campanha
+                    </button>
+                    <button className="secundario pequeno" onClick={() => verFunil(c.id)}>
+                      {f ? 'Fechar funil' : 'Ver funil'}
+                    </button>
+                  </div>
                 </div>
                 {f && (
                   <div

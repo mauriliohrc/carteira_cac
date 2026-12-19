@@ -112,7 +112,18 @@ export async function rotasEmailAdmin(app: FastifyInstance) {
       orderBy: { criadoEm: 'desc' },
       take: limite,
     });
-    return { campanhas };
+    const parse = (s: string | null) => {
+      if (!s) return null;
+      try {
+        return JSON.parse(s);
+      } catch {
+        return null;
+      }
+    };
+    // Expõe o público já parseado, para a UI recriar a campanha ("Copiar campanha").
+    return {
+      campanhas: campanhas.map((c) => ({ ...c, publico: parse(c.publico) as Publico | null })),
+    };
   });
 
   // --------------------------------------------- funil de uma campanha

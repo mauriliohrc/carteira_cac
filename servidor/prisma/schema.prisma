@@ -1220,6 +1220,12 @@ model EnvioPush {
   alvoTipo      String
   /// Referência do alvo: entidadeId, usuarioId ou nº de dias (INATIVOS).
   alvoRef       String?
+  /// Filtros de público (JSON do `PublicoPush`) usados no disparo. Guardado só
+  /// para "Copiar campanha" (recriar o envio com o MESMO público). Null em
+  /// envios antigos (anteriores a este recurso) e nos de habitualidade sem deep-link.
+  publico       String?  @db.Text
+  /// Deep-link (JSON do objeto `dados`) usado no disparo — para "Copiar campanha".
+  dados         String?  @db.Text
   totalUsuarios Int      @default(0)
   totalTokens   Int      @default(0)
   totalAceitos  Int      @default(0)
@@ -1296,6 +1302,10 @@ model EmailCampanha {
   prioridade         Int      @default(2)
   /// Resumo legível do público-alvo.
   alvoResumo         String?
+  /// Filtros de público (JSON do `PublicoPush`) usados no disparo. Guardado só
+  /// para "Copiar campanha" (recriar a campanha com o MESMO público). Null em
+  /// campanhas antigas (anteriores a este recurso).
+  publico            String?  @db.Text
   /// MANUAL | AGENDADO | GATILHO
   origem             String   @default("MANUAL")
   /// Referência à definição que originou (agendadoId/gatilhoId), quando houver.

@@ -270,6 +270,9 @@ export async function dispararPushParaPublico(args: {
   const resumo = resumoPublico(publico);
   const alvoTipo = prefixoHistorico ? `${prefixoHistorico} · ${resumo}` : resumo;
   const alvoRef = publico.entidadeId ?? publico.usuarioId ?? null;
+  // Guarda os filtros e o deep-link para "Copiar campanha" (recriar idêntico).
+  const publicoJson = JSON.stringify(publico);
+  const dadosJson = dados ? JSON.stringify(dados) : null;
 
   // Claim idempotente: cria a linha antes de enviar; chave repetida → P2002 e
   // abortamos sem reenviar. Sem chave, segue o fluxo antigo (cria no fim).
@@ -277,7 +280,11 @@ export async function dispararPushParaPublico(args: {
   if (idempotencia) {
     try {
       const reg = await prisma.envioPush.create({
-        data: { titulo, corpo, alvoTipo, alvoRef, autorId: autorId ?? null, idempotencia },
+        data: {
+          titulo, corpo, alvoTipo, alvoRef,
+          publico: publicoJson, dados: dadosJson,
+          autorId: autorId ?? null, idempotencia,
+        },
       });
       registroId = reg.id;
     } catch (e) {
@@ -312,7 +319,11 @@ export async function dispararPushParaPublico(args: {
     await prisma.envioPush.update({ where: { id: registroId }, data: totais });
   } else {
     await prisma.envioPush.create({
-      data: { titulo, corpo, alvoTipo, alvoRef, autorId: autorId ?? null, ...totais },
+      data: {
+        titulo, corpo, alvoTipo, alvoRef,
+        publico: publicoJson, dados: dadosJson,
+        autorId: autorId ?? null, ...totais,
+      },
     });
   }
 

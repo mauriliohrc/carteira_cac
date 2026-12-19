@@ -447,6 +447,9 @@ export interface EnvioPush {
   /** Resumo legível do público (ex.: "Contas · Android · Sem arma"). */
   alvoTipo: string;
   alvoRef: string | null;
+  /** Público e deep-link usados no disparo (para "Copiar campanha"). Null em envios antigos. */
+  publico?: PublicoPush | null;
+  dados?: Record<string, string> | null;
   totalUsuarios: number;
   totalTokens: number;
   totalAceitos: number;
@@ -501,7 +504,11 @@ export interface EmailCampanha {
   ctaTexto: string | null;
   ctaUrl: string | null;
   objetivo: string | null;
+  /** Prioridade anti-flood (1=baixa..4=máxima) — restaurada ao copiar a campanha. */
+  prioridade: number;
   alvoResumo: string | null;
+  /** Público usado no disparo (para "Copiar campanha"). Null em campanhas antigas. */
+  publico?: PublicoPush | null;
   /** MANUAL | AGENDADO | GATILHO */
   origem: string;
   totalDestinatarios: number;

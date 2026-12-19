@@ -347,6 +347,26 @@ function Push() {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /**
+   * "Copiar campanha": recria um envio do histórico no formulário (novo, não
+   * edição), com o MESMO conteúdo, público e deep-link — o admin ajusta o que
+   * quiser e reenvia ou agenda. Envios antigos não guardam o público: nesses, só
+   * o conteúdo é copiado (o público fica no estado atual do formulário).
+   */
+  function copiarEnvio(e: EnvioPush) {
+    setEditandoId(null); // é um envio novo, não edição de agendamento
+    setAgendar(false);
+    setTitulo(e.titulo);
+    setCorpo(e.corpo);
+    aplicarDados(e.dados ?? null);
+    if (e.publico) aplicarPublico(e.publico);
+    setErro('');
+    setResultado(null);
+    setPrevia(null);
+    setAba('enviar');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function alternarAtivoAgendado(a: PushAgendado) {
     await api(`/api/admin/push-agendado/${a.id}`, {
       metodo: 'PATCH',
@@ -1320,6 +1340,7 @@ function Push() {
                 <th>Público</th>
                 <th>Usuários</th>
                 <th>Aceitos</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -1331,6 +1352,15 @@ function Push() {
                   <td>{e.totalUsuarios}</td>
                   <td>
                     {e.totalAceitos}/{e.totalTokens}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    <button
+                      className="secundario pequeno"
+                      onClick={() => copiarEnvio(e)}
+                      title="Abrir no formulário com o mesmo conteúdo e público para reenviar ou agendar"
+                    >
+                      Copiar campanha
+                    </button>
                   </td>
                 </tr>
               ))}

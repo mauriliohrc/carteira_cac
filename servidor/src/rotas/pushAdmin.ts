@@ -659,6 +659,8 @@ export async function rotasPushAdmin(app: FastifyInstance) {
         corpo: dados.corpoFalta,
         alvoTipo: `Habitualidade · ${resumoPublico(publico)}`,
         alvoRef: publico.entidadeId ?? publico.usuarioId ?? null,
+        // Público guardado para "Copiar campanha"; sem deep-link único (é por usuário).
+        publico: JSON.stringify(publico),
         totalUsuarios: alvos,
         totalTokens: itens.length,
         totalAceitos: resultado.aceitos,
@@ -682,7 +684,22 @@ export async function rotasPushAdmin(app: FastifyInstance) {
       orderBy: { criadoEm: 'desc' },
       take: limite,
     });
-    return { envios };
+    const parse = (s: string | null) => {
+      if (!s) return null;
+      try {
+        return JSON.parse(s);
+      } catch {
+        return null;
+      }
+    };
+    // Expõe público/deep-link já parseados, para a UI recriar o envio ("Copiar campanha").
+    return {
+      envios: envios.map((e) => ({
+        ...e,
+        publico: parse(e.publico) as Publico | null,
+        dados: parse(e.dados) as Record<string, string> | null,
+      })),
+    };
   });
 
   // =========================================================================
